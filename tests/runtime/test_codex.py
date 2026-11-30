@@ -497,6 +497,29 @@ class TurnTests(CodexCase):
         self.assertEqual(ctx.requests, [])
         self.assertEqual([c['decision']['rule'] for c in ctx.of('tool_call')], ['provider.sandbox', 'provider.sandbox'])
 
+    def test_file_changes_reported_after_the_fact_are_recorded_and_a_made_change_stops_the_session(self):
+        """A file change Codex reports without asking first is observed (audited, with its card). A research session
+        must never change files, so one that completed fails the turn closed."""
+        ws = str(self.workspace)
+        change = {'path': ws + '/notes.md', 'kind': {'type': 'add'}, 'diff': 'x\n'}
+        session, ctx = self.open({'turns': [[
+            completed(file_item('f2', [change], status='declined')),
+            {'complete': 'completed'}]]})
+        self.assertEqual(session.run_turn('x', ctx)['status'], 'completed')
+        self.assertEqual(ctx.observations, [({'category': 'file_write', 'project_id': None,
+                                              'paths': [os.path.realpath(ws + '/notes.md')]}, 'f2')])
+        self.assertEqual([(c['category'], c['tool']) for c in ctx.of('tool_call')], [('file_write', 'apply_patch')])
+        self.assertEqual([r['status'] for r in ctx.of('tool_result')], ['denied'])
+        session.close()
+        session, ctx = self.open({'turns': [[
+            completed(file_item('f3', [change], status='completed')),
+            {'complete': 'completed'}]]})
+        outcome = session.run_turn('x', ctx)
+        self.assertEqual((outcome['status'], outcome['error']['code']), ('failed', 'runtime_protocol'))
+        self.assertIn('changed files', outcome['error']['message'])
+        self.assertEqual([r['category'] for r, _ in ctx.observations], ['file_write'])
+        self.assertEqual([r['status'] for r in ctx.of('tool_result')], ['error'])
+
     def test_approved_step_without_completion_is_closed_at_turn_end(self):
         ws = str(self.workspace)
         session, ctx = self.open({'turns': [[

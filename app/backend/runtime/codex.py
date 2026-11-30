@@ -564,8 +564,8 @@ class CodexSession:
     def _protocol_failure(self, turn):
         self.kill()
         return {'status': 'failed', 'usage': turn.usage,
-                'error': {'code': 'runtime_protocol', 'message': 'Codex sent a message Glossator does not accept. '
-                                                                 'The session was stopped.'}}
+                'error': {'code': 'runtime_protocol', 'message': getattr(turn, 'protocol_message', None) or (
+                    'Codex sent a message Glossator does not accept. The session was stopped.')}}
 
     def _finish(self, turn):
         status = turn.status
@@ -703,6 +703,20 @@ class CodexSession:
             _need(isinstance(output, str))
             status = {'declined': 'denied', 'failed': 'error'}.get(item['status'], 'ok' if exit_code in (0, None) else 'error')
             self._result(turn, item_id, status, exit_code=exit_code, duration=item.get('durationMs'), text=output)
+        elif kind == 'fileChange':
+            # Reported without an approval request first: observed (audited, with its card) like any action the
+            # sandbox let through. A research session must never change files, so a change that was made stops it.
+            _need(isinstance(item.get('changes'), list) and item.get('status') in ('completed', 'failed', 'declined'))
+            if item_id not in turn.called:
+                request = self._file_request(turn, item['changes'])
+                self._call(turn, item_id, request, ctx.observed(request, item_id), 'file_write', 'apply_patch',
+                           'Edit ' + ', '.join(request['paths'][:3]) if request['paths'] else 'Edit files',
+                           {'paths': request['paths']})
+            self._result(turn, item_id, 'denied' if item['status'] == 'declined' else 'error')
+            if item['status'] == 'completed':
+                turn.protocol_message = ('Codex changed files in a research task, which never may. '
+                                         'The session was stopped.')
+                raise ProtocolError()
         elif kind == 'mcpToolCall':
             _need(isinstance(item.get('server'), str) and isinstance(item.get('tool'), str))
             if item['server'] == mcp_bridge.SERVER_NAME and self.bridge is not None:
@@ -812,6 +826,19 @@ class CodexSession:
                        'shell', title, shown)
         return 'accept' if self._allowed(decision) else 'decline'
 
+    def _file_request(self, turn, changes):
+        """The `file_write` request for a list of Codex file changes: every path and move target, made absolute."""
+        paths = []
+        for change in changes:
+            if not isinstance(change, dict):
+                continue
+            kind = change.get('kind') if isinstance(change.get('kind'), dict) else {}
+            for path in (change.get('path'), kind.get('move_path')):
+                if _text(path, 4096):
+                    paths.append(os.path.realpath(path if os.path.isabs(path)
+                                                  else os.path.join(turn.ctx.primary_workspace, path)))
+        return {'category': 'file_write', 'project_id': None, 'paths': paths[:256]}
+
     def _decline_files(self, turn, params):
         """A file change is never made, whatever the decision; it still goes through `authorize`, which refuses every
         file write (`access.read`) and keeps the refusal in the audit log as it does for any refused action, and its
@@ -824,16 +851,7 @@ class CodexSession:
         changes = list(changes) if isinstance(changes, list) else []
         if _text(params.get('grantRoot'), 4096):
             changes.append({'path': params['grantRoot']})  # A request for a wider write root is recorded as a path.
-        paths = []
-        for change in changes:
-            if not isinstance(change, dict):
-                continue
-            kind = change.get('kind') if isinstance(change.get('kind'), dict) else {}
-            for path in (change.get('path'), kind.get('move_path')):
-                if _text(path, 4096):
-                    paths.append(os.path.realpath(path if os.path.isabs(path)
-                                                  else os.path.join(turn.ctx.primary_workspace, path)))
-        request = {'category': 'file_write', 'project_id': None, 'paths': paths[:256]}
+        request = self._file_request(turn, changes)
         decision = turn.ctx.authorize(request, item_id)
         if item_id not in turn.called:
             self._call(turn, item_id, request, decision, 'file_write', 'apply_patch',
