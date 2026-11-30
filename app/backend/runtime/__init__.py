@@ -57,15 +57,15 @@ def _within(path, root):
         return False
 
 
-def deny_paths(workspaces, *, home, app_data=None, credential_paths=CREDENTIAL_PATHS, extra=()):
+def deny_paths(folders, *, home, app_data=None, credential_paths=CREDENTIAL_PATHS, extra=()):
     """Paths a task's sandboxed commands must not read (scope.md, known limit 0B-8).
 
     Credential locations under `home`, `extra` paths, and all of Glossator's data (`app_data`) except the task's
     own folders and the folders that lead to them: other tasks' folders, events, audit, state, the Codex home.
-    Folders are listed when the session starts. Nothing returned contains or equals one of `workspaces`.
+    Folders are listed when the session starts. Nothing returned contains or equals one of `folders`.
     """
     found = [str(Path(home) / p) for p in credential_paths] + [str(p) for p in extra]
-    own = [os.path.realpath(p) for p in workspaces]
+    own = [os.path.realpath(p) for p in folders]
     if app_data is not None and os.path.isdir(str(app_data)):
         ancestors = set()
         for path in own:
