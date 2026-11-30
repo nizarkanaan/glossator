@@ -8,6 +8,22 @@ import runner
 import tasks
 
 
+def save(path, value):
+    """Write `value` to `path` (state.json) as indented JSON, atomically.
+
+    The whole document goes to `<name>.tmp` beside it first and then replaces the old file in one rename, so a crash
+    leaves either the old state or the new one, never half a file. A symlink at either name is refused, never followed.
+    """
+    path = Path(path)
+    if path.is_symlink():
+        raise ValueError('symlink output is not allowed')
+    temporary = path.with_name(path.name + '.tmp')
+    if temporary.is_symlink():
+        raise ValueError('symlink temporary output is not allowed')
+    temporary.write_text(json.dumps(value, indent=2, ensure_ascii=False) + '\n', encoding='utf-8')
+    temporary.replace(path)
+
+
 def empty_state():
     return {'version':4, 'projects':{}, 'selected_project_id':None,
             'threads':{'workspace':[]}, 'active':None, 'active_project_id':None,

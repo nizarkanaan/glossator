@@ -378,7 +378,7 @@ class Application:
         self.emit({'type':'state','state':self.public()})
 
     def persist(self):
-        runner.save(self.storage / 'state.json', self.state)
+        projects.save(self.storage / 'state.json', self.state)
 
     def publish(self):
         self.persist()

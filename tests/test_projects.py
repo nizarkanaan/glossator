@@ -11,6 +11,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'pilot'))
 
 import test_pilot
 from service import Application
+import projects
 import runner
 import tasks
 
@@ -21,6 +22,53 @@ class NoProvider:
 
     def __getattr__(self, name):
         raise AssertionError('Unexpected provider access: ' + name)
+
+
+class SaveTests(unittest.TestCase):
+    """`projects.save`, the state.json writer: atomic, readable JSON, and never through a symlink."""
+
+    def setUp(self):
+        import tempfile
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name).resolve()
+
+    def test_save_writes_indented_json_and_replaces_the_old_file_whole(self):
+        path = self.root / 'state.json'
+        projects.save(path, {'version': 4, 'note': 'Größe'})
+        self.assertEqual(path.read_text(encoding='utf-8'), '{\n  "version": 4,\n  "note": "Größe"\n}\n')
+        projects.save(path, {'version': 4})
+        self.assertEqual(json.loads(path.read_text()), {'version': 4})
+        self.assertEqual(sorted(p.name for p in self.root.iterdir()), ['state.json'])  # The temporary file is gone.
+
+    def test_a_failed_write_leaves_the_old_state(self):
+        path = self.root / 'state.json'
+        projects.save(path, {'version': 4, 'kept': True})
+        with self.assertRaises(TypeError):
+            projects.save(path, {'version': 4, 'bad': object()})
+        self.assertEqual(json.loads(path.read_text()), {'version': 4, 'kept': True})
+
+    def test_symlinks_are_refused_never_followed(self):
+        target = self.root / 'elsewhere.json'
+        target.write_text('outside')
+        link = self.root / 'state.json'
+        link.symlink_to(target)
+        with self.assertRaisesRegex(ValueError, 'symlink'):
+            projects.save(link, {'version': 4})
+        link.unlink()
+        (self.root / 'state.json.tmp').symlink_to(target)
+        with self.assertRaisesRegex(ValueError, 'symlink'):
+            projects.save(link, {'version': 4})
+        self.assertEqual(target.read_text(), 'outside')
+        self.assertFalse(link.exists())
+
+    def test_the_application_saves_through_it(self):
+        storage = self.root / 'data'
+        app = Application(storage, provider=NoProvider())
+        self.addCleanup(app.scheduler.shutdown, 5)
+        app.state['marker'] = 'saved'
+        app.persist()
+        self.assertEqual(json.loads((storage / 'state.json').read_text())['marker'], 'saved')
 
 
 class ProjectTests(unittest.TestCase):
