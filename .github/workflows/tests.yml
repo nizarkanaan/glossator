@@ -1,0 +1,24 @@
+name: Tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  backend:
+    name: Python tests and Swift typecheck
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Git identity for tests that make commits
+        run: |
+          git config --global user.name "CI"
+          git config --global user.email "ci@example.invalid"
+      - name: Python tests
+        run: python -m unittest discover -s tests -q
+      - name: Swift shell typecheck
+        run: swiftc -swift-version 5 -target arm64-apple-macos13.0 -typecheck -module-cache-path "$RUNNER_TEMP/swift-cache" -framework AppKit -framework WebKit app/macos/main.swift
