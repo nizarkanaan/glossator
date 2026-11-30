@@ -449,10 +449,13 @@ class TurnTests(CodexCase):
         self.assertEqual(ctx.requests[0][0], {'category': 'network', 'host': 'pypi.org', 'port': None, 'via': 'command'})
         self.assertEqual(ctx.of('tool_call')[0]['category'], 'network')
 
-    def test_file_changes_are_declined_without_asking(self):
+    def test_file_changes_are_declined_without_asking_and_go_through_authorize(self):
+        """A file change is declined even when the decision would allow it (this context allows everything), and it
+        still goes through `authorize`, so the scheduler refuses it and keeps the refusal in the audit log."""
         ws = str(self.workspace)
-        for change in ({'path': ws + '/notes.md', 'kind': {'type': 'add'}, 'diff': 'x\n'},
-                       {'path': str(self.root / 'escape.txt'), 'kind': {'type': 'add'}, 'diff': 'x\n'}):
+        for change, path in (({'path': ws + '/notes.md', 'kind': {'type': 'add'}, 'diff': 'x\n'}, ws + '/notes.md'),
+                             ({'path': 'moved.md', 'kind': {'type': 'update', 'move_path': str(self.root / 'escape.txt')}},
+                              ws + '/moved.md')):
             with self.subTest(path=change['path']):
                 session, ctx = self.open({'turns': [[
                     started(file_item('f1', [change])),
@@ -462,18 +465,26 @@ class TurnTests(CodexCase):
                     completed(file_item('f1', [change], status='declined')),
                     {'complete': 'completed'}]]})
                 self.assertEqual(session.run_turn('edit', ctx)['status'], 'completed')
-                self.assertEqual((ctx.requests, ctx.observations), ([], []))
+                paths = [os.path.realpath(path)] + ([os.path.realpath(self.root / 'escape.txt')] if 'move_path' in change['kind'] else [])
+                self.assertEqual(ctx.requests, [({'category': 'file_write', 'project_id': None,
+                                                  'paths': paths + [os.path.realpath(self.root)]}, 'f1')])
+                self.assertEqual(ctx.observations, [])
                 self.assertEqual(self.replies()[-1]['result'], {'decision': 'decline'})
-                self.assertEqual(ctx.kinds(), [])  # No tool card and no diff: nothing ran.
+                # One card, denied, and no diff: nothing ran.
+                self.assertEqual(ctx.kinds(), ['tool_call', 'tool_result'])
+                call, result = ctx.of('tool_call')[0], ctx.of('tool_result')[0]
+                self.assertEqual((call['category'], call['tool'], call['input']), ('file_write', 'apply_patch', {'paths': ctx.requests[0][0]['paths']}))
+                self.assertEqual((result['call_id'], result['status']), ('f1', 'denied'))
                 session.close()
 
-    def test_file_approval_without_a_known_item_is_declined(self):
+    def test_file_approval_without_a_known_item_is_declined_and_recorded(self):
         session, ctx = self.open({'turns': [[
             {'request': 'item/fileChange/requestApproval', 'params': {'threadId': '$thread', 'turnId': '$turn', 'itemId': 'zz', 'startedAtMs': 1}},
-            {'complete': 'completed'}]]})
+            {'complete': 'completed'}]]}, ctx=self.ctx(rules={'file_write': 'deny'}))
         session.run_turn('edit', ctx)
-        self.assertEqual(ctx.requests, [])
+        self.assertEqual(ctx.requests, [({'category': 'file_write', 'project_id': None, 'paths': []}, 'zz')])
         self.assertEqual(self.replies()[0]['result'], {'decision': 'decline'})
+        self.assertEqual([r['status'] for r in ctx.of('tool_result')], ['denied'])
 
     def test_actions_reported_after_the_fact_are_observed(self):
         ws = str(self.workspace)

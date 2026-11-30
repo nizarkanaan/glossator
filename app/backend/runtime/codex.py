@@ -14,7 +14,8 @@ Facts this module relies on are in docs/research/codex-app-server-runtime.md (th
   use, apps, plugins, hooks, sub-agents) are disabled.
 - `approvalPolicy: untrusted` with `approvalsReviewer: user`: every command and MCP tool approval arrives as a
   JSON-RPC request. Each becomes a scope request through `ctx.authorize`, and the answer is only ever `accept` or
-  `decline` (never `acceptForSession` or a policy amendment). A file change is always declined, without asking.
+  `decline` (never `acceptForSession` or a policy amendment). A file change is always declined, without asking;
+  it still goes through `ctx.authorize`, so its refusal is audited and shown as a denied card.
   Actions Codex reports only after the fact are recorded with `ctx.observed` (`rule: "provider.sandbox"`).
 - Glossator's own tools reach Codex through the Glossator MCP bridge (`runtime/mcp_bridge.py`) as server
   `glossator`; every call runs through `ctx.call_tool`. The bridge starts only when `ctx.tools()` lists tools.
@@ -768,6 +769,7 @@ class CodexSession:
         if method == 'item/commandExecution/requestApproval':
             self._reply(request_id, {'decision': self._approve_command(turn, params)})
         elif method == 'item/fileChange/requestApproval':
+            self._decline_files(turn, params)
             self._reply(request_id, {'decision': 'decline'})  # Research sessions never change files.
         elif method == 'mcpServer/elicitation/request':
             accepted = self._approve_mcp(turn, params)
@@ -809,6 +811,35 @@ class CodexSession:
             self._call(turn, item_id, request, decision, 'network' if isinstance(network, dict) else 'command',
                        'shell', title, shown)
         return 'accept' if self._allowed(decision) else 'decline'
+
+    def _decline_files(self, turn, params):
+        """A file change is never made, whatever the decision; it still goes through `authorize`, which refuses every
+        file write (`access.read`) and keeps the refusal in the audit log as it does for any refused action, and its
+        card says it was denied."""
+        _need(isinstance(params, dict) and _text(params.get('itemId')))
+        _need(params.get('turnId') in (None, turn.id))
+        item_id = params['itemId']
+        item = turn.items.get(item_id)
+        changes = item.get('changes') if isinstance(item, dict) and item.get('type') == 'fileChange' else None
+        changes = list(changes) if isinstance(changes, list) else []
+        if _text(params.get('grantRoot'), 4096):
+            changes.append({'path': params['grantRoot']})  # A request for a wider write root is recorded as a path.
+        paths = []
+        for change in changes:
+            if not isinstance(change, dict):
+                continue
+            kind = change.get('kind') if isinstance(change.get('kind'), dict) else {}
+            for path in (change.get('path'), kind.get('move_path')):
+                if _text(path, 4096):
+                    paths.append(os.path.realpath(path if os.path.isabs(path)
+                                                  else os.path.join(turn.ctx.primary_workspace, path)))
+        request = {'category': 'file_write', 'project_id': None, 'paths': paths[:256]}
+        decision = turn.ctx.authorize(request, item_id)
+        if item_id not in turn.called:
+            self._call(turn, item_id, request, decision, 'file_write', 'apply_patch',
+                       'Edit ' + ', '.join(request['paths'][:3]) if request['paths'] else 'Edit files',
+                       {'paths': request['paths']})
+        self._result(turn, item_id, 'denied')
 
     def _approve_mcp(self, turn, params):
         _need(isinstance(params, dict) and isinstance(params.get('serverName'), str))

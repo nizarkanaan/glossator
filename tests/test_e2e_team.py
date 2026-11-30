@@ -7,7 +7,7 @@ provider registry, runtimes and MCP bridge all run as in the app, against the fa
 The flow (orchestration.md): New research question -> Orchestrator session on Claude (routing.orchestrator) ->
 `propose_team` (a Claude writer and a Codex reviewer, both the routing defaults, both read-only) -> the user approves
 -> both children run at once, each in its own empty scratch folder -> the reviewer's file change is declined without
-asking -> `wait_for` returns both reports wrapped as untrusted content -> the Orchestrator synthesises. Every run is
+asking, shown as a denied card and kept in the audit log -> `wait_for` returns both reports wrapped as untrusted content -> the Orchestrator synthesises. Every run is
 charged to the root task by its own provider's rule.
 """
 import json
@@ -202,11 +202,24 @@ class EndToEndTeamTests(unittest.TestCase):
         # Both members ran at once: each waited for the other's start mark, so neither timed out.
         self.assertFalse([e for e in self.logged(self.claude_log) + self.logged(self.codex_log) if 'timeout' in e])
 
-        # The reviewer's file change was declined without asking anyone; nothing was written.
+        # The reviewer's file change was declined without asking anyone; nothing was written. The refusal shows as a
+        # denied card and stays in the audit log like any refused action.
         replies = [e['in'] for e in self.logged(self.codex_log) if 'in' in e and 'method' not in e['in']]
         self.assertIn({'decision': 'decline'}, [r.get('result') for r in replies])
-        self.assertFalse([e for e in self.events(reviewer['id'], 'tool_call') if e['data']['category'] == 'file_write'])
-        self.assertFalse(list((self.app.storage / 'research-runs' / reviewer['id']).glob('notes.md')))
+        self.assertFalse(self.events(reviewer['id'], 'ask'))
+        scratch = self.app.storage / 'research-runs' / reviewer['id']
+        [card] = [e['data'] for e in self.events(reviewer['id'], 'tool_call') if e['data']['category'] == 'file_write']
+        self.assertEqual((card['call_id'], card['input'], card['decision']['decision'], card['decision']['rule']),
+                         ('f1', {'paths': [os.path.realpath(scratch / 'notes.md')]}, 'deny', 'access.read'))
+        [result] = [e['data'] for e in self.events(reviewer['id'], 'tool_result') if e['data']['call_id'] == 'f1']
+        self.assertEqual(result['status'], 'denied')
+        [record] = [r for r in self.app.audit.log.read(task_id=reviewer['id'])
+                    if (r.get('request') or {}).get('category') == 'file_write']
+        self.assertEqual((record['kind'], record['call_id'], record['decision'], record['rule'], record['project_id']),
+                         ('decision', 'f1', 'deny', 'access.read', None))
+        self.assertEqual(record['request'], {'category': 'file_write', 'project_id': None,
+                                             'paths': [os.path.realpath(scratch / 'notes.md')]})
+        self.assertFalse(list(scratch.glob('notes.md')))
 
         # Reports came back to the Orchestrator wrapped as untrusted content; it then synthesised.
         replies = [e['mcp_reply'] for e in self.logged(self.claude_log) if 'mcp_reply' in e]
