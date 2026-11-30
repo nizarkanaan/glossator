@@ -3,13 +3,14 @@
    `keychain` and `save_panel` lines, which never reach the page (research/credentials.md). Research HTTP is answered
    from tests/research/fixtures/; runtimes are fakes. No provider, model call, sign-in, Keychain or network.
    1. Settings → Research sources: save a key and an email (never shown back), Test, Remove.
-   2. A no-project Literature review: research scope, research tool cards, a researcher and a citation_checker team,
-      both running live, the citation report, report.md and references.bib in Outputs, Save through the save panel,
-      research call counts, no Review/Merge, listed under Research.
+   2. A Literature review: research scope, research tool cards, a researcher and a citation_checker team, both running
+      live, the citation report, report.md and references.bib in Outputs, Save through the save panel, research call
+      counts, no Review/Merge, listed under Research, and no Code mode control anywhere.
    3. Verify my references: a pasted bibliography gets a citation report.
-   4. A project task keeps the coding flow: team card and Review changes. */
+   4. Archive, Restore and Delete of a research task: the backend archives and restores it, and Delete removes its row
+      and its research-runs folder. */
 import {spawn} from 'node:child_process';
-import {mkdtempSync,rmSync,mkdirSync,realpathSync} from 'node:fs';
+import {mkdtempSync,rmSync,mkdirSync,realpathSync,existsSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 
@@ -60,7 +61,9 @@ export default async function check(page,url){
   await page.addInitScript(()=>{window.webkit={messageHandlers:{glossator:{postMessage:m=>window.glossatorE2EPost(m)}}};});
   await page.goto(url);
   await page.evaluate(()=>window.glossatorBoot());
-  await until(async()=>(await page.locator('#project-picker option').count())===1,'the real state');
+  await until(async()=>(await page.locator('#research-count').textContent())==='0 tasks','the real state');
+  // Research only: the app opens on Research, with no Code switch, project picker or New code task.
+  assert((await text(page.locator('#heading')))==='Research'&&await page.locator('[data-view=tasks],.mode-switch,#project-picker,.project-nav').count()===0&&!(await text(page.locator('body'))).includes('New code task'),'Code mode controls');
 
   // 1. Settings → Research sources ------------------------------------------------------------------------
   await page.getByRole('button',{name:'Settings',exact:true}).click();
@@ -98,12 +101,12 @@ export default async function check(page,url){
   assert(!settingsText.includes(FAKE_KEY)&&!settingsText.includes(FAKE_EMAIL)&&!(await settings.locator('input').evaluateAll(is=>is.map(i=>i.value))).some(Boolean),'A secret is shown back');
   await shot('settings-after');
 
-  // 2. Literature review, no project -------------------------------------------------------------------------
+  // 2. Literature review ---------------------------------------------------------------------------------------
   await page.locator('[data-view=research]').click();
   assert((await text(page.locator('#research-empty'))).includes('No research tasks yet'),'Research empty state');
   await shot('research-empty');
   await page.locator('#new-task').click();
-  assert(await page.locator('input[name=new-kind][value=research]').isChecked(),'Research kind preselected');
+  assert(await page.locator('input[name=new-kind]').count()===0&&await page.locator('#new-presets').isVisible(),'Research form');
   await page.locator('input[name=new-preset][value=literature_review]').check();
   await page.locator('#new-goal').fill('attention-based sequence models');
   await shot('new-literature-review');
@@ -117,7 +120,7 @@ export default async function check(page,url){
   await page.getByRole('button',{name:'Create task',exact:true}).click();
   await until(()=>page.locator('#agent-view').isVisible(),'the research task');
   const create=calls('agent_create')[0];
-  assert(create.params.project_id===null&&create.params.kind==='research','agent_create: '+JSON.stringify(create.params));
+  assert(!('project_id' in create.params)&&!('kind' in create.params)&&reply(create).result.task_id,'agent_create: '+JSON.stringify(create.params));
   const review=reply(create).result.task_id;
   await page.getByRole('button',{name:'Approve scope',exact:true}).click();
   await until(async()=>(await text(page.locator('#agent-view .scope-chips'))).includes('Approved'),'scope approval');
@@ -191,11 +194,9 @@ export default async function check(page,url){
   await shot('research-report');
   await outputs.scrollIntoViewIfNeeded();await page.screenshot({path:path.join(SHOTS,'research-outputs.png')});
   await report.scrollIntoViewIfNeeded();await page.screenshot({path:path.join(SHOTS,'citation-report.png')});
-  // Listed under Research, not on the project desk.
+  // Back to the Research list.
   await page.locator('#agent-back').click();
   await until(async()=>(await text(page.locator('#research-tasks'))).includes('Literature review: attention-based'),'the Research list');
-  await page.locator('[data-view=tasks]').click();
-  assert(!(await text(page.locator('#desk-tasks'))).includes('Literature review'),'Research task on the project desk');
 
   // 3. Verify my references ------------------------------------------------------------------------------------
   await page.locator('[data-view=research]').click();
@@ -220,26 +221,31 @@ export default async function check(page,url){
   await vreport.scrollIntoViewIfNeeded();await page.screenshot({path:path.join(SHOTS,'verify-references.png')});
   const vrows=await vreport.locator('.reference').evaluateAll(ls=>ls.map(l=>l.className));
 
-  // 4. A project task keeps the coding flow ----------------------------------------------------------------------
-  await page.locator('[data-view=tasks]').click();
-  await page.locator('#new-task').click();
-  assert(await page.locator('input[name=new-kind][value=project]').isChecked(),'Project kind from the desk');
-  await page.locator('#new-title').fill('Validate the parser');
-  await page.locator('#new-goal').fill('Add input validation to parse()');
-  await page.getByRole('button',{name:'Review scope',exact:true}).click();
-  await until(()=>page.locator('#new-agent-scope .scope-editor').isVisible(),'the project scope editor');
-  await page.getByRole('button',{name:'Create task',exact:true}).click();
-  await until(async()=>calls('agent_create').length===3&&await page.locator('#agent-view').isVisible(),'the project task');
-  assert(!('kind' in calls('agent_create')[2].params),'Project task sent a kind');
-  await page.getByRole('button',{name:'Approve scope',exact:true}).click();
-  await until(async()=>(await text(page.locator('#agent-view .scope-chips'))).includes('Approved'),'project scope approval');
-  await page.locator('#agent-message').press('Enter');
-  await until(()=>team.getByRole('button',{name:'Approve team',exact:true}).isVisible(),'the project team proposal');
-  await team.getByRole('button',{name:'Approve team',exact:true}).click();
-  await until(async()=>(await text(card('Implementer').locator('.sub-activity'))).includes('Implementer started'),'the implementer');
-  write('#release');
-  await until(async()=>(await text(card('Implementer'))).includes('1 file changed'),'the diff summary',30000);
-  assert(await card('Implementer').getByRole('button',{name:'Review Implementer changes',exact:true}).count()===1,'Review changes missing on the project task');
+  // 4. Archive, Restore and Delete through the real backend --------------------------------------------------------
+  const side=page.locator('#sidebar-tasks'),menu=page.locator('.task-menu'),dialog=page.locator('#delete-dialog');
+  const row=id=>side.locator('[data-sidebar-task="'+id+'"]');
+  const openMenu=async id=>{await row(id).click({button:'right'});await menu.waitFor();};
+  await until(async()=>/Report ready|Waiting for your message/.test(await text(row(verify))),'the verify task to finish',30000);
+  await page.locator('[data-view=research]').click();
+  await openMenu(verify);await menu.locator('[data-action=archive]').click();
+  await until(()=>side.locator('.side-archived-toggle').isVisible(),'the Archived list');
+  assert(reply(calls('task_archive')[0])?.result?.archived===true&&!(await text(page.locator('#research-tasks'))).includes('Verify my references'),'Archive: '+JSON.stringify(reply(calls('task_archive')[0])));
+  await side.locator('.side-archived-toggle').click();
+  await openMenu(verify);
+  assert((await text(menu.locator('[data-action=archive]')))==='Restore','Restore not offered');
+  await menu.locator('[data-action=archive]').click();
+  await until(async()=>(await text(page.locator('#research-tasks'))).includes('Verify my references'),'the restored task');
+  const runs=path.join(root,'data','research-runs',verify);
+  assert(existsSync(runs),'No research-runs folder for the verify task: '+runs);
+  await openMenu(verify);await menu.locator('[data-action=delete]').click();
+  await until(()=>dialog.locator('#delete-confirm').isVisible(),'the delete dialog');
+  const what=await text(dialog);
+  assert(what.includes('its report and corpus')&&what.includes('cannot be undone')&&!/branch|merge/i.test(what)&&calls('task_delete_check').length===1&&Object.keys(reply(calls('task_delete_check')[0]).result).sort().join()==='kind,subagents,working','Delete dialog: '+what);
+  await dialog.locator('#delete-confirm').click();
+  await until(async()=>calls('task_delete').length===1&&!!reply(calls('task_delete')[0])&&await row(verify).count()===0,'the deleted task');
+  const deleted=reply(calls('task_delete')[0]).result.deleted;
+  assert(JSON.stringify(calls('task_delete')[0].params)===JSON.stringify({task_id:verify})&&deleted.includes(verify)&&(await text(page.locator('#info')))==='Deleted “Verify my references”.','Delete: '+JSON.stringify(deleted));
+  assert(!existsSync(runs)&&!(await text(page.locator('#research-tasks'))).includes('Verify my references'),'The research-runs folder or the row is left');
 
   // Nothing secret left the backend for the page, and research HTTP only went to the sources' own hosts.
   const leaked=toPage.filter(l=>l.includes(FAKE_KEY)||l.includes(FAKE_EMAIL));
@@ -262,7 +268,7 @@ export default async function check(page,url){
    const cite=page.locator('#agent-stream .card.subagent .sub-citation').first();await cite.scrollIntoViewIfNeeded();await page.screenshot({path:path.join(SHOTS,'citation-'+colorScheme+'-'+width+'.png')});}
   await page.emulateMedia({colorScheme:'light'});await page.setViewportSize({width:1280,height:1000});
   assert(!errors.length,'Page errors: '+errors.join(' | '));
-  return {checks:'real backend, fake Swift bridge (Keychain, save panel), fixture HTTP: research key and email saved write-only and never shown back, Test, Remove with confirmation; Literature review with no project, research scope allow/ask/off, research tool cards with source badges and https links, researcher + citation_checker team approved read-only, both running live, citation report verified/mismatch/not found/retracted, report.md and references.bib viewed, Save through the save panel, research call counts, no Review/Merge, listed under Research only; Verify my references ('+vrows.join(',')+'); project task team and Review changes; no secret reached the page or a URL; only source hosts over https; light/dark 320/768/1280 fit',responsiveStates:fits.length,researchUrls:urls.length};
+  return {checks:'real backend, fake Swift bridge (Keychain, save panel), fixture HTTP: research key and email saved write-only and never shown back, Test, Remove with confirmation; opens on Research with no Code mode control; Literature review, research scope allow/ask/off, research tool cards with source badges and https links, researcher + citation_checker team approved read-only, both running live, citation report verified/mismatch/not found/retracted, report.md and references.bib viewed, Save through the save panel, research call counts, no Review/Merge, listed under Research; Verify my references ('+vrows.join(',')+'); archive, restore and delete through the real backend with the research-runs folder removed; no secret reached the page or a URL; only source hosts over https; light/dark 320/768/1280 fit',responsiveStates:fits.length,researchUrls:urls.length};
  }catch(error){
   try{await shot('failure');}catch{}
   throw error;

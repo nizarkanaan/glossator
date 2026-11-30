@@ -98,9 +98,9 @@ export default async function check(page,url){
 
  // A load failure says so.
  await page.evaluate(()=>{window.rFixture.failNext.research_sources='Research sources could not be loaded.';});
- await page.locator('[data-view=tasks]').click();await page.locator('[data-view=settings]').click();
+ await page.locator('[data-view=research]').click();await page.locator('[data-view=settings]').click();
  await page.waitForFunction(()=>document.querySelector('#research-settings .error-text')?.textContent.includes('could not be loaded'));
- await page.locator('[data-view=tasks]').click();await page.locator('[data-view=settings]').click();
+ await page.locator('[data-view=research]').click();await page.locator('[data-view=settings]').click();
  await page.waitForFunction(()=>document.querySelectorAll('#research-settings .research-source').length===5&&!document.querySelector('#research-settings .error-text'));
 
  const fits=await fit(page,'research-settings',null,true);

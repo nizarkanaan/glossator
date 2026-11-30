@@ -3,8 +3,8 @@
    model list and capability comes from providers_list; nothing here is provider-specific.
    Account names, details, URLs and codes are inserted with textContent only. */
 (()=>{
-// citation_checker: a read role that runs the citation checker (docs/superpowers/specs/research/tasks.md, Roles).
-const ROLES=['researcher','implementer','reviewer','tester','writer','citation_checker'],WRITE_ROLES=new Set(['implementer','tester']);
+// Every role only reads (docs/superpowers/specs/research/tasks.md, Roles); citation_checker runs the citation checker.
+const ROLES=['researcher','reviewer','writer','citation_checker'];
 const MODEL_RE=/^[A-Za-z0-9._:-]{1,64}$/;
 const STATE={signed_in:'Signed in',signed_out:'Signed out',missing_cli:'Command-line tool not installed',error:'Status check failed'};
 const el=(tag,cls,text,parent)=>{const e=document.createElement(tag);if(cls)e.className=cls;if(text!=null)e.textContent=String(text);if(parent)parent.append(e);return e;};
@@ -19,7 +19,6 @@ let draft=null,dirty=false,saving=false,saveNote='',saveError='';
 const get=name=>providers.find(p=>p.name===name)||null;
 // Until the registry answers, a provider is shown by its own name.
 const title=name=>get(name)?.title||(name?String(name).charAt(0).toUpperCase()+String(name).slice(1):'Unknown provider');
-const canWrite=name=>!!get(name)?.capabilities?.write;
 const copy=v=>JSON.parse(JSON.stringify(v));
 function touch(){rev++;changed();}
 
@@ -137,16 +136,16 @@ function effortSelect(parent,{id,label,provider,model,value,defaultLabel}){
  if(first)render(first,value||'',false);else{render(null,value||'',false);fetch(false);}
  return select;
 }
-function providerOptions(select,{value,needsWrite,defaultLabel}){
+function providerOptions(select,{value,defaultLabel}){
  select.replaceChildren();
  if(defaultLabel!=null){const o=el('option','',defaultLabel,select);o.value='';}
  const names=providers.map(p=>p.name);if(value&&!names.includes(value))names.push(value);
- for(const name of names){const o=el('option','',title(name)+(needsWrite&&!canWrite(name)?' (cannot write)':''),select);o.value=name;o.disabled=!!needsWrite&&!canWrite(name)&&!!get(name);}
+ for(const name of names){const o=el('option','',title(name),select);o.value=name;}
  select.value=value||'';
 }
-function providerSelect(parent,{id,label,value,needsWrite,defaultLabel}){
+function providerSelect(parent,{id,label,value,defaultLabel}){
  const wrap=el('div','field',null,parent),l=el('label','',label,wrap);l.htmlFor=id;
- const select=el('select','',null,wrap);select.id=id;providerOptions(select,{value,needsWrite,defaultLabel});
+ const select=el('select','',null,wrap);select.id=id;providerOptions(select,{value,defaultLabel});
  return select;
 }
 
@@ -205,9 +204,8 @@ function routingRow(grid,role){
  target.effort=target.effort||null;
  const row=el('div','route-row',null,grid);row.dataset.role=role;
  const head=el('div','route-role',null,row);el('strong','',roleTitle(role),head);
- el('span','footnote',role==='orchestrator'?'Runs every new task':WRITE_ROLES.has(role)?'Write role: needs a provider that can write':role==='citation_checker'?'Read role: checks references against scholarly sources':'Read role',head);
- const needsWrite=WRITE_ROLES.has(role);
- const select=providerSelect(row,{id:'route-'+role+'-provider',label:roleTitle(role)+' provider',value:target.provider,needsWrite});
+ el('span','footnote',role==='orchestrator'?'Runs every new task':role==='citation_checker'?'Read role: checks references against scholarly sources':'Read role',head);
+ const select=providerSelect(row,{id:'route-'+role+'-provider',label:roleTitle(role)+' provider',value:target.provider});
  const model=modelInput(row,{id:'route-'+role+'-model',label:roleTitle(role)+' model',provider:target.provider,value:target.model||''});
  const effort=effortSelect(row,{id:'route-'+role+'-effort',label:roleTitle(role)+' effort',provider:target.provider,model:target.model||'',value:target.effort||''});
  // The model box can be replaced when the provider's answer arrives, so it is always looked up again.
@@ -236,7 +234,6 @@ function save(form){
   if(problem){input.setCustomValidity(problem);input.reportValidity();return;}
   const gone=unavailable(role,target);
   if(gone)warnings.push(gone);  // A saved choice the account no longer offers warns; it never blocks the save.
-  if(WRITE_ROLES.has(role)&&get(target.provider)&&!canWrite(target.provider)){saveError=roleTitle(role)+' needs a provider that can write.';noteUpdate(form);return;}
  }
  saving=true;saveError='';saveNote='Saving…';touch();
  const sent=copy(draft),full=t=>({...t,provider:t.provider,model:t.model||null,effort:t.effort||null});
@@ -257,8 +254,8 @@ function renderSettings(container){
   const li=el('li','provider-item',null,list);li.dataset.provider=p.name;
   const head=el('div','provider-head',null,li);badge(p.name,head);
   const s=status.get(p.name);el('span','provider-state '+(s?.state||'unknown'),statusLine(p.name),head);
-  const caps=[];if(p.capabilities?.write)caps.push('can write in its own workspace');else caps.push('read-only roles');if(p.capabilities?.web_search)caps.push('web search');
-  el('p','footnote',caps.join(' · ')+(p.models?.length?' · models: '+p.models.join(', '):' · any model name'),li);
+  const facts=[];if(p.capabilities?.web_search)facts.push('web search');facts.push(p.models?.length?'models: '+p.models.join(', '):'any model name');
+  el('p','footnote',facts.join(' · '),li);
   const actions=el('div','actions',null,li);
   const check=el('button','','Check status',actions);check.type='button';check.disabled=busy.has(p.name);check.setAttribute('aria-label','Check '+p.title+' status');check.onclick=()=>refreshStatus(p.name);
   if(s?.state!=='signed_in'){const b=el('button','primary','Sign in',actions);b.type='button';b.disabled=busy.has(p.name)||s?.state==='missing_cli';b.setAttribute('aria-label','Sign in to '+p.title);b.onclick=()=>beginSignIn(p.name);}
@@ -289,8 +286,8 @@ function renderSettings(container){
 
 window.glossatorProviders={
  init(options){request=options.request;changed=options.changed||changed;},
- load,fromState,loaded:()=>!!providers.length,list:()=>providers.slice(),get,title,canWrite,badge,checkModel,models,modelInput,effortSelect,providerSelect,providerOptions,
+ load,fromState,loaded:()=>!!providers.length,list:()=>providers.slice(),get,title,badge,checkModel,models,modelInput,effortSelect,providerSelect,providerOptions,
  routing:()=>routing,routeFor:role=>role==='orchestrator'?routing?.orchestrator||null:routing?.roles?.[role]||null,
- roleTitle,ROLES,isWriteRole:role=>WRITE_ROLES.has(role),renderSettings
+ roleTitle,ROLES,renderSettings
 };
 })();

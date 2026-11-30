@@ -411,7 +411,7 @@ class Application:
             data['provider_limits'] = limits.public(self.state)
             data.update(task_id=research.get('selected_task_id') if research['selected'] and isinstance(research.get('selected_task_id'),str) else None,
                         task=self.task_view(task) if task else None,
-                        projects=[])  # Always empty: the UI applies a state reply only when `projects` is present.
+                        projects=[])  # Always empty: Glossator has no projects; the key keeps the reply's shape.
             rows=self.task_summaries()
             data['research']={'selected':research['selected'],'selected_task_id':research.get('selected_task_id'),
                               'tasks':rows,'task_count':sum(1 for r in rows if not r.get('parent_task_id'))}

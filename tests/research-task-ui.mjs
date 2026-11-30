@@ -1,30 +1,33 @@
-/* Research tasks without a project, the Research sidebar entry, presets, the scope research section and research
-   teams, against a fake bridge only (docs/superpowers/specs/research/tasks.md). */
+/* Research tasks, the Research page and sidebar, presets, the scope research section and research teams, against a
+   fake bridge only (docs/superpowers/specs/research/tasks.md). Glossator is research only: no Code mode controls. */
 import {install,requests,push,assert,text,fit,ev,evFor,resetSeq} from './research-fixture.mjs';
 export default async function check(page,url){
  const errors=[];page.on('pageerror',e=>errors.push(e.message));
  resetSeq();
- const rows=[{id:'p-task',mode:'agent',kind:'project',project_id:'p1',title:'Fix the parser',status:'idle',provider:'claude',model:null}];
  const research=[{id:'r-dup',mode:'agent',kind:'research',project_id:null,title:'Duplicated research row',status:'completed',provider:'codex',model:null},{id:'r-old',mode:'agent',kind:'research',project_id:null,title:'Earlier <b>review</b>',status:'idle',provider:null,model:null}];
  // Detailed: the research team checks need the full team and subagent cards, which the default Simple conversation folds.
- await install(page,url,{rows,researchRows:research,display:{detail:'detailed'}});
+ await install(page,url,{researchRows:research,display:{detail:'detailed'}});
  const nav=page.locator('[data-view=research]');
 
- // The sidebar's Research entry lists research tasks once each; the project desk does not.
+ // The app opens on Research: no Code mode switch, no project picker, no New code task.
+ assert(await nav.getAttribute('aria-pressed')==='true'&&(await text(page.locator('#heading')))==='Research'&&await page.locator('#research-desk').isVisible(),'Research is not the first page');
+ assert(await page.locator('[data-view=tasks],.mode-switch,#project-picker,.project-nav,[data-action=choose],#task-desk,#task-detail,#review-view').count()===0,'Code mode controls in the page');
+ assert(await page.getByRole('button',{name:'Code',exact:true}).count()===0&&!(await text(page.locator('body'))).includes('New code task'),'Code mode button or New code task shown');
+ assert((await text(page.locator('#sidebar-new')))==='New research question','Sidebar new button');
+ // The Research entry lists research tasks once each.
  assert((await text(nav)).includes('Research')&&(await text(page.locator('#research-nav-count')))==='2','Research entry count: '+await text(nav));
- assert(!(await text(page.locator('#desk-tasks'))).includes('Duplicated research row')&&(await text(page.locator('#desk-tasks'))).includes('Fix the parser'),'Desk shows research rows');
  await nav.click();
  assert(await nav.getAttribute('aria-pressed')==='true'&&(await text(page.locator('#heading')))==='Research','Research view');
  const list=await text(page.locator('#research-tasks'));
  assert(list.includes('Earlier <b>review</b>')&&await page.locator('#research-tasks b').count()===0&&(await page.locator('#research-tasks .desk-task').count())===2,'Research list: '+list);
- assert(list.includes('no project')&&!(await text(page.locator('#research-tasks'))).includes('Fix the parser'),'Research row text');
+ assert(list.includes('Orchestrator on Codex')&&list.includes('your default provider')&&!list.includes('project'),'Research row text: '+list);
  assert((await page.locator('#new-task').textContent())==='New research question','Research new button');
 
- // New research question: research kind preselected, no project field, presets shown.
+ // New research question: no kind choice and no project field, presets shown.
  await page.locator('#new-task').click();
- assert(await page.locator('input[name=new-kind][value=research]').isChecked(),'Research kind not preselected');
- assert(await page.locator('#new-agent-project').isHidden()&&await page.locator('#new-presets').isVisible(),'Research fields');
- assert((await text(page.locator('#new-mode-note'))).includes('without a project')&&(await text(page.locator('#new-mode-note'))).includes('report and a BibTeX file'),'Research note');
+ assert((await text(page.locator('#heading')))==='New research question','New question heading');
+ assert(await page.locator('input[name=new-kind],#new-kind,#new-agent-project').count()===0&&await page.locator('#new-presets').isVisible(),'Research fields');
+ assert((await text(page.locator('#new-mode-note'))).includes('only read')&&(await text(page.locator('#new-mode-note'))).includes('report and a BibTeX file'),'Research note');
  // Literature review by keyboard: an empty topic never leaves the page.
  await page.locator('input[name=new-preset][value=literature_review]').focus();await page.keyboard.press('Space');
  assert((await text(page.locator('#new-goal-label')))==='Topic of the review','Preset label');
@@ -35,13 +38,13 @@ export default async function check(page,url){
  assert(await page.locator('#new-preview').isVisible()&&(await text(page.locator('#new-preview-text'))).startsWith('Write a literature review on: synthetic <i>retrieval</i> methods'),'Preview');
  assert((await text(page.locator('#new-preview-text'))).includes('citation checker'),'Preview asks for the checker');
  // The draft survives leaving and coming back.
- await page.locator('[data-view=tasks]').click();await nav.click();await page.locator('#new-task').click();
+ await page.locator('[data-view=settings]').click();await nav.click();await page.locator('#new-task').click();
  assert(await page.locator('input[name=new-preset][value=literature_review]').isChecked()&&(await page.locator('#new-goal').inputValue())==='synthetic <i>retrieval</i> methods','Draft lost');
  await page.getByRole('button',{name:'Review scope',exact:true}).click();
  await page.waitForFunction(()=>document.querySelector('#new-agent-scope .scope-editor'));
- assert(JSON.stringify(await requests(page,'scope_default'))===JSON.stringify([{project_id:null,kind:'research'}]),'scope_default params');
+ assert(JSON.stringify(await requests(page,'scope_default'))===JSON.stringify([{}]),'scope_default params');
  const note=await text(page.locator('#new-agent-scope-note'));
- assert(note.includes('Literature review, no project')&&note.includes('research sources only'),'Scope note: '+note);
+ assert(note.includes('Literature review · Orchestrator on')&&note.includes('research sources only')&&!note.includes('project'),'Scope note: '+note);
  // The research scope editor: a source per row, no project, commands or network fieldsets.
  const legends=await page.locator('#new-agent-scope legend').allTextContents();
  assert(JSON.stringify(legends)===JSON.stringify(['Research sources','Search and time limit']),'Legends: '+JSON.stringify(legends));
@@ -52,14 +55,22 @@ export default async function check(page,url){
  await page.getByRole('button',{name:'Create task',exact:true}).click();
  await page.waitForFunction(()=>!document.querySelector('#agent-view').hidden);
  const create=(await requests(page,'agent_create'))[0];
- assert(create.project_id===null&&create.kind==='research'&&create.title==='Literature review: synthetic <i>retrieval</i> methods'&&!('provider' in create),'agent_create: '+JSON.stringify(create));
+ assert(!('project_id' in create)&&!('kind' in create)&&create.title==='Literature review: synthetic <i>retrieval</i> methods'&&!('provider' in create),'agent_create: '+JSON.stringify(create));
  assert(JSON.stringify(create.scope.research.sources)===JSON.stringify({semantic_scholar:'allow',openalex:'allow',arxiv:'allow',crossref:'ask',unpaywall:'off',fulltext:'ask'})&&create.scope.projects.length===0,'Research scope sent: '+JSON.stringify(create.scope));
- assert((await requests(page,'switch_project')).length===0,'Research task switched project');
+ assert((await page.evaluate(()=>window.rFixture.requests.map(r=>r.method))).every(m=>!['switch_project','select_task','choose_project'].includes(m)),'A project or desk request was sent');
  assert((await page.locator('#agent-message').inputValue()).startsWith('Write a literature review on: synthetic <i>retrieval</i> methods'),'First message not waiting in the composer');
- assert(await page.locator('#breadcrumb').isHidden()&&(await page.locator('#agent-back').textContent())==='← Research'&&await page.locator('.project-nav').isHidden(),'Research back label, no breadcrumb or project picker');
- // Scope chips name the research sources and the missing project.
+ assert(await page.locator('#breadcrumb').count()===0&&(await page.locator('#agent-back').textContent())==='← Research','Research back label, no breadcrumb');
+ // Scope chips name the research sources and say there are no files or commands.
  const chips=await page.locator('#agent-scope .scope-chips').allTextContents();
- assert(chips[0].includes('Research: Semantic Scholar, OpenAlex, arXiv')&&chips[0].includes('Research, asks first: Crossref')&&chips[0].includes('No project: no files or commands')&&!chips[0].includes('Unpaywall'),'Chips: '+chips[0]);
+ assert(chips[0].includes('Research: Semantic Scholar, OpenAlex, arXiv')&&chips[0].includes('Research, asks first: Crossref')&&chips[0].includes('No files or commands')&&!chips[0].includes('Unpaywall'),'Chips: '+chips[0]);
+ // Editing the scope sends the whole document back with only the changed source, still without project files.
+ await page.getByRole('button',{name:'Edit scope',exact:true}).click();
+ assert(JSON.stringify(await page.locator('#agent-scope-editor legend').allTextContents())===JSON.stringify(['Research sources','Search and time limit']),'Edit legends');
+ await page.locator('#agent-scope-editor').getByLabel('Crossref',{exact:true}).selectOption('allow');
+ await page.locator('#agent-scope-editor').getByRole('button',{name:'Save scope',exact:true}).click();
+ await page.waitForFunction(()=>window.rFixture.requests.some(r=>r.method==='scope_update'));
+ const upd=(await requests(page,'scope_update'))[0].scope;
+ assert(JSON.stringify(upd.research.sources)===JSON.stringify({semantic_scholar:'allow',openalex:'allow',arxiv:'allow',crossref:'allow',unpaywall:'off',fulltext:'ask'})&&upd.projects.length===0&&upd.commands.workspace==='deny','scope_update: '+JSON.stringify(upd));
  await page.locator('#agent-back').click();
  assert((await text(page.locator('#heading')))==='Research'&&(await text(page.locator('#research-tasks'))).includes('Literature review: synthetic'),'Back to Research');
 
@@ -80,51 +91,27 @@ export default async function check(page,url){
  assert((await requests(page,'agent_create'))[1].title==='Check my <script>refs</script>','Typed title');
  assert((await page.locator('#agent-message').inputValue()).endsWith(bib),'Bibliography message');
 
- // A project task still works, unchanged: project select shown, project scope, no kind sent.
- await page.locator('[data-view=tasks]').click();await page.locator('#new-task').click();
- assert(await page.locator('input[name=new-kind][value=project]').isChecked()&&await page.locator('#new-agent-project').isVisible()&&await page.locator('#new-presets').isHidden(),'Project kind from the desk');
- await page.locator('#new-title').fill('Project work');await page.locator('#new-goal').fill('Fix the tests');
- await page.getByRole('button',{name:'Review scope',exact:true}).click();
- await page.waitForFunction(()=>document.querySelector('#new-agent-scope .scope-editor'));
- assert(JSON.stringify((await requests(page,'scope_default'))[2])===JSON.stringify({project_id:'p1'}),'Project scope_default');
- const plegends=await page.locator('#new-agent-scope legend').allTextContents();
- assert(plegends.includes('Commands')&&plegends.includes('Research sources'),'Project legends: '+JSON.stringify(plegends));
- // Leaving research off keeps the scope without a research key, so its digest is unchanged.
- await page.getByRole('button',{name:'Create task',exact:true}).click();
- await page.waitForFunction(()=>window.rFixture.requests.filter(r=>r.method==='agent_create').length===3);
- const pc=(await requests(page,'agent_create'))[2];
- assert(pc.project_id==='p1'&&!('kind' in pc)&&!('research' in pc.scope),'Project create: '+JSON.stringify(pc));
- // Editing a project scope to allow arXiv adds the research key with every listed source.
- await page.waitForFunction(()=>!document.querySelector('#agent-view').hidden&&document.querySelector('#agent-scope .scope-chips').textContent.includes('Research: off'));
- await page.getByRole('button',{name:'Edit scope',exact:true}).click();
- await page.locator('#agent-scope-editor').getByLabel('arXiv',{exact:true}).selectOption('allow');
- await page.locator('#agent-scope-editor').getByRole('button',{name:'Save scope',exact:true}).click();
- await page.waitForFunction(()=>window.rFixture.requests.some(r=>r.method==='scope_update'));
- const upd=(await requests(page,'scope_update'))[0].scope.research.sources;
- assert(upd.arxiv==='allow'&&upd.semantic_scholar==='off'&&Object.keys(upd).length===6&&upd.fulltext==='off','scope_update research: '+JSON.stringify(upd));
-
- // A research team: members stay read-only, the citation checker role reads plainly, no Review changes.
- await page.evaluate(()=>{window.rFixture.history.N4=[];});
- await nav.click();await page.locator('[data-open-task=N4]').click();
- await push(page,[ev('N4','status',{state:'paused_team',detail:'',queue_position:null,reason:null}),
-  ev('N4','team_proposed',{team_id:'tm1',summary:'Search, then check.',budget:null,members:[{member_id:'m1',role:'researcher',brief:'Search sources.',provider:'codex',model:null,access:'read',default:true},{member_id:'m2',role:'citation_checker',brief:'Check every reference.',provider:'codex',model:null,access:'read',default:true}]}),
-  ev('N4','subagent_started',{team_id:'tm1',member_id:'m2',task_id:'N4-c',role:'citation_checker',provider:'codex',model:null,access:'read',brief:'Check every reference.',state:'running',diff_summary:{files:[{path:'x',additions:1,deletions:0}]}})]);
+ // A research team: members only read, with no access control to change, and no Review changes.
+ await page.evaluate(()=>{window.rFixture.history.N3=[];});
+ await nav.click();await page.locator('[data-open-task=N3]').click();
+ await push(page,[ev('N3','status',{state:'paused_team',detail:'',queue_position:null,reason:null}),
+  ev('N3','team_proposed',{team_id:'tm1',summary:'Search, then check.',budget:null,members:[{member_id:'m1',role:'researcher',brief:'Search sources.',provider:'codex',model:null,access:'read',default:true},{member_id:'m2',role:'citation_checker',brief:'Check every reference.',provider:'codex',model:null,access:'read',default:true}]}),
+  ev('N3','subagent_started',{team_id:'tm1',member_id:'m2',task_id:'N3-c',role:'citation_checker',provider:'codex',model:null,access:'read',brief:'Check every reference.',state:'running'})]);
  await page.waitForFunction(()=>document.querySelector('#agent-stream .team-member[data-member=m2]'));
  assert((await text(page.locator('#agent-stream .team-member[data-member=m2] h4')))==='Citation checker','Citation checker title');
- const write=page.locator('#agent-stream .team-member[data-member=m1] select option[value=write]');
- assert(await write.isDisabled()&&(await write.textContent()).includes('not in a research task'),'Write offered in a research team');
+ assert(await page.locator('#agent-stream .team-member [id$=-access]').count()===0&&(await text(page.locator('#agent-stream .card.team'))).includes('Every member only reads'),'Access offered in a research team');
  const sub=page.locator('#agent-stream .card.subagent');
- assert((await text(sub)).includes('Citation checker')&&await sub.getByRole('button',{name:/Review/}).count()===0,'Review offered for a research subagent');
+ assert((await text(sub)).includes('Citation checker')&&(await text(sub)).includes('Read only')&&await sub.getByRole('button',{name:/Review/}).count()===0,'Review offered for a research subagent');
 
- // With no project at all, New task opens on a research question and the project kind is unavailable.
+ // With no task at all, the Research page says how to start and New research question opens the form.
  await page.evaluate(()=>{window.rFixture.requests.length=0;});
  const fits=await fit(page,'research-task',async()=>{await nav.click();},true);
  const fitsNew=await fit(page,'research-new',async()=>{await nav.click();await page.locator('#new-task').click();},true);
- await install(page,url,{projects:[],rows:[],researchRows:[]});
- assert(!(await page.locator('#new-task').isDisabled()),'New task disabled without a project');
+ await install(page,url,{researchRows:[]});
+ assert(await page.locator('#research-empty').isVisible()&&(await text(page.locator('#sidebar-tasks'))).includes('No research questions yet.'),'Empty research page');
+ assert(!(await page.locator('#new-task').isDisabled()),'New task disabled without tasks');
  await page.locator('#new-task').click();
- assert(await page.locator('input[name=new-kind][value=research]').isChecked()&&await page.locator('input[name=new-kind][value=project]').isDisabled(),'No-project kinds');
- assert(!(await page.locator('#propose-task').isDisabled()),'Review scope disabled without a project');
+ assert(await page.locator('input[name=new-preset][value=question]').isChecked()&&!(await page.locator('#propose-task').isDisabled()),'Empty new question form');
 
  // Replies keep their place, and each task keeps its own cards. Every task's log starts at seq 1 and every task's
  // first message is user_u1, so a node cache shared between tasks shows one task's cards in another. A restarted
@@ -132,7 +119,7 @@ export default async function check(page,url){
  const R_TITLE='Deep reinforcement learning for RAN slice resource allocation in O-RAN networks';
  const rEv=evFor('R'),cEv=evFor('C'),xEv=evFor('X');
  const spent=n=>({charge_kind:'reported',tokens:n,used:n,budget:null});
- await install(page,url,{rows:[],display:{detail:'detailed'},researchRows:[
+ await install(page,url,{display:{detail:'detailed'},researchRows:[
   {id:'R',mode:'agent',kind:'research',project_id:null,title:R_TITLE,status:'idle',provider:'claude',model:null},
   {id:'C',mode:'agent',kind:'research',project_id:null,parent_task_id:'R',role:'citation_checker',provider:'codex',model:null,title:'Citation checker: Call claims_pending, judge every claim only against its source abstract',status:'completed'},
   {id:'X',mode:'agent',kind:'research',project_id:null,title:'Restarted reply',status:'idle',provider:'claude',model:null}],
@@ -234,7 +221,7 @@ export default async function check(page,url){
  // Running now forgets a deleted task: its column and its subagents' rows leave with it, and nothing is left behind
  // as "Agent task …" with the old conversation.
  const dEv=evFor('D'),dcEv=evFor('DC');
- await install(page,url,{rows:[],display:{detail:'detailed'},researchRows:[
+ await install(page,url,{display:{detail:'detailed'},researchRows:[
   {id:'D',mode:'agent',kind:'research',project_id:null,title:'Deleted question',status:'idle',provider:'claude',model:null},
   {id:'DC',mode:'agent',kind:'research',project_id:null,parent_task_id:'D',role:'citation_checker',provider:'codex',model:null,title:'Citation checker',status:'completed'},
   {id:'K',mode:'agent',kind:'research',project_id:null,title:'Kept question',status:'idle',provider:'claude',model:null}],
@@ -261,5 +248,5 @@ export default async function check(page,url){
  assert(!runningText.includes('Agent task')&&!runningText.includes('Deleted question')&&!runningText.includes('Citation checker'),'Deleted task left in Running: '+runningText);
  assert(!(await page.evaluate(()=>window.pwned)),'Script ran');
  assert(!errors.length,'Page errors: '+errors.join(' | '));
- return {checks:'Research sidebar entry from state.research.tasks with count, project desk without research rows, literal row text, New research question with research kind preselected, Literature review preset by keyboard and Verify my references, validation before scope_default, message preview, draft kept, scope_default {project_id:null,kind:research}, research scope editor without project/commands/network, source hints, exact agent_create with kind research and no project, no project switch, first message waiting in the composer, research chips, Back to Research, bibliography required and sent unchanged, project task unchanged with no kind and no research key, research key added by scope edit, research team read-only with citation checker and no Review, no-project install, light/dark 320-1280 fit, a restarted session\'s colliding msg_1 kept in turns 4 and 7 and its colliding rs_2 in turn 4 under turn-scoped keys, parent and child keep their own cached cards, Back names the parent and returns to it (also through Part of and the sidebar row) with the child card where it was after the stream above it grew and focus on its Open button, sidebar marks the parent current, Esc stays, Conversation and Details only at 900, long parent title cut at 320/390/600, parent gone falls back to Research without Part of, Running now forgets a deleted task and its subagents',responsiveStates:fits.length+fitsNew.length+backFits.length};
+ return {checks:'opens on Research with no Code mode switch, project picker, New code task or code desk, Research entry from state.research.tasks with count, literal row text, New research question with no kind or project field, Literature review preset by keyboard and Verify my references, validation before scope_default, message preview, draft kept, scope_default {}, research scope editor without project/commands/network, source hints, agent_create with no project or kind, no project or desk request, first message waiting in the composer, research chips, scope edit sends one changed source, Back to Research, bibliography required and sent unchanged, research team read-only with no access control, citation checker and no Review, empty Research page, light/dark 320-1280 fit, a restarted session\'s colliding msg_1 kept in turns 4 and 7 and its colliding rs_2 in turn 4 under turn-scoped keys, parent and child keep their own cached cards, Back names the parent and returns to it (also through Part of and the sidebar row) with the child card where it was after the stream above it grew and focus on its Open button, sidebar marks the parent current, Esc stays, Conversation and Details only at 900, long parent title cut at 320/390/600, parent gone falls back to Research without Part of, Running now forgets a deleted task and its subagents',responsiveStates:fits.length+fitsNew.length+backFits.length};
 }

@@ -299,8 +299,8 @@ export default async function check(page,url){
  const head=await text(page.locator('#agent-head'));
  assert(head.includes('Research requests: Semantic Scholar 3 sent, 1 answered from cache · arXiv 1 sent')&&!head.includes('calls'),'Usage line: '+head);
  assert(!/[$€£]|cost|price/i.test(head),'Money in header');
- // A research task has no project: no Review changes, and it says so.
- assert(head.includes('Research task: no project')&&await page.locator('#agent-view').getByRole('button',{name:/Review/}).count()===0,'Research header / Review');
+ // Glossator has no Code mode: no branch line and no Review changes on a task.
+ assert(!/Branch|no project/.test(head)&&await page.locator('#agent-view').getByRole('button',{name:/Review/}).count()===0,'Research header / Review');
  assert((await page.locator('#agent-back').textContent())==='← Research','Back label');
 
  // Outputs: report as text-safe Markdown, BibTeX as plain text, Save through the save panel.

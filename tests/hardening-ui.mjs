@@ -6,20 +6,19 @@ export default async function check(page,url){
  const text=async loc=>(await loc.textContent())||'';
  await page.goto(url);
  await page.evaluate(()=>{
-  const project={id:'p1',name:'Fixture project',brief:'',priority:'normal',next_action:''};
-  const rows=[{id:'T',mode:'agent',title:'Add input validation',status:'running',provider:'claude',model:null},
-   {id:'C1',mode:'agent',title:'Researcher',status:'running',provider:'codex',model:null,parent_task_id:'T',role:'researcher'}];
-  const scheduler={max_running:4,running:[{task_id:'T',project_id:'p1',state:'running',parent_task_id:null,role:'orchestrator',provider:'claude',tokens:{used:1200,budget:250000},lock:null},
-   {task_id:'C1',project_id:'p1',state:'running',parent_task_id:'T',role:'researcher',provider:'codex',tokens:{used:300,budget:250000},lock:null}],queued:[]};
+  const rows=[{id:'T',mode:'agent',kind:'research',project_id:null,title:'Parser robustness in the literature',status:'running',provider:'claude',model:null},
+   {id:'C1',mode:'agent',kind:'research',project_id:null,title:'Researcher',status:'running',provider:'codex',model:null,parent_task_id:'T',role:'researcher'}];
+  const scheduler={max_running:4,running:[{task_id:'T',project_id:null,state:'running',parent_task_id:null,role:'orchestrator',provider:'claude',tokens:{used:1200,budget:250000}},
+   {task_id:'C1',project_id:null,state:'running',parent_task_id:'T',role:'researcher',provider:'codex',tokens:{used:300,budget:250000}}],queued:[]};
   const providers={providers:[
-   {name:'claude',title:'Claude',models:[],default_model:null,capabilities:{write:true,web_search:true}},
-   {name:'codex',title:'Codex',models:[],default_model:null,capabilities:{write:true,web_search:true}}],
+   {name:'claude',title:'Claude',models:[],default_model:null,capabilities:{web_search:true}},
+   {name:'codex',title:'Codex',models:[],default_model:null,capabilities:{web_search:true}}],
    status:[{provider:'codex',state:'signed_out',account:null,detail:''},{provider:'claude',state:'signed_out',account:null,detail:''}],
-   routing:{v:1,orchestrator:{provider:'claude',model:null},roles:{researcher:{provider:'codex',model:null},implementer:{provider:'claude',model:null},reviewer:{provider:'codex',model:null},tester:{provider:'claude',model:null},writer:{provider:'claude',model:null}}}};
-  const scope={v:1,task_id:'T',version:1,projects:[{project_id:'p1',access:'write',read:['**'],write:['**'],deny:[]}],commands:{workspace:'allow',allow:[],deny:[]},network:{default:'deny',allow_hosts:[],deny_hosts:[]},apps:[],web_search:'deny',limits:{token_budget:250000,time_limit_s:3600}};
+   routing:{v:1,orchestrator:{provider:'claude',model:null},roles:{researcher:{provider:'codex',model:null},reviewer:{provider:'codex',model:null},writer:{provider:'claude',model:null},citation_checker:{provider:'codex',model:null}}}};
+  const scope={v:1,task_id:'T',version:1,projects:[],commands:{workspace:'deny',allow:[],deny:[]},network:{default:'deny',allow_hosts:[],deny_hosts:[]},apps:[],web_search:'deny',limits:{token_budget:250000,time_limit_s:3600}};
   const f=window.hardFixture={requests:[],history:{},signIn:{},rows,scheduler,
    // Detailed: these checks need the full team and subagent cards, which the default Simple conversation folds.
-   state:()=>({version:4,projects:[project],project_id:'p1',project:'Fixture project',task_id:null,task:null,tasks:f.rows,active:null,error:'',scheduler:f.scheduler,display:{detail:'detailed'}}),
+   state:()=>({version:4,projects:[],task_id:null,task:null,research:{selected:false,selected_task_id:null,tasks:f.rows},active:null,error:'',scheduler:f.scheduler,display:{detail:'detailed'}}),
    events(p){const events=(f.history[p.task_id]||[]).filter(e=>e.seq>p.after_seq);return {events,last_seq:events.length?events.at(-1).seq:p.after_seq,complete:true};}};
   window.webkit={messageHandlers:{glossator:{postMessage(r){
    f.requests.push(r);const p=r.params||{};let result={};
@@ -34,7 +33,7 @@ export default async function check(page,url){
   window.glossatorReceive({type:'state',state:f.state()});
   window.glossatorProviders.load();
  });
- const ev=(task,seq,kind,data,extra={})=>({v:1,task_id:task,project_id:'p1',seq,at:'2026-11-15T10:00:00.000Z',kind,turn_id:'u1',item_id:null,data,...extra});
+ const ev=(task,seq,kind,data,extra={})=>({v:1,task_id:task,project_id:null,seq,at:'2026-11-15T10:00:00.000Z',kind,turn_id:'u1',item_id:null,data,...extra});
  const push=events=>page.evaluate(list=>{for(const event of list)window.glossatorReceive({type:'event',event});},events);
  const req=method=>page.evaluate(m=>window.hardFixture.requests.filter(r=>r.method===m).map(r=>r.params),method);
  const status=(task,seq,state)=>ev(task,seq,'status',{state,detail:'',queue_position:null,reason:null},{turn_id:null});
@@ -58,7 +57,7 @@ export default async function check(page,url){
 
  // 2. An expanded child stream stays in the task view after visiting Running: it is never moved into a compact card.
  await page.locator('#agent-view .card.team').getByRole('button',{name:'Approve team',exact:true}).click();
- await page.evaluate(()=>{window.hardFixture.history.C1=[{v:1,task_id:'C1',project_id:'p1',seq:1,at:'2026-11-15T10:00:00.000Z',kind:'message',turn_id:'u1',item_id:'a1',data:{role:'assistant',text:'Found the parser',final:true}}];});
+ await page.evaluate(()=>{window.hardFixture.history.C1=[{v:1,task_id:'C1',project_id:null,seq:1,at:'2026-11-15T10:00:00.000Z',kind:'message',turn_id:'u1',item_id:'a1',data:{role:'assistant',text:'Found the parser',final:true}}];});
  await push([ev('T',4,'team_answered',{team_id:'team1',decision:'approve',members:[],note:null}),
   ev('T',5,'subagent_started',{team_id:'team1',member_id:'m1',task_id:'C1',role:'researcher',provider:'codex',model:null,access:'read'},{item_id:'sub_C1'}),status('T',6,'running')]);
  const card=page.locator('#agent-view .card.subagent[data-child="C1"]');
@@ -66,7 +65,7 @@ export default async function check(page,url){
  await page.waitForFunction(()=>document.querySelector('#agent-view .card.subagent[data-child="C1"] .stream.nested')?.textContent.includes('Found the parser'));
  await page.locator('[data-view=running]').click();
  dups=await dupIds();assert(!dups.length,'Duplicate element ids with an expanded child: '+dups.join(', '));
- await page.locator('[data-view=tasks]').click();await page.locator('[data-open-task="T"]').click();
+ await page.locator('[data-view=research]').click();await page.locator('[data-open-task="T"]').click();
  assert((await text(card)).includes('Found the parser'),'Expanded child activity vanished after visiting Running: '+await text(card));
 
  // 3. Sign-in: only an https verification address is shown as an address to open.

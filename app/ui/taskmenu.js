@@ -1,7 +1,6 @@
 /* Task actions (docs/superpowers/specs/2026-11-20-archive-delete-design.md, "Task menu"): right-click a task in the
    sidebar, or press the context-menu key or Shift+F10 on it, for Open, Stop, Archive or Restore, and Delete. Delete asks
-   in a dialog first; a code task's unmerged branch offers Review and merge, and the branch's fate is said before
-   anything goes. Task titles and branch names are set as text. */
+   in a dialog first and says what goes. Task titles are set as text. */
 (()=>{
 const el=(tag,cls,text,parent)=>{const e=document.createElement(tag);if(cls)e.className=cls;if(text!=null)e.textContent=String(text);if(parent)parent.append(e);return e;};
 const WORKING=['queued','starting','running','waiting_lock','cancelling','paused_ask','paused_scope','paused_team'];
@@ -56,9 +55,9 @@ function archive(id,archived){
 }
 const title=id=>host.rowOf(id)?.title||'this task';
 
-// The delete dialog: what goes, then the branch, then the choices. Cancel has focus first.
+// The delete dialog: what goes, then the choices. Cancel has focus first.
 function confirmDelete(id){
- const dialog=document.getElementById('delete-dialog'),name=title(id),research=host.isResearch(id);
+ const dialog=document.getElementById('delete-dialog'),name=title(id);
  dialog.replaceChildren();
  const form=el('div','delete-confirm',null,dialog);
  el('h2','','Delete “'+name+'”?',form).id='delete-title';dialog.setAttribute('aria-labelledby','delete-title');
@@ -70,23 +69,12 @@ function confirmDelete(id){
  host.request('task_delete_check',{task_id:id},{manual:true}).then(c=>{
   body.replaceChildren();
   if(c.working){el('p','error-text','Stop this task first. A working task, or one waiting on you, cannot be deleted.',body);return;}
-  const parts=['its conversation',c.kind==='research'?'its report and corpus':'its private copy of the project'];if(c.subagents)parts.push(c.subagents+' subagent'+(c.subagents===1?'':'s'));
+  const parts=['its conversation','its report and corpus'];if(c.subagents)parts.push(c.subagents+' subagent'+(c.subagents===1?'':'s'));
   el('p','','This permanently removes '+parts.slice(0,-1).join(', ')+' and '+parts[parts.length-1]+'. It cannot be undone.',body);
-  const live=(c.branches||[]).filter(b=>b.exists),unmerged=live.filter(b=>!b.checked_out&&b.ahead>0),merged=live.filter(b=>!b.checked_out&&b.ahead===0),out=live.filter(b=>b.checked_out);
-  const line=(b,cls,text)=>{const p=el('p','delete-branch'+(cls?' '+cls:''),null,body);p.append('Branch ');el('code','',b.name,p);p.append(text);};
-  for(const b of unmerged)line(b,'warn',' has '+b.ahead+' commit'+(b.ahead===1?'':'s')+' not merged into '+(b.into||'your current branch')+'. Deleting the branch loses them unless you merge first.');
-  for(const b of merged)line(b,'',' is fully merged into '+(b.into||'your current branch')+' and will be deleted with the task.');
-  for(const b of out)line(b,'',' is checked out in your working copy, so it stays.');
-  const send=branches=>{for(const b of acts.querySelectorAll('button'))b.disabled=true;
-   host.request('task_delete',{task_id:id,branches},{manual:true}).then(res=>{
-    const kept=(res.kept_branches||[]).map(k=>k.name+(k.reason?' ('+k.reason.replace(/\.$/,'')+')':''));
-    dialog.onclose=null;dialog.close();
-    host.deleted(id,research,'Deleted “'+name+'”.'+((res.deleted_branches||[]).length?' Deleted branch '+res.deleted_branches.join(', ')+'.':'')+(kept.length?' Kept branch '+kept.join(', ')+'.':''));
-   }).catch(e=>{el('p','error-text',e.message,body).setAttribute('role','alert');for(const b of acts.querySelectorAll('button'))b.disabled=false;});};
-  const branchable=unmerged.length+merged.length>0;
-  if(unmerged.length&&host.review){const rv=el('button','primary','Review and merge first');rv.type='button';rv.id='delete-review';rv.onclick=()=>{dialog.onclose=null;dialog.close();host.review(id);};acts.prepend(rv);}
-  const del=el('button','danger',branchable?'Delete task and branch':'Delete permanently');del.type='button';del.id='delete-confirm';del.onclick=()=>send(branchable?'delete':'keep');acts.insertBefore(del,cancel);
-  if(unmerged.length){const k=el('button','','Delete task, keep branch');k.type='button';k.id='delete-keep';k.onclick=()=>send('keep');acts.insertBefore(k,cancel);}
+  const del=el('button','danger','Delete permanently');del.type='button';del.id='delete-confirm';acts.insertBefore(del,cancel);
+  del.onclick=()=>{for(const b of acts.querySelectorAll('button'))b.disabled=true;
+   host.request('task_delete',{task_id:id},{manual:true}).then(()=>{dialog.onclose=null;dialog.close();host.deleted(id,'Deleted “'+name+'”.');})
+    .catch(e=>{el('p','error-text',e.message,body).setAttribute('role','alert');for(const b of acts.querySelectorAll('button'))b.disabled=false;});};
  }).catch(e=>{body.replaceChildren();el('p','error-text',e.message,body).setAttribute('role','alert');});
 }
 

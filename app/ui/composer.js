@@ -1,11 +1,10 @@
-/* Keyboard-first composer: Enter sends, Shift+Enter adds a line, "/" opens commands, "@" opens mentions.
-   The menu is an ARIA combobox listbox; suggestions are inserted as plain text. */
+/* Keyboard-first composer: Enter sends, Shift+Enter adds a line, "/" opens commands.
+   The menu is an ARIA combobox listbox. */
 (()=>{
-const MAX_SUGGESTIONS=8;
 const el=(tag,cls,text,parent)=>{const e=document.createElement(tag);if(cls)e.className=cls;if(text!=null)e.textContent=String(text);if(parent)parent.append(e);return e;};
 
-// commands(): [{name, hint, run}]; mentions(): [{value, hint}]; onSend(text); onInput(text).
-function attach({input,menu,form,commands,mentions,onSend,onInput}){
+// commands(): [{name, hint, run}]; onSend(text); onInput(text).
+function attach({input,menu,form,commands,onSend,onInput}){
  let items=[],active=0,token=null;
  input.setAttribute('role','combobox');input.setAttribute('aria-autocomplete','list');input.setAttribute('aria-controls',menu.id);input.setAttribute('aria-expanded','false');
  menu.setAttribute('role','listbox');menu.hidden=true;
@@ -16,20 +15,17 @@ function attach({input,menu,form,commands,mentions,onSend,onInput}){
   menu.hidden=!items.length;input.setAttribute('aria-expanded',String(!!items.length));
   if(items.length)input.setAttribute('aria-activedescendant',menu.id+'-'+active);else input.removeAttribute('aria-activedescendant');
  };
- // Finds the "/command" at the start or the "@mention" that ends at the caret.
+ // Finds the "/command" at the start, up to the caret.
  const update=()=>{
   const caret=input.selectionStart??input.value.length,before=input.value.slice(0,caret);
-  const slash=/^\/(\S*)$/.exec(before),at=/(^|\s)@([^\s@]*)$/.exec(before);
+  const slash=/^\/(\S*)$/.exec(before);
   if(slash){const q=slash[1].toLowerCase();token={kind:'command',start:0,end:caret};items=commands().filter(c=>c.name.startsWith(q)).map(c=>({label:'/'+c.name,hint:c.hint,command:c}));}
-  else if(at){const q=at[2].toLowerCase();token={kind:'mention',start:caret-at[2].length-1,end:caret};const seen=new Set();items=mentions().filter(m=>!seen.has(m.value)&&seen.add(m.value)&&(m.value.toLowerCase().includes(q)||String(m.hint||'').toLowerCase().includes(q))).slice(0,MAX_SUGGESTIONS).map(m=>({label:m.value,hint:m.hint,value:m.value}));}
   else{close();return;}
   active=Math.min(active,Math.max(0,items.length-1));draw();
  };
  const choose=()=>{
   const x=items[active];if(!x||!token)return;
-  if(x.command){input.value='';onInput('');close();x.command.run();return;}
-  const text='@'+x.value+' ',v=input.value;input.value=v.slice(0,token.start)+text+v.slice(token.end);
-  const caret=token.start+text.length;input.setSelectionRange(caret,caret);onInput(input.value);close();input.focus();
+  input.value='';onInput('');close();x.command.run();
  };
  input.addEventListener('input',()=>{active=0;onInput(input.value);update();});
  input.addEventListener('click',update);

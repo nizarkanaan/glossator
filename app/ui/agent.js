@@ -3,16 +3,15 @@
 (()=>{
 const S=window.glossatorStream,Scope=window.glossatorScope,P=window.glossatorProviders;
 const scopes=new Map(),drafts=new Map();
-let host=null,state=null,view='tasks',current=null,shownDraftFor=null,clientCount=0;
+let host=null,state=null,view='research',current=null,shownDraftFor=null,clientCount=0;
 const $=id=>document.getElementById(id);
 const el=(tag,cls,text,parent)=>{const e=document.createElement(tag);if(cls)e.className=cls;if(text!=null)e.textContent=String(text);if(parent)parent.append(e);return e;};
 const tokens=n=>Number(n||0).toLocaleString('en-US');
 
-// Research tasks (no project) are listed in state.research.tasks; state.tasks holds the selected project's tasks.
-const allRows=()=>{const seen=new Set();return [...(state?.tasks||[]),...(Array.isArray(state?.research?.tasks)?state.research.tasks:[])].filter(t=>t&&typeof t.id==='string'&&!seen.has(t.id)&&seen.add(t.id));};
-const row=id=>allRows().find(t=>t&&t.id===id);
+// Every task, subagents included, is listed in state.research.tasks.
+const allRows=()=>(Array.isArray(state?.research?.tasks)?state.research.tasks:[]).filter(t=>t&&typeof t.id==='string');
+const row=id=>allRows().find(t=>t.id===id);
 const scheduled=id=>[...(state?.scheduler?.running||[]),...(state?.scheduler?.queued||[])].find(t=>t.task_id===id);
-const isAgent=id=>row(id)?.mode==='agent'||row(id)?.kind==='research'||!!scheduled(id)||S.has(id);
 const title=id=>row(id)?.title||'Agent task '+String(id).slice(0,8);
 // A subagent is a child task: its parent comes from the task row, the scheduler entry or the parent's events.
 const parentOf=id=>row(id)?.parent_task_id||scheduled(id)?.parent_task_id||S.parentOf(id)||null;
@@ -30,9 +29,6 @@ const returns=new Map();
 const subOf=id=>{const p=parentOf(id);return p?S.children(p).find(c=>c.task_id===id)||null:null;};
 const providerOf=id=>row(id)?.provider||scheduled(id)?.provider||subOf(id)?.provider||null;
 const roleOf=id=>row(id)?.role||scheduled(id)?.role||subOf(id)?.role||(parentOf(id)?'subagent':'orchestrator');
-const projectName=id=>(state?.projects||[]).find(p=>p.id===id)?.name||'Project '+String(id).slice(0,8);
-// A research task has no project: no workspace, no Review or Merge. A subagent inherits its root task's kind.
-const isResearch=id=>{for(let t=id,i=0;t&&i<8;t=parentOf(t),i++){const r=row(t);if(r)return r.kind==='research'||r.project_id===null&&r.kind!=='project';}return false;};
 function status(id){const s=S.status(id);if(s)return s;const q=scheduled(id);if(q)return {state:q.state||'queued',queue_position:q.position??null,detail:'',reason:null};const r=row(id);return r&&r.status&&r.status!=='draft'?{state:r.status,detail:'',queue_position:null,reason:null}:null;}
 const stoppable=id=>{const s=status(id);return !!s&&!S.terminal(s)&&!['idle','cancelling'].includes(s.state);};
 
@@ -57,19 +53,18 @@ function send(text){
  host.request('agent_message',{task_id:id,text,client_id:clientId},{manual:true}).catch(e=>{S.failed(id,clientId,e.message);if(!drafts.get(id)){drafts.set(id,text);if(current===id)$('agent-message').value=text;}});
 }
 const commands=()=>[
- {name:'scope',hint:'Edit this task’s scope',run:()=>{scopeInfo(current).editing=true;touch(current);}},
+ {name:'scope',hint:'Edit this task’s scope',run:()=>{scopeInfo(current).editing=true;openEditor(current);touch(current);}},
  {name:'approve',hint:'Approve the displayed scope',run:()=>approveScope(current)},
  {name:'stop',hint:'Stop this task',run:()=>cancel(current)},
  {name:'running',hint:'Show every running task',run:()=>host.navigate('running')},
- {name:'tasks',hint:'Back to the task desk',run:()=>host.navigate('tasks')}
+ {name:'research',hint:'Back to your research questions',run:()=>host.navigate('research')}
 ];
-const mentions=()=>S.mentions(current);
 
 function head(container,id,compact){
  container.replaceChildren();
  const st=status(id);el('p','agent-status',S.statusText(st),container).setAttribute('role','status');
  // After a restart nothing resumes by itself: say so plainly, and offer no resume action.
- if(st?.state==='interrupted'&&!compact)el('p','interrupted-note','The app closed while this '+(parentOf(id)?'subagent':'task')+' was working. Nothing resumed, and nothing will on its own. Its branch and changes are kept'+(parentOf(id)?'.':'; send a message to start a new turn.'),container);
+ if(st?.state==='interrupted'&&!compact)el('p','interrupted-note','The app closed while this '+(parentOf(id)?'subagent':'task')+' was working. Nothing resumed, and nothing will on its own.'+(parentOf(id)?'':' Send a message to start a new turn.'),container);
  const b=S.budget(id),q=scheduled(id);el('p','agent-budget footnote',b?S.budgetText(b):q?.tokens?'Tokens '+tokens(q.tokens.used)+(q.tokens.budget==null?' used':' / '+tokens(q.tokens.budget)):'',container);
  const usage=window.glossatorResearchCards.usageText(S.usage(id));if(usage)el('p','research-usage footnote',usage,container);
  const provider=providerOf(id),parent=parentOf(id),model=row(id)?.model||subOf(id)?.model||null;
@@ -77,20 +72,17 @@ function head(container,id,compact){
  line.append((parent?P.roleTitle(roleOf(id))+' subagent':'Orchestrator')+' on ');
  if(provider)P.badge(provider,line);else line.append('your default provider');
  line.append(model?' · '+model:' · default model');
- if(isResearch(id))line.append(' · Research task: no project, so no files, commands or branch');
  const home=backTo(id);if(home&&!compact){const up=el('button','link-button','Part of “'+title(home)+'”',container);up.type='button';up.onclick=()=>host.openAgent(home);}
- const w=S.workspace(id);if(w)el('p','footnote mono','Branch '+w.branch+' · base '+w.base_commit,container);
- if(w&&!compact&&window.glossatorReview&&!isResearch(id)){const r=el('button','','Review changes',container);r.type='button';r.id='review-head-'+String(id).replace(/[^A-Za-z0-9_-]/g,'_');r.onclick=()=>window.glossatorReview.open(id);}
 }
 function scopeArea(id){
  const info=scopeInfo(id),box=$('agent-scope');if(box.dataset.rev===id+':'+info.rev)return;box.dataset.rev=id+':'+info.rev;
- const list=box.querySelector('.scope-chips');Scope.chips(list,info,projectName);
+ const list=box.querySelector('.scope-chips');Scope.chips(list,info);
  const actions=box.querySelector('.scope-actions');actions.replaceChildren();
  if(info.scope){const edit=el('button','',info.editing?'Close editor':'Edit scope',actions);edit.type='button';edit.disabled=info.saving;edit.setAttribute('aria-expanded',String(info.editing));edit.onclick=()=>{info.editing=!info.editing;if(info.editing)openEditor(id);touch(id);};
   if(!Scope.approved(info)){const ok=el('button','primary','Approve scope',actions);ok.type='button';ok.disabled=info.saving;ok.onclick=()=>approveScope(id);}}
  if(info.error)el('p','error-text',info.error,actions).setAttribute('role','alert');
  const editor=$('agent-scope-editor');
- if(info.editing&&info.scope){if(editor.dataset.for!==id+':'+info.scope.version){editor.dataset.for=id+':'+info.scope.version;Scope.editor(editor,info,{projectName,saving:info.saving,onSave:doc=>saveScope(id,doc),onClose:()=>{info.editing=false;touch(id);}});}else editor.querySelector('button[type=submit]').disabled=info.saving;}
+ if(info.editing&&info.scope){if(editor.dataset.for!==id+':'+info.scope.version){editor.dataset.for=id+':'+info.scope.version;Scope.editor(editor,info,{saving:info.saving,onSave:doc=>saveScope(id,doc),onClose:()=>{info.editing=false;touch(id);}});}else editor.querySelector('button[type=submit]').disabled=info.saving;}
  else{editor.replaceChildren();delete editor.dataset.for;}
 }
 function renderAgent(){
@@ -100,7 +92,7 @@ function renderAgent(){
  if($('agent-view').hidden){place(false);return;}
  head($('agent-head'),id);$('agent-stop').hidden=!stoppable(id);
  // A child's Back names its parent; the label is cut with an ellipsis, so the whole title is also its tooltip.
- const up=backTo(id),backButton=$('agent-back');backButton.textContent=up?'← '+title(up):isResearch(id)?'← Research':'← Tasks';
+ const up=backTo(id),backButton=$('agent-back');backButton.textContent=up?'← '+title(up):'← Research';
  if(up)backButton.title=title(up);else backButton.removeAttribute('title');
  scopeArea(id);
  outputsArea(id);
@@ -154,7 +146,7 @@ function outputsArea(id){
  const box=$('agent-outputs'),data=S.outputs(id),key=id+':'+JSON.stringify(data)+':'+outputsRev;
  if(box.dataset.key===key)return;box.dataset.key=key;
  const keep=document.activeElement&&box.contains(document.activeElement)?document.activeElement.id:null;
- window.glossatorResearchCards.outputsPanel(box,id,data,{request:host.request,refresh:()=>{outputsRev++;refresh();},openReport:isResearch(id)&&!parentOf(id)?()=>{tabs.set(id,'report');refresh();const t=$('agent-tabs');if(t)scrollTo(0,0);requestAnimationFrame(()=>{const f=$('agent-report');if(f)f.focus();});}:null});
+ window.glossatorResearchCards.outputsPanel(box,id,data,{request:host.request,refresh:()=>{outputsRev++;refresh();},openReport:!parentOf(id)?()=>{tabs.set(id,'report');refresh();const t=$('agent-tabs');if(t)scrollTo(0,0);requestAnimationFrame(()=>{const f=$('agent-report');if(f)f.focus();});}:null});
  if(keep){const again=document.getElementById(keep);if(again)again.focus();}
 }
 let outputsRev=0;
@@ -165,7 +157,7 @@ const tabs=new Map(),corpora=new Map();
 // narrow window the panel is the Details tab. Corpus is for root research tasks only.
 const narrowQuery=matchMedia('(max-width: 1099px)');
 function layoutTabs(id){
- const nav=$('agent-tabs'),narrow=narrowQuery.matches,root=isResearch(id)&&!parentOf(id),split=root&&!narrow;
+ const nav=$('agent-tabs'),narrow=narrowQuery.matches,root=!parentOf(id),split=root&&!narrow;
  place(split);
  const report=root&&reportOutput(id)!=null;
  let tab=tabs.get(id)||'conversation';
@@ -397,9 +389,9 @@ function refresh(){if(!state)return;renderAgent();renderRunning();}
 
 window.glossatorAgent={
  init(options){
-  host=options;S.init({request:options.request,open:id=>host.openAgent(id),rowStatus:id=>row(id)?.status||null,stamp:id=>{const m=window.glossatorReview?.merged?.(id);return m?m.into+':'+m.merge_commit:'';},changed:id=>{if(view==='agent'&&(id===current||parentOf(id)===current)||view==='running')refresh();},
-   showTab:tab=>{const b=$('agent-tabs').querySelector('[data-agent-tab='+tab+']');b?.click();b?.focus();},isRoot:id=>isResearch(id)&&!parentOf(id)});
-  window.glossatorComposer.attach({input:$('agent-message'),menu:$('agent-menu'),form:$('agent-composer'),commands,mentions,onSend:send,onInput:text=>{if(current)drafts.set(current,text);}});
+  host=options;S.init({request:options.request,open:id=>host.openAgent(id),rowStatus:id=>row(id)?.status||null,changed:id=>{if(view==='agent'&&(id===current||parentOf(id)===current)||view==='running')refresh();},
+   showTab:tab=>{const b=$('agent-tabs').querySelector('[data-agent-tab='+tab+']');b?.click();b?.focus();},isRoot:id=>!parentOf(id)});
+  window.glossatorComposer.attach({input:$('agent-message'),menu:$('agent-menu'),form:$('agent-composer'),commands,onSend:send,onInput:text=>{if(current)drafts.set(current,text);}});
   for(const b of $('agent-tabs').querySelectorAll('[data-agent-tab]'))b.onclick=()=>{if(!current)return;const nav=$('agent-tabs'),stuck=nav.getBoundingClientRect().top<=1;tabs.set(current,b.dataset.agentTab);if(b.dataset.agentTab==='corpus'){const c=corpusInfo(current);if(c.data)loadCorpus(current);}refresh();
    // Conversation opens at its latest message; Corpus opens at its top when the tab row is pinned.
    if(placed)$('agent-results').scrollTop=0;
@@ -426,9 +418,9 @@ window.glossatorAgent={
   $('agent-topbar-stop').onclick=()=>cancel(current);
   $('agent-topbar-scope').onclick=()=>{if(!current)return;tabs.set(current,'details');refresh();$('agent-results').scrollTop=0;};
   // Back from a child opens its parent; a root task, or a child whose parent is gone, goes back to its list.
-  $('agent-back').onclick=()=>{const up=current&&backTo(current);if(up)host.openAgent(up);else host.navigate(current&&isResearch(current)?'research':'tasks');};
+  $('agent-back').onclick=()=>{const up=current&&backTo(current);if(up)host.openAgent(up);else host.navigate('research');};
  },
- isAgent,isResearch,stateOf:id=>S.status(id)?.state||null,researchRows:()=>(Array.isArray(state?.research?.tasks)?state.research.tasks:[]).filter(t=>t&&typeof t.id==='string'&&!t.parent_task_id&&!parentOf(t.id)),title:()=>title(current),current:()=>current,parentOf,rootOf,
+ stateOf:id=>S.status(id)?.state||null,researchRows:()=>(Array.isArray(state?.research?.tasks)?state.research.tasks:[]).filter(t=>t&&typeof t.id==='string'&&!t.parent_task_id&&!parentOf(t.id)),title:()=>title(current),current:()=>current,parentOf,rootOf,
  setDraft(id,text){drafts.set(id,text);if(current===id)shownDraftFor=null;},
  focus(on){setFocus(on);},isFocused:()=>focused,
  open(id){if(view==='agent'&&current&&current!==id&&parentOf(id)===current)leave(current,id);current=id;S.sync(id);if(!scopes.has(id)||!scopeInfo(id).scope)loadScope(id);},

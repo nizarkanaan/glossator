@@ -3,9 +3,10 @@
 (()=>{
 const TERMINAL=new Set(['completed','failed','cancelled','budget_exhausted','time_limit','interrupted']);
 const BUSY=new Set(['queued','starting','running','waiting_lock','paused_ask','paused_scope','paused_team','cancelling']);
-const STATUS={queued:'Queued',starting:'Starting',running:'Running',waiting_lock:'Waiting for a lock',paused_ask:'Needs your answer',paused_scope:'Scope needs approval',paused_team:'Team needs your approval',idle:'Waiting for your message',cancelling:'Stopping',completed:'Completed',failed:'Failed',cancelled:'Cancelled',budget_exhausted:'Token budget exhausted',time_limit:'Time limit reached',interrupted:'Interrupted: the app quit mid-task and nothing resumes automatically'};
+// waiting_lock only appears in logs saved by older versions.
+const STATUS={queued:'Queued',starting:'Starting',running:'Running',waiting_lock:'Waiting',paused_ask:'Needs your answer',paused_scope:'Scope needs approval',paused_team:'Team needs your approval',idle:'Waiting for your message',cancelling:'Stopping',completed:'Completed',failed:'Failed',cancelled:'Cancelled',budget_exhausted:'Token budget exhausted',time_limit:'Time limit reached',interrupted:'Interrupted: the app quit mid-task and nothing resumes automatically'};
 const NOTABLE=new Set(['queued','waiting_lock','paused_scope','cancelling',...TERMINAL]);
-const SUBAGENT=['team_id','member_id','task_id','role','provider','model','access','brief','state','tokens_used','report_excerpt','diff_summary'];
+const SUBAGENT=['team_id','member_id','task_id','role','provider','model','access','brief','state','tokens_used','report_excerpt'];
 const CATEGORY={command:'Command',file_read:'Read file',file_write:'Write files',network:'Network',web_search:'Web search',mcp:'MCP tool',orchestrate:'Orchestration',research:'Research'};
 const RESULT={ok:'Done',error:'Failed',denied:'Denied',cancelled:'Cancelled'};
 const REASON={outside_scope:'Outside the task scope',destructive:'Destructive action: always asks',network_host:'Network host not in the scope',escalation:'Asks to run outside the sandbox',mcp_tool:'External MCP tool: always asks',agent_question:'The agent asks you'};
@@ -13,12 +14,12 @@ const OPTION={allow_once:'Allow once',add_to_scope:'Add to scope',deny:'Deny'};
 const ANSWERED={allow_once:'Allowed once',add_to_scope:'Added to scope',deny:'Denied',text:'Replied',cancelled:'Closed: the task was cancelled'};
 const MAX_PAGES=20,COMPACT_ITEMS=5;
 const tasks=new Map(),views=new WeakMap(),parents=new Map();
-let request=()=>Promise.reject(Error('No bridge')),changed=()=>{},hostChanged=()=>{},open=()=>{},rowStatus=()=>null,stampOf=()=>'',showTab=null,isRoot=()=>false;
+let request=()=>Promise.reject(Error('No bridge')),changed=()=>{},hostChanged=()=>{},open=()=>{},rowStatus=()=>null,showTab=null,isRoot=()=>false;
 
 const el=(tag,cls,text,parent)=>{const e=document.createElement(tag);if(cls)e.className=cls;if(text!=null)e.textContent=String(text);if(parent)parent.append(e);return e;};
 const tokens=n=>Number(n||0).toLocaleString('en-US');
 function model(id){
- if(!tasks.has(id))tasks.set(id,{id,rev:0,lastSeq:0,buffer:new Map(),fetching:false,items:new Map(),status:null,usage:null,outputs:null,budget:null,scopeEvent:null,workspace:null,openAsk:null,paths:new Set(),loadError:'',children:new Map()});
+ if(!tasks.has(id))tasks.set(id,{id,rev:0,lastSeq:0,buffer:new Map(),fetching:false,items:new Map(),status:null,usage:null,outputs:null,budget:null,scopeEvent:null,openAsk:null,loadError:'',children:new Map()});
  return tasks.get(id);
 }
 function item(m,key){let it=m.items.get(key);if(!it){it={key,version:0};m.items.set(key,it);}it.version++;return it;}
@@ -30,11 +31,6 @@ function turnKey(m,key,e){const it=m.items.get(key),turn=e.turn_id;return it&&it
 function turnItem(m,key,e){const k=turnKey(m,key,e),fresh=!m.items.has(k),it=item(m,k);if(fresh)it.turn=e.turn_id??null;return it;}
 const valid=e=>e&&typeof e==='object'&&typeof e.task_id==='string'&&e.task_id&&Number.isSafeInteger(e.seq)&&e.seq>0&&typeof e.kind==='string';
 
-// Paths seen in a task become @mention candidates.
-function remember(m,data){
- const input=data?.input||{};for(const p of [input.path,...(Array.isArray(input.paths)?input.paths:[])])if(typeof p==='string'&&p)m.paths.add(p);
- for(const f of data?.files||[])if(typeof f?.path==='string')m.paths.add(f.path);
-}
 function apply(m,e){
  const d=e.data&&typeof e.data==='object'?e.data:{},key=typeof e.item_id==='string'&&e.item_id?e.item_id:'seq:'+e.seq;
  if(e.v!==1){row(m,e,'unsupported',{text:'Unsupported event (format version '+String(e.v)+')'});return;}
@@ -46,11 +42,12 @@ function apply(m,e){
   case 'message':{if(d.role==='user'&&d.client_id)m.items.delete('client:'+d.client_id);turnItem(m,key,e).message={role:d.role==='user'?'user':'assistant',text:String(d.text??''),final:true};return;}
   case 'reasoning':turnItem(m,key,e).reasoning=String(d.text??'');return;
   case 'plan_update':item(m,'plan').plan=Array.isArray(d.steps)?d.steps:[];return;
-  case 'tool_call':item(m,key).call=d;remember(m,d);return;
+  case 'tool_call':item(m,key).call=d;return;
   case 'tool_output_delta':{const it=item(m,key);it.output=(it.output||'')+(d.text||'');return;}
   case 'tool_result':item(m,key).result=d;return;
-  case 'diff':{remember(m,d);m.workspace=d.workspace||m.workspace;if(d.cumulative){m.items.delete('cumulative');item(m,'cumulative').diff=d;}else item(m,key).diff=d;return;}
-  case 'ask':{const it=item(m,key);it.ask=d;it.sending=false;it.answerError='';m.openAsk=key;if(d.request)remember(m,d.request);return;}
+  // File changes came only from the removed Code mode; an older saved log may still hold them, and shows nothing.
+  case 'diff':return;
+  case 'ask':{const it=item(m,key);it.ask=d;it.sending=false;it.answerError='';m.openAsk=key;return;}
   case 'answer':{const it=item(m,key);it.answer=d;it.sending=false;if(m.openAsk===key)m.openAsk=null;return;}
   case 'budget':m.budget=d;if(d.charge_kind!=='reserved')row(m,e,'budget',{text:(d.charge_kind==='estimated'?'Estimated ':'Reported ')+tokens(d.tokens)+' tokens'+(d.charge_kind==='estimated'?' (no counts returned)':'')+' · '+tokens(d.used)+(d.budget==null?' used':' / '+tokens(d.budget)+' used')});return;
   case 'scope':m.scopeEvent=d;row(m,e,'scope',{change:d.change,text:'Scope v'+d.scope_version+' '+({approved:'approved',edited:'edited: approve it before the next action',amended:'amended and approved'}[d.change]||String(d.change))+(d.summary?': '+d.summary:'')});return;
@@ -94,7 +91,7 @@ function statusText(s){
  if(s.detail&&['waiting_lock','paused_ask','paused_scope','cancelling'].includes(s.state))text+=' · '+s.detail;
  return text;
 }
-// The latest thing a task did, as one short line: the newest agent text, tool call, question, change or error.
+// The latest thing a task did, as one short line: the newest agent text, tool call, question or error.
 const oneLine=t=>{const lines=String(t).split('\n').map(x=>x.trim()).filter(Boolean),last=lines.at(-1)||'';return Array.from(last).length>160?Array.from(last).slice(0,159).join('')+'…':last;};
 function activity(id){
  const m=tasks.get(id);if(!m)return '';const list=[...m.items.values()];
@@ -102,7 +99,6 @@ function activity(id){
   if(it.error)return 'Error: '+oneLine(it.error.message||it.error.code||'');
   if(it.ask)return (it.answer?'Answered: ':'Needs your answer: ')+oneLine(it.ask.title||'');
   if(it.call)return (CATEGORY[it.call.category]||'Tool')+': '+oneLine(it.call.category==='research'&&window.glossatorResearchCards?.toolTitle(it.call.input?.tool)||it.call.title||it.call.tool||'');
-  if(it.diff&&(it.diff.files||[]).length)return 'Changed '+(it.diff.files||[]).length+' file'+((it.diff.files||[]).length===1?'':'s');
   if(it.message&&it.message.role==='assistant'&&String(it.message.text).trim())return oneLine(it.message.text);
   if(it.plan){const step=it.plan.find(s=>s.status==='in_progress');if(step)return 'Plan: '+oneLine(step.text??'');}
  }
@@ -136,15 +132,6 @@ function blobButton(m,it,label,blob,field,parent){
  if(!blob||it[field]!=null)return;
  const b=el('button','link-button',label,parent);b.type='button';
  b.onclick=()=>{b.disabled=true;request('task_blob',{task_id:m.id,blob_id:blob},{manual:true}).then(r=>{it[field]=String(r?.text??'');}).catch(error=>{it.blobError=error.message;}).finally(()=>{it.version++;changed(m.id);});};
-}
-function diffBlock(m,it,d,parent){
- const box=el('div','diff',null,parent);
- if(d.cumulative){el('h3','','Task change',box);if(d.workspace)el('p','footnote','Branch '+d.workspace.branch+' against '+d.workspace.base_commit,box);}
- const files=el('ul','diff-files',null,box);
- for(const f of d.files||[]){const li=el('li','',null,files);el('span','mono',(f.old_path?f.old_path+' → ':'')+f.path,li);el('span','diff-count',f.binary?'binary':'+'+(f.additions||0)+' −'+(f.deletions||0),li);el('span','footnote',f.change,li);}
- const patch=it.fullDiff??d.patch;
- if(patch){const pre=el('pre','diff-patch',null,box);pre.tabIndex=0;pre.setAttribute('aria-label','Patch');for(const line of patch.replace(/\n$/,'').split('\n')){const cls=/^(\+\+\+|---|diff |index )/.test(line)?'meta':line[0]==='+'?'add':line[0]==='-'?'del':line.startsWith('@@')?'hunk':'ctx';el('span','diff-line '+cls,line+'\n',pre);}}
- if(d.truncated)blobButton(m,it,'Show full diff',d.blob_id,'fullDiff',box);
 }
 function askCard(m,it,card,compact){
  const a=it.ask;card.classList.add('ask');card.setAttribute('role','group');card.setAttribute('aria-label',a.title||'Question');
@@ -181,7 +168,6 @@ function toolCard(m,it,card){
  if(output){const pre=el('pre','tool-output',output,card);pre.tabIndex=0;pre.setAttribute('aria-label','Output');}
  if(r?.output?.truncated)blobButton(m,it,'Show full output',r.output.blob_id,'fullOutput',card);
  if(r?.error)el('p','error-text',(r.error.code?r.error.code+': ':'')+r.error.message,card);
- if(it.diff)diffBlock(m,it,it.diff,card);
 }
 // Conversation display (2026-11-20-details-panel-and-display-design.md). Your messages, replies, questions, team
 // cards, subagents, errors and failed calls always show; the rest follows Settings → Conversation display.
@@ -198,7 +184,6 @@ function visible(it,d){
   if(it.call?.category==='orchestrate'&&d.detail!=='detailed')return false;
   return it.call?.category==='research'?d.searches!=='hidden':!!d.tools;
  }
- if(it.diff)return !!d.tools;
  if(it.reasoning!=null)return d.thinking!=='hidden';
  if(it.plan)return !!d.plans;
  return true;
@@ -211,12 +196,12 @@ function reasoningCard(it,card,d){
  const p=el('p','reasoning-summary',null,card);el('span','footnote reasoning-label','Reasoning ',p);p.append(short);
  if(short!==text.trim()){const d2=el('details','reasoning',null,card);el('summary','','Show all',d2);markdown(text,d2);}
 }
-// Simple as a chat (2026-11-27-simple-chat-view-design.md): in a research task's main conversation each turn reads as
-// your message, one work line for the agent's work, then the reply. Code tasks, the Running view's compact copy and a
-// subagent's nested activity keep the Simple above.
+// Simple as a chat (2026-11-27-simple-chat-view-design.md): in a task's main conversation each turn reads as your
+// message, one work line for the agent's work, then the reply. The Running view's compact copy and a subagent's nested
+// activity keep the Simple above.
 const LIVE=new Set(['queued','starting','running','waiting_lock','cancelling']);
 const safe=s=>String(s).replace(/[^A-Za-z0-9_-]/g,'_');
-const simpleOn=(m,options={})=>!options.compact&&!options.nested&&display().detail!=='detailed'&&!!window.glossatorAgent?.isResearch?.(m.id);
+const simpleOn=(m,options={})=>!options.compact&&!options.nested&&display().detail!=='detailed';
 // What folds into the work line; everything else stays in full, so nothing that needs the user, or went wrong, folds.
 // `interim` holds the turn's final assistant messages that a later assistant message follows; `newestScope` is the
 // last scope row, which stays while its change is still `edited`.
@@ -354,7 +339,7 @@ function build(m,it,compact,entry){
  if(entry?.end)return workEnd(m,entry);
  if(it.row){const r=el('p','row-event '+it.row,it.text);r.dataset.item=it.key;return r;}
  if(it.message){const msg=el('div','message '+it.message.role+(it.message.pending?' pending':''));msg.dataset.item=it.key;el('small','',it.message.role==='user'?'You':'Agent',msg);
-  const box=(it.message.role==='assistant'&&it.message.final&&window.glossatorAgent?.isResearch?.(m.id)?window.glossatorResearchCards.markdown:markdown)(it.message.text,msg);
+  const box=(it.message.role==='assistant'&&it.message.final?window.glossatorResearchCards.markdown:markdown)(it.message.text,msg);
   if(entry?.preview)preview(m,it,entry,box,msg);
   if(!it.message.final&&!it.message.pending)el('span','streaming footnote','Writing…',msg);if(it.message.pending&&!it.message.failed)el('span','footnote','Sending…',msg);if(it.message.failed)el('p','error-text','Not sent: '+it.message.failed,msg);return msg;}
  const card=el('article','card');card.dataset.item=it.key;
@@ -368,7 +353,6 @@ function build(m,it,compact,entry){
  else if(it.citation&&entry?.pointer)citationPointer(m,it,card);
  else if(it.citation)window.glossatorResearchCards.citationCard(card,it.citation,{state:it,bump:()=>{it.version++;changed(m.id);}});
  else if(it.call||it.result||it.output!=null)toolCard(m,it,card);
- else if(it.diff){card.classList.add('diff-card');diffBlock(m,it,it.diff,card);}
  else if(it.reasoning!=null)reasoningCard(it,card,display());
  else if(it.plan){el('h3','','Plan',card);const ol=el('ol','plan-steps',null,card);for(const s of it.plan){const li=el('li',s.status,null,ol);el('span','footnote',{completed:'Done',in_progress:'In progress',pending:'Pending'}[s.status]||s.status,li);li.append(' '+String(s.text??''));}}
  if(it.error){card.classList.add('error-card');el('p','error-text',(it.error.recoverable?'Error (the task stays usable)':'Error')+' · '+it.error.code+': '+it.error.message,card);}
@@ -387,8 +371,8 @@ function unfold(m,it,card,open){
  if(!now||now===card)return;
  if(open){now.tabIndex=-1;now.focus();}else now.querySelector('.sub-details,.team-details')?.focus();
 }
-// A subagent card also changes with its child's own stream, the child's task row and host state (a merge).
-const stamp=(m,it)=>it.sub?it.version+'|'+(tasks.get(it.sub.task_id)?.rev||0)+'|'+(rowStatus(it.sub.task_id)||'')+'|'+stampOf(it.sub.task_id):it.version;
+// A subagent card also changes with its child's own stream and the child's task row.
+const stamp=(m,it)=>it.sub?it.version+'|'+(tasks.get(it.sub.task_id)?.rev||0)+'|'+(rowStatus(it.sub.task_id)||''):it.version;
 // A child's own stream renders into one container that lives as long as its card, so it reconciles in place.
 // Only the task view's card holds it: a compact copy (Running view) never expands, so the container is never moved.
 function subContext(m,it,compact){
@@ -406,9 +390,9 @@ function childChanged(id){
  if(it?.expanded&&it.childBox)render(it.childBox,id,{nested:true});
 }
 // Reconciles cards in place, so focus, open details and scroll position survive new events. The node cache belongs
-// to the task the container shows: a parent and its child share #agent-stream, and keys such as user_u1, seq:N and
-// cumulative repeat in every task, so another task starts a fresh cache. options: {compact} for the Running view's
-// copy, {nested} for a subagent's activity inside its card; neither is ever digested (simpleOn).
+// to the task the container shows: a parent and its child share #agent-stream, and keys such as user_u1 and seq:N
+// repeat in every task, so another task starts a fresh cache. options: {compact} for the Running view's copy,
+// {nested} for a subagent's activity inside its card; neither is ever digested (simpleOn).
 function render(container,taskId,options={}){
  const m=model(taskId);let v=views.get(container);if(!v||v.task!==taskId){v={task:taskId,cache:new Map()};views.set(container,v);}const cache=v.cache;
  const focus=document.activeElement&&container.contains(document.activeElement)&&document.activeElement.id?document.activeElement.id:null;
@@ -450,15 +434,14 @@ function failed(taskId,clientId,reason){const it=model(taskId).items.get('client
 
 window.glossatorStream={
  // showTab(tab) switches the task view's results tab; isRoot(id) says whether a task is a root research task.
- init(options){request=options.request;hostChanged=options.changed||hostChanged;open=options.open||open;rowStatus=options.rowStatus||rowStatus;stampOf=options.stamp||stampOf;showTab=options.showTab||showTab;isRoot=options.isRoot||isRoot;changed=id=>{hostChanged(id);childChanged(id);};},
+ init(options){request=options.request;hostChanged=options.changed||hostChanged;open=options.open||open;rowStatus=options.rowStatus||rowStatus;showTab=options.showTab||showTab;isRoot=options.isRoot||isRoot;changed=id=>{hostChanged(id);childChanged(id);};},
  receive,sync:id=>sync(model(id)),render,activity,childStatus,optimistic,failed,forget,statusText,budgetText,
  has:id=>tasks.has(id)&&tasks.get(id).lastSeq>0,ids:()=>[...tasks.keys()],
  // How many steps the task's last main-conversation render folded into work lines (0 outside Simple's chat view).
  folded:id=>tasks.get(id)?.folded||0,
  parentOf:id=>parents.get(id)||null,
  children:id=>{const m=tasks.get(id);return m?[...m.children.values()].map(k=>m.items.get(k)?.sub).filter(Boolean):[];},
- status:id=>tasks.get(id)?.status||null,usage:id=>tasks.get(id)?.usage||null,outputs:id=>tasks.get(id)?.outputs||null,corpus:id=>tasks.get(id)?.corpus||null,claims:id=>tasks.get(id)?.claims||null,evidence:id=>tasks.get(id)?.evidence||null,budget:id=>tasks.get(id)?.budget||null,scopeEvent:id=>tasks.get(id)?.scopeEvent||null,workspace:id=>tasks.get(id)?.workspace||null,
- busy:s=>!!s&&BUSY.has(s.state),terminal:s=>!!s&&TERMINAL.has(s.state),
- mentions(id){const m=tasks.get(id);if(!m)return [];return [...m.paths].map(p=>({value:p,hint:'File'}));}
+ status:id=>tasks.get(id)?.status||null,usage:id=>tasks.get(id)?.usage||null,outputs:id=>tasks.get(id)?.outputs||null,corpus:id=>tasks.get(id)?.corpus||null,claims:id=>tasks.get(id)?.claims||null,evidence:id=>tasks.get(id)?.evidence||null,budget:id=>tasks.get(id)?.budget||null,scopeEvent:id=>tasks.get(id)?.scopeEvent||null,
+ busy:s=>!!s&&BUSY.has(s.state),terminal:s=>!!s&&TERMINAL.has(s.state)
 };
 })();

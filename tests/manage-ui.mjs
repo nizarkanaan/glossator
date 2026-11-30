@@ -1,18 +1,16 @@
-/* Archive and delete (docs/superpowers/specs/2026-11-20-archive-delete-design.md), from fixture data only: archive
-   moves a task to the sidebar's Archived list and Restore brings it back; delete asks first, says what goes, offers
-   Review and merge for unmerged work, says whether the branch is deleted, and lands on the list with a note; a working
-   task cannot be archived or deleted. */
+/* Archive and delete of research tasks (docs/superpowers/specs/2026-11-20-archive-delete-design.md), from fixture data
+   only: archive moves a task to the sidebar's Archived list and Restore brings it back; delete asks first, says what
+   goes (conversation, report and corpus, subagents), and lands on the Research page with a note; a working task cannot
+   be archived or deleted. */
 import {install,requests,assert,text,resetSeq} from './research-fixture.mjs';
 const r=(id,title,status,extra={})=>({id,mode:'agent',kind:'research',project_id:null,title,status,provider:'codex',model:null,role:'orchestrator',...extra});
-const c=(id,title,status,extra={})=>({id,mode:'agent',kind:'project',project_id:'p1',title,status,provider:'claude',model:null,role:'orchestrator',...extra});
 
 export default async function check(page,url){
  const errors=[];page.on('pageerror',e=>errors.push(e.message));
  resetSeq();
- await install(page,url,{rows:[c('t1','Add input validation','idle'),c('t2','Merged work','idle'),c('t3','Busy task','running')],
-  researchRows:[r('q1','Fallback evidence','idle')],history:{},
-  deleteChecks:{t1:{working:false,subagents:2,kind:'project',branches:[{project_id:'p1',name:'glossator/task-t1',exists:true,ahead:3,into:'main',checked_out:false}]},
-   t2:{working:false,subagents:0,kind:'project',branches:[{project_id:'p1',name:'glossator/task-t2',exists:true,ahead:0,into:'main',checked_out:false}]}}});
+ await install(page,url,{researchRows:[r('q1','Fallback evidence','idle'),r('q2','Second question','idle'),r('q2a','Researcher','completed',{parent_task_id:'q2',role:'researcher'}),
+  r('q2b','Citation checker','completed',{parent_task_id:'q2',role:'citation_checker'}),r('q3','Busy question','running')],history:{},
+  deleteChecks:{q2:{working:false,subagents:2,kind:'research'}}});
  const side=page.locator('#sidebar-tasks'),menu=page.locator('.task-menu'),dialog=page.locator('#delete-dialog');
  const openMenu=async id=>{await side.locator('[data-sidebar-task='+id+']').click({button:'right'});await menu.waitFor();};
 
@@ -28,7 +26,7 @@ export default async function check(page,url){
  await page.waitForFunction(()=>document.querySelector('#sidebar-tasks .side-archived-toggle'));
  assert(JSON.stringify((await requests(page,'task_archive')).at(-1))===JSON.stringify({task_id:'q1',archived:true}),'Archive request');
  assert((await text(page.locator('#info'))).includes('Archived “Fallback evidence”'),'Archive note');
- assert((await text(side.locator('[data-sidebar-task=q1]'))).includes('Archived')&&await side.locator('.side-group.done').count()===0,'In the Archived list');
+ assert((await text(side.locator('[data-sidebar-task=q1]'))).includes('Archived')&&await side.locator('.side-group.done [data-sidebar-task=q1]').count()===0,'In the Archived list');
  // Keyboard: Shift+F10 on the focused task, arrows, Enter.
  await side.locator('[data-sidebar-task=q1]').focus();await page.keyboard.press('Shift+F10');await menu.waitFor();
  assert(await page.evaluate(()=>document.activeElement?.dataset.action)==='open','Menu focuses its first item');
@@ -39,40 +37,42 @@ export default async function check(page,url){
  assert(await menu.count()===0&&await page.evaluate(()=>document.activeElement?.dataset.sidebarTask)==='q1','Escape closes and returns focus');
 
  // A working task: Stop is offered; Archive and Delete are disabled.
- await page.locator('[data-view=tasks]').click();
- await openMenu('t3');
+ await openMenu('q3');
  assert(JSON.stringify(await menu.locator('[role=menuitem]').allTextContents())===JSON.stringify(['Open','Stop','Archive','Delete…']),'Working menu');
  assert((await menu.locator('[data-action=delete]').getAttribute('aria-disabled'))==='true'&&(await text(menu)).includes('Stop this task to archive or delete it.'),'Working locked');
  await menu.locator('[data-action=delete]').click({force:true});
  assert(await dialog.evaluate(d=>!d.open),'Disabled delete does nothing');
  await page.mouse.click(900,600);
 
- // Unmerged branch: the dialog warns, offers Review and merge, and focuses Cancel.
- await openMenu('t1');await menu.locator('[data-action=delete]').click();
- await page.waitForFunction(()=>document.querySelector('#delete-dialog .delete-branch'));
+ // The dialog says what goes, with no branch or merge choice, and focuses Cancel.
+ await openMenu('q2');await menu.locator('[data-action=delete]').click();
+ await page.waitForFunction(()=>document.querySelector('#delete-dialog #delete-confirm'));
  const card=await text(dialog);
- assert(card.includes('Delete “Add input validation”?')&&card.includes('its private copy of the project and 2 subagents')&&card.includes('cannot be undone'),'What goes: '+card);
- assert(card.includes('glossator/task-t1 has 3 commits not merged into main')&&card.includes('loses them unless you merge first'),'Unmerged warning');
- assert(JSON.stringify(await dialog.locator('button').allTextContents())===JSON.stringify(['Review and merge first','Delete task and branch','Delete task, keep branch','Cancel']),'Buttons');
+ assert(card.includes('Delete “Second question”?')&&card.includes('its conversation, its report and corpus and 2 subagents')&&card.includes('cannot be undone'),'What goes: '+card);
+ assert(!/branch|merge|project/i.test(card),'Code words in the dialog: '+card);
+ assert(JSON.stringify(await dialog.locator('button').allTextContents())===JSON.stringify(['Delete permanently','Cancel']),'Buttons');
  assert(await page.evaluate(()=>document.activeElement?.id)==='delete-cancel','Cancel focused');
  await page.keyboard.press('Enter');
  assert(await dialog.evaluate(d=>!d.open)&&(await requests(page,'task_delete')).length===0,'Cancel deletes nothing');
 
- // Keep the branch; the note names it and the task leaves the sidebar.
- await openMenu('t1');await menu.locator('[data-action=delete]').click();
- await dialog.locator('#delete-keep').click();
- await page.waitForFunction(()=>(document.getElementById('info').textContent||'').includes('Deleted'));
- assert(JSON.stringify((await requests(page,'task_delete')).at(-1))===JSON.stringify({task_id:'t1',branches:'keep'}),'Keep request');
- assert((await text(page.locator('#info'))).includes('Deleted “Add input validation”.')&&(await text(page.locator('#info'))).includes('Kept branch glossator/task-t1'),'Note');
- await page.waitForFunction(()=>!document.querySelector('[data-sidebar-task=t1]'));
-
- // A merged branch is said to be deleted with the task.
- await openMenu('t2');await menu.locator('[data-action=delete]').click();
- await page.waitForFunction(()=>document.querySelector('#delete-dialog .delete-branch'));
- assert((await text(dialog)).includes('glossator/task-t2 is fully merged into main and will be deleted with the task.'),'Merged note');
- assert(JSON.stringify(await dialog.locator('button').allTextContents())===JSON.stringify(['Delete task and branch','Cancel']),'Merged buttons');
+ // Delete permanently: the exact request, a note, and the task leaves the sidebar with its subagents.
+ await openMenu('q2');await menu.locator('[data-action=delete]').click();
+ await page.waitForFunction(()=>document.querySelector('#delete-dialog #delete-confirm'));
  await dialog.locator('#delete-confirm').click();
- await page.waitForFunction(()=>(document.getElementById('info').textContent||'').includes('Deleted branch glossator/task-t2'));
+ await page.waitForFunction(()=>(document.getElementById('info').textContent||'').includes('Deleted'));
+ assert(JSON.stringify((await requests(page,'task_delete')).at(-1))===JSON.stringify({task_id:'q2'}),'Delete request');
+ assert((await text(page.locator('#info')))==='Deleted “Second question”.','Note: '+await text(page.locator('#info')));
+ await page.waitForFunction(()=>!document.querySelector('[data-sidebar-task=q2]'));
+ assert(await page.evaluate(()=>window.rFixture.research.every(x=>!['q2','q2a','q2b'].includes(x.id))),'Subagents left behind');
+
+ // Deleting the task on screen lands on the Research page with the note.
+ await side.locator('[data-sidebar-task=q1]').click();await page.waitForFunction(()=>!document.getElementById('agent-view').hidden);
+ await openMenu('q1');await menu.locator('[data-action=delete]').click();
+ await page.waitForFunction(()=>document.querySelector('#delete-dialog #delete-confirm'));
+ assert((await text(dialog)).includes('its conversation and its report and corpus.'),'No subagents named: '+await text(dialog));
+ await dialog.locator('#delete-confirm').click();
+ await page.waitForFunction(()=>document.getElementById('agent-view').hidden&&!document.getElementById('research-desk').hidden);
+ assert((await text(page.locator('#heading')))==='Research'&&(await text(page.locator('#info')))==='Deleted “Fallback evidence”.'&&await page.locator('[data-sidebar-task=q1]').count()===0,'Landed on Research');
  assert(!errors.length,'Page errors: '+errors.join('; '));
- return {checks:'no controls in the panel; right-click menu Open/Archive/Delete; archive to the Archived list and restore by keyboard (Shift+F10, arrows, Enter); Escape returns focus; working task offers Stop and disables Archive/Delete; delete dialog lists what goes, unmerged branch warning with Review and merge / delete / keep / cancel, Cancel focused and deletes nothing; keep and delete requests; notes naming branches'};
+ return {checks:'no controls in the panel; right-click menu Open/Archive/Delete; archive to the Archived list and restore by keyboard (Shift+F10, arrows, Enter); Escape returns focus; working task offers Stop and disables Archive/Delete; delete dialog lists conversation, report and corpus and subagents with no branch or merge choice, Cancel focused and deletes nothing; exact delete request, note, subagents gone; deleting the open task lands on Research'};
 }

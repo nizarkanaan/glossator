@@ -7,16 +7,17 @@ const P=window.glossatorProviders;
 const el=(tag,cls,text,parent)=>{const e=document.createElement(tag);if(cls)e.className=cls;if(text!=null)e.textContent=String(text);if(parent)parent.append(e);return e;};
 const tokens=n=>Number(n||0).toLocaleString('en-US');
 const safeId=s=>String(s).replace(/[^A-Za-z0-9_-]/g,'_');
-const ACCESS={read:'Read only',write:'Can write'};
-const DOES={read:'reads',write:'writes'};
-const FIELDS=['role','brief','provider','model','access'];
+// Every member only reads (research/tasks.md); the access a proposal carries is shown, never edited.
+const ACCESS={read:'Read only'};
+const DOES={read:'reads'};
+const FIELDS=['role','brief','provider','model'];
 const drafts=new Map();
 
-// Display names: "Implementer", or "Implementer 2" when a role repeats.
+// Display names: "Researcher", or "Researcher 2" when a role repeats.
 function names(members){const seen={},count={};for(const m of members)count[m.role]=(count[m.role]||0)+1;return new Map(members.map(m=>{seen[m.role]=(seen[m.role]||0)+1;return [m.member_id,P.roleTitle(m.role)+(count[m.role]>1?' '+seen[m.role]:'')];}));}
 function draftFor(taskId,team){
  const key=taskId+'/'+team.team_id;let d=drafts.get(key);
- if(!d){d={members:(team.members||[]).map(m=>Object.fromEntries(FIELDS.map(f=>[f,m[f]??null]).concat([['member_id',m.member_id]]))),removed:new Set(),declining:false,note:'',sending:false,sent:null,error:''};drafts.set(key,d);}
+ if(!d){d={members:(team.members||[]).map(m=>Object.fromEntries(FIELDS.map(f=>[f,m[f]??null]).concat([['member_id',m.member_id],['access',m.access??'read']]))),removed:new Set(),declining:false,note:'',sending:false,sent:null,error:''};drafts.set(key,d);}
  return d;
 }
 function edited(team,d){
@@ -30,7 +31,6 @@ function check(d,card){
   if(!String(m.brief||'').trim())return 'Every member needs a brief.';
   const problem=P.checkModel(m.provider,m.model||'');
   if(problem){const input=card.querySelector('[data-member="'+CSS.escape(m.member_id)+'"] .member-model');if(input){input.setCustomValidity(problem);input.reportValidity();}return problem;}
-  if(m.access==='write'&&P.get(m.provider)&&!P.canWrite(m.provider))return P.title(m.provider)+' cannot write: give that member read access or another provider.';
  }
  return '';
 }
@@ -40,14 +40,14 @@ function send(ctx,team,d,decision,card){
  if(decision==='approve'){
   // A problem opens the editors in a Simple card, so it can be fixed there.
   const problem=check(d,card);if(problem){d.error=problem;d.editing=true;ctx.bump();return;}
-  if(edited(team,d))params.members=d.members.filter(m=>!d.removed.has(m.member_id)).map(m=>({member_id:m.member_id,role:m.role,brief:String(m.brief).trim(),provider:m.provider,model:m.model||null,access:m.access}));
+  if(edited(team,d))params.members=d.members.filter(m=>!d.removed.has(m.member_id)).map(m=>({member_id:m.member_id,role:m.role,brief:String(m.brief).trim(),provider:m.provider,model:m.model||null}));
  }else if(d.note.trim())params.note=d.note.trim();
  d.sending=true;d.error='';ctx.bump();
  ctx.request('team_answer',params,{manual:true}).then(()=>{d.sent=decision;}).catch(e=>{d.error=e.message||'The answer was not accepted.';}).finally(()=>{d.sending=false;ctx.bump();});
 }
 function budgetLine(b){return b&&b.budget!=null?'Budget: '+tokens(b.used)+' / '+tokens(b.budget)+' tokens used by this task so far':'';}
 // Default, the Orchestrator's suggestion with its one-line reason, or the user's own change to the member.
-const ROUTED=['provider','model','access'];
+const ROUTED=['provider','model'];
 function marker(proposed,m,parent){
  const mine=m&&ROUTED.some(f=>(proposed[f]??null)!==(m[f]??null));
  const reason=typeof proposed.reason==='string'?proposed.reason.trim():'';
@@ -67,18 +67,10 @@ function memberEditor(ctx,team,d,m,label,list,locked){
   const row=el('div','member-fields',null,box);
   const provider=P.providerSelect(row,{id:base+'-provider',label:label+' provider',value:m.provider});provider.disabled=locked;
   const model=P.modelInput(row,{id:base+'-model',label:label+' model',provider:m.provider,value:m.model||''});model.classList.add('member-model');model.disabled=locked;
-  const al=el('div','field',null,row),alabel=el('label','',label+' access',al);alabel.htmlFor=base+'-access';
-  const access=el('select','',null,al);access.id=base+'-access';access.disabled=locked;
-  for(const v of ['read','write']){const o=el('option','',ACCESS[v],access);o.value=v;}
-  // A research task has no project to write to (research/tasks.md): its members stay read-only.
-  const research=!!window.glossatorAgent?.isResearch?.(ctx.taskId);
-  const sync=()=>{const w=access.querySelector('option[value=write]');const can=!research&&(!P.get(m.provider)||P.canWrite(m.provider));w.disabled=!can;w.textContent=can?ACCESS.write:research?ACCESS.write+' (not in a research task)':ACCESS.write+' (not available on '+P.title(m.provider)+')';if(!can&&m.access==='write')m.access='read';access.value=m.access==='write'?'write':'read';};
-  sync();
   const remark=()=>head.querySelector('.marker').replaceWith(marker(proposed,m));
   // A model belongs to its provider, so a new provider starts at Default; the model control is always looked up again because its list can swap it.
-  provider.onchange=()=>{m.provider=provider.value;m.model=null;const cur=box.querySelector('.member-model');cur.value='';cur.setCustomValidity('');cur.setProvider(provider.value);sync();head.querySelector('.provider-badge').replaceWith(P.badge(m.provider));remark();};
+  provider.onchange=()=>{m.provider=provider.value;m.model=null;const cur=box.querySelector('.member-model');cur.value='';cur.setCustomValidity('');cur.setProvider(provider.value);head.querySelector('.provider-badge').replaceWith(P.badge(m.provider));remark();};
   model.onchange=model.oninput=()=>{const cur=box.querySelector('.member-model');cur.setCustomValidity('');m.model=cur.value.trim()||null;remark();};
-  access.onchange=()=>{m.access=access.value;remark();};
  }
  if(!locked){const b=el('button','quiet',removed?'Keep':'Remove',box);b.type='button';b.setAttribute('aria-label',(removed?'Keep ':'Remove ')+label);b.onclick=()=>{if(removed)d.removed.delete(m.member_id);else d.removed.add(m.member_id);ctx.bump();};}
 }
@@ -161,7 +153,7 @@ function teamCard(card,ctx){
  if(ctx.closed&&!d.sent){el('p','footnote','This proposal is no longer open: the task is '+ctx.closedText+'.',card);if(folded)detailsButton(card,'team-details','Proposed team',()=>reveal(card,ctx,d));return;}
  if(d.error)el('p','error-text',d.error,card).setAttribute('role','alert');
  if(d.sent){el('p','footnote',(d.sent==='approve'?'Approved':'Declined')+'. Waiting for the Orchestrator.',card);if(folded)detailsButton(card,'team-details','Proposed team',()=>reveal(card,ctx,d));return;}
- el('p','footnote',folded?'Nothing runs until you approve.':edited(team,d)?'You changed this team: Approve sends your edited team, which is checked again before it starts.':'Nothing runs until you approve. You can change each member’s provider, model, access and brief, or remove members.',card);
+ el('p','footnote',folded?'Nothing runs until you approve.':edited(team,d)?'You changed this team: Approve sends your edited team, which is checked again before it starts.':'Nothing runs until you approve. Every member only reads. You can change each member’s provider, model and brief, or remove members.',card);
  const actions=el('div','actions',null,card);
  if(d.declining){
   const id='tm-'+safeId(ctx.taskId).slice(0,12)+'-'+safeId(team.team_id).slice(0,12)+'-note';
@@ -192,18 +184,13 @@ function subagentCard(card,ctx){
  el('p','footnote',facts.filter(Boolean).join(' · '),card);
  if(s.brief)el('p','',s.brief,card);
  if(ctx.activity){const a=el('p','sub-activity',null,card);a.setAttribute('aria-label',label+' latest activity');el('span','footnote','Latest: ',a);a.append(ctx.activity);}
- const diff=s.diff_summary;
- if(diff&&Array.isArray(diff.files)){const add=diff.files.reduce((a,f)=>a+(f.additions||0),0),del=diff.files.reduce((a,f)=>a+(f.deletions||0),0);el('p','footnote mono',diff.files.length+' file'+(diff.files.length===1?'':'s')+' changed · +'+add+' −'+del+(diff.branch?' · '+diff.branch:''),card);}
  if(ctx.citation&&ctx.citationCard){const box=el('div','sub-citation',null,card);ctx.citationCard(box,ctx.citation.citation,{state:ctx.citation,bump:ctx.bumpChild});}
  if(s.report_excerpt){const det=el('details','report',null,card);el('summary','','Report',det);ctx.markdown(s.report_excerpt,det);}
- const merged=window.glossatorReview?.merged?.(s.task_id);
- if(merged)el('p','merged-line',merged.merge_commit?'Merged into '+merged.into+' · '+String(merged.merge_commit).slice(0,8):'Already merged into '+merged.into,card).setAttribute('role','status');
  const actions=el('div','actions',null,card);
  // The compact copy (Running view) has no ids and no expansion: the task view owns those.
  const id=name=>ctx.compact?'':name+ctx.key;
  if(!ctx.compact){const toggle=el('button','',ctx.expanded?'Hide activity':'Show activity',actions);toggle.type='button';toggle.id=id('sub-toggle-');toggle.setAttribute('aria-expanded',String(ctx.expanded));toggle.setAttribute('aria-label',(ctx.expanded?'Hide ':'Show ')+label+' activity');toggle.onclick=ctx.toggle;if(ctx.expanded){toggle.setAttribute('aria-controls',ctx.childBox.id);}}
  const open=el('button','','Open',actions);open.type='button';if(!ctx.compact)open.id=id('sub-open-');open.setAttribute('aria-label','Open '+label+' subagent');open.onclick=ctx.open;
- if((s.access==='write'||diff)&&!window.glossatorAgent?.isResearch?.(s.task_id)){const r=el('button','','Review changes',actions);r.type='button';if(!ctx.compact)r.id=id('review-');r.setAttribute('aria-label','Review '+label+' changes');r.disabled=!window.glossatorReview;r.onclick=()=>window.glossatorReview?.open(s.task_id);}
  if(ctx.expanded)card.append(ctx.childBox);
 }
 
