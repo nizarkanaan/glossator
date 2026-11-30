@@ -1,4 +1,4 @@
-"""Provider registry: one record per agent provider (docs/superpowers/specs/multi-provider/providers.md).
+"""Provider registry: one record per agent provider (docs/design/specs/multi-provider/providers.md).
 
 It replaces the hard-coded provider tuples in the runtime factory, the task rows and the budget charge rules.
 Records are plain data; the runtime class named by `runtime` ('module:Class') is imported only when asked for.

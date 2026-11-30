@@ -1,4 +1,4 @@
-"""Full text for the claim check (docs/superpowers/specs/2026-11-20-claim-fulltext-design.md)."""
+"""Full text for the claim check (docs/design/specs/2026-11-20-claim-fulltext-design.md)."""
 from pathlib import Path
 import socket
 import sys

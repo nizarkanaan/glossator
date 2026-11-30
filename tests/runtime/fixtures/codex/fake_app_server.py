@@ -4,7 +4,7 @@ Usage: fake_app_server.py <scenario.json> <log.jsonl> app-server [-c key=value .
 
 The first log line records argv, cwd and the environment's keys; every line received after that is logged as
 {"in": message}, and every server-request reply as well. Message shapes follow the 0B spike's live transcript
-(docs/research/codex-app-server-runtime.md). Strings "$thread" and "$turn" in scenario steps are replaced.
+(docs/history/research/codex-app-server-runtime.md). Strings "$thread" and "$turn" in scenario steps are replaced.
 
 Scenario keys:
   account       the `account/read` result's `account` (default {"type": "chatgpt"}); null = signed out.

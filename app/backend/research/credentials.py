@@ -1,4 +1,4 @@
-"""Research API keys and contact emails in the macOS Keychain (docs/superpowers/specs/research/credentials.md).
+"""Research API keys and contact emails in the macOS Keychain (docs/design/specs/research/credentials.md).
 
 Secrets travel only through the Swift bridge (`bridge.Bridge`, service `app.glossator.research`). They are held
 in memory for at most ten minutes and are never logged, audited, persisted, returned to the UI or put in an error

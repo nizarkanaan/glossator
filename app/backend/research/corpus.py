@@ -1,5 +1,5 @@
 """A research task's corpus: every paper its agents found, merged, with citation verdicts
-(docs/superpowers/specs/2026-11-20-task-corpus-design.md).
+(docs/design/specs/2026-11-20-task-corpus-design.md).
 
 Pure functions over a JSON-safe dict; the scheduler owns the file and its lock. A verdict says something about a
 reference as it was cited, so only `verified` and `retracted` rows attach to a paper (the checker confirmed which paper

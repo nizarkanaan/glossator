@@ -1,6 +1,6 @@
 """The Codex agent runtime over `codex app-server` (scheduler.md, "Runtime adapter API").
 
-Facts this module relies on are in docs/research/codex-app-server-runtime.md (the 0B spike). In short:
+Facts this module relies on are in docs/history/research/codex-app-server-runtime.md (the 0B spike). In short:
 
 - One `codex app-server` process per task session, in its own process group, with the task's empty scratch folder
   as its working directory and an app-owned `CODEX_HOME` (`<app data>/codex-home`), so no user-level Codex

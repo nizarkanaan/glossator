@@ -1,4 +1,4 @@
-"""Settings → Research sources (docs/superpowers/specs/research/credentials.md).
+"""Settings → Research sources (docs/design/specs/research/credentials.md).
 
 `service.extension_methods` registers METHODS; each handler is `(app, params)` and runs on the request pool.
 Source facts and status come from `research.sources(app)`. A key or email goes in through `research_credential_set`

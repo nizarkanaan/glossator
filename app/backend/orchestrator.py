@@ -1,6 +1,6 @@
 """The Orchestrator: team proposals, user approval, child runs and their results.
 
-Contract: docs/superpowers/specs/multi-provider/orchestration.md. Every new task is an Orchestrator task. Its
+Contract: docs/design/specs/multi-provider/orchestration.md. Every new task is an Orchestrator task. Its
 runtime session gets the four orchestration tools through the Glossator MCP bridge; each call reaches
 `RunContext.orchestrate`, which the scheduler routes to `Orchestrator.call`. A proposed team pauses the parent
 (`paused_team`) until the user answers with `team_answer`. Approved members become child tasks that run through

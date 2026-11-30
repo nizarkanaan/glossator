@@ -92,7 +92,7 @@ In a narrower window the same parts are tabs: **Conversation**, **Report**, **Co
 
 **What is shown.** Research text is always shown as plain text, links appear only for https addresses, and a link's real host is shown after its text.
 
-**Browser end-to-end.** `tests/research-e2e-ui.mjs` drives the real backend (`tests/e2e/research_backend.py`) over JSON lines with fake agent runtimes, research HTTP answered from `tests/research/fixtures/`, and a fake Swift side (an in-memory Keychain and save panel). Run it with `node tests/run-ui.cjs research-e2e-ui`. Screenshots go to `workspace-data/research-e2e/`, or `GLOSSATOR_SHOTS`.
+**Browser end-to-end.** `tests/ui/research-e2e-ui.mjs` drives the real backend (`tests/e2e/research_backend.py`) over JSON lines with fake agent runtimes, research HTTP answered from `tests/research/fixtures/`, and a fake Swift side (an in-memory Keychain and save panel). Run it with `node tests/ui/run-ui.cjs research-e2e-ui`. Screenshots go to `workspace-data/research-e2e/`, or `GLOSSATOR_SHOTS`.
 
 ## Connection
 
@@ -135,7 +135,7 @@ The app icon is `app/macos/AppIcon.icns`: the sidebar's orbit mark on an accent-
 
 For isolated development state, the native executable supports `--data-root /absolute/test/directory`. Do not point that directory inside a source project.
 
-**Tests.** `python3 -m unittest discover -s tests -q` runs the backend tests. `node tests/run-ui.cjs` runs every browser suite in headless Google Chrome (it needs the `playwright` package and Chrome in `/Applications`); `node tests/run-ui.cjs <suite>` runs one, for example `research-task-ui`. A suite passes when it prints its `{"suite":…}` line. No test contacts a provider, a research source or your Keychain.
+**Tests.** `python3 -m unittest discover -s tests -q` runs the backend tests. `node tests/ui/run-ui.cjs` runs every browser suite in headless Google Chrome (it needs the `playwright` package and Chrome in `/Applications`); `node tests/ui/run-ui.cjs <suite>` runs one, for example `research-task-ui`. A suite passes when it prints its `{"suite":…}` line. No test contacts a provider, a research source or your Keychain.
 
 ## License
 

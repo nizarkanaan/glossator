@@ -1,7 +1,7 @@
 """Codex connection check, device sign-in and sign-out: no shell, no credential-file access.
 
 The provider methods (`account_status`, `begin_device_sign_in`, `sign_out`) work on the app-owned CODEX_HOME
-through `codex app-server` account RPCs (docs/superpowers/specs/multi-provider/spike-0b.md):
+through `codex app-server` account RPCs (docs/design/specs/multi-provider/spike-0b.md):
 `account/read`, `account/login/start` with `{type: 'chatgptDeviceCode'}`, `account/login/cancel` and
 `account/logout`. Every command on that home pins `cli_auth_credentials_store="file"` (so the token never
 goes to the shared macOS keychain) and `forced_login_method="chatgpt"` (no API-key login there).

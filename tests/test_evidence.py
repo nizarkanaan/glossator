@@ -1,4 +1,4 @@
-"""Two-agent evidence table (docs/superpowers/specs/2026-11-20-evidence-table-design.md)."""
+"""Two-agent evidence table (docs/design/specs/2026-11-20-evidence-table-design.md)."""
 import csv
 import io
 from pathlib import Path

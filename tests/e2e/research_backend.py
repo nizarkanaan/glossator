@@ -5,10 +5,10 @@ over the JSON-lines protocol the Swift shell carries.
 Fakes, and only these:
 - the agent runtimes, chosen per task and role (no provider CLI, model call or sign-in);
 - the research HTTP transport, which answers from the recorded fixtures in tests/research/fixtures/ (no network);
-- the Swift side of the bridge, played by tests/research-e2e-ui.mjs: it sends `bridge_hello`, keeps a fake Keychain
+- the Swift side of the bridge, played by tests/ui/research-e2e-ui.mjs: it sends `bridge_hello`, keeps a fake Keychain
   and answers `keychain` and `save_panel` lines on stdin, so nothing here holds a key.
 
-Run by tests/research-e2e-ui.mjs as `python3 research_backend.py <scratch root>`. The stdin line `#release-research`
+Run by tests/ui/research-e2e-ui.mjs as `python3 research_backend.py <scratch root>`. The stdin line `#release-research`
 lets waiting subagents finish once the browser has seen them running at once; `#release` (the project team of
 earlier versions) is ignored; every other line goes to the router.
 """

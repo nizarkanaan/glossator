@@ -1,7 +1,7 @@
 """The Glossator MCP bridge: Glossator's own tools for any provider that speaks MCP over stdio.
 
-Contract: docs/superpowers/specs/agentic-spaces/scheduler.md, "MCP bridge API", and
-docs/superpowers/specs/multi-provider/orchestration.md. Provider-neutral: the Codex runtime and the Claude Code
+Contract: docs/design/specs/agentic-spaces/scheduler.md, "MCP bridge API", and
+docs/design/specs/multi-provider/orchestration.md. Provider-neutral: the Codex runtime and the Claude Code
 runtime both start one bridge per session and turn `bridge.server` into their own MCP configuration. Runtimes
 start a bridge only when `ctx.tools()` lists at least one tool: the orchestration tools (`ORCHESTRATION_TOOLS`),
 which `RunContext.tools()` offers to Orchestrator sessions only, and the research tools (`RESEARCH_TOOLS`), offered

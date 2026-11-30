@@ -1,4 +1,4 @@
-/* Research cards (docs/superpowers/specs/research/tools.md and tasks.md): research tool calls as paper lists, the
+/* Research cards (docs/design/specs/research/tools.md and tasks.md): research tool calls as paper lists, the
    citation report, a task's outputs (report and BibTeX) and its research call counts. All research results are
    untrusted: every value is inserted with textContent, and a link is made only for an https URL. Nothing here says a
    reference is verified unless the checker's report row says `verified`. */
@@ -343,7 +343,7 @@ function summaryText({call,result,output}){
  return text;
 }
 
-// Simple's work line (docs/superpowers/specs/2026-11-27-simple-chat-view-design.md): what one turn's folded items did,
+// Simple's work line (docs/design/specs/2026-11-27-simple-chat-view-design.md): what one turn's folded items did,
 // as parts in a fixed order, with the step count last. The caller passes only folded items, so every subagent here
 // has finished, every team is answered and every citation report is all verified. Counts come from ok results only;
 // papers are left out when any result that lists them cannot be read in full.

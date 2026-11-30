@@ -100,17 +100,17 @@ Each person installs Glossator on their own Mac and uses their own provider sign
 ## Design notes
 
 - [Engineering and debugging conventions](docs/engineering.md)
-- [Research tasks, sources and tools](docs/superpowers/specs/research/)
-- [Split reader](docs/superpowers/specs/2026-11-20-split-reader-design.md), [sidebar](docs/superpowers/specs/2026-11-20-sidebar-modes-design.md) and [archive and delete](docs/superpowers/specs/2026-11-20-archive-delete-design.md)
-- [Task corpus](docs/superpowers/specs/2026-11-20-task-corpus-design.md), [report reader](docs/superpowers/specs/2026-11-20-report-reader-design.md) and [saving only finished reports](docs/superpowers/specs/2026-11-20-save-report-design.md)
-- [Claim check](docs/superpowers/specs/2026-11-20-claim-check-design.md), [full text for it](docs/superpowers/specs/2026-11-20-claim-fulltext-design.md) and [two-agent evidence table](docs/superpowers/specs/2026-11-20-evidence-table-design.md)
-- [Simple chat view](docs/superpowers/specs/2026-11-27-simple-chat-view-design.md) and [provider usage limits](docs/superpowers/specs/2026-11-20-usage-limits-design.md)
+- [Research tasks, sources and tools](docs/design/specs/research/)
+- [Split reader](docs/design/specs/2026-11-20-split-reader-design.md), [sidebar](docs/design/specs/2026-11-20-sidebar-modes-design.md) and [archive and delete](docs/design/specs/2026-11-20-archive-delete-design.md)
+- [Task corpus](docs/design/specs/2026-11-20-task-corpus-design.md), [report reader](docs/design/specs/2026-11-20-report-reader-design.md) and [saving only finished reports](docs/design/specs/2026-11-20-save-report-design.md)
+- [Claim check](docs/design/specs/2026-11-20-claim-check-design.md), [full text for it](docs/design/specs/2026-11-20-claim-fulltext-design.md) and [two-agent evidence table](docs/design/specs/2026-11-20-evidence-table-design.md)
+- [Simple chat view](docs/design/specs/2026-11-27-simple-chat-view-design.md) and [provider usage limits](docs/design/specs/2026-11-20-usage-limits-design.md)
 
-The specs under `docs/superpowers/` are dated design records. Some describe the removed Code mode and are kept as history.
+The specs under `docs/design/` are dated design records; some describe the removed Code mode and are kept as history. [docs/README.md](docs/README.md) maps the whole folder.
 
 ## Contributing
 
-Suggestions and contributions are welcome. Open an issue to discuss an idea first.
+Suggestions and contributions are welcome. Open an issue to discuss an idea first, and see [CONTRIBUTING.md](CONTRIBUTING.md) for building, testing and conventions.
 
 ## License
 

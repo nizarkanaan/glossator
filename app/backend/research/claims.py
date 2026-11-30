@@ -1,4 +1,4 @@
-"""Claim check (docs/superpowers/specs/2026-11-20-claim-check-design.md).
+"""Claim check (docs/design/specs/2026-11-20-claim-check-design.md).
 
 Pure functions: split a saved report into claims (one per cited sentence and reference), attach each claim's source
 text from the task corpus, hand pending claims to a judge, and record verdicts. A verdict's quote must appear in the
@@ -78,7 +78,7 @@ MIN_REPORT = 200
 
 def report_problem(text):
     """Why `text` is not a report, or None. Only a finished report may become report.md
-    (docs/superpowers/specs/2026-11-20-save-report-design.md, "Only reports")."""
+    (docs/design/specs/2026-11-20-save-report-design.md, "Only reports")."""
     lines = [line for line in str(text or '').split('\n') if line.strip()]
     if not lines or not re.match(r'^\s{0,3}#\s+\S', lines[0]):
         return NOT_A_REPORT

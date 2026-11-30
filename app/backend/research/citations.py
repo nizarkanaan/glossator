@@ -1,4 +1,4 @@
-"""The deterministic citation checker (docs/superpowers/specs/research/tools.md, "Citation checker").
+"""The deterministic citation checker (docs/design/specs/research/tools.md, "Citation checker").
 
 `check(references, lookup)` reports each reference as verified, mismatch, not_found, retracted or unchecked. It
 never calls a model and never changes the agent's text: it only reports.

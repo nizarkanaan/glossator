@@ -1,4 +1,4 @@
-/* Corpus tab (docs/superpowers/specs/2026-11-20-task-corpus-design.md): every paper a research task found, merged,
+/* Corpus tab (docs/design/specs/2026-11-20-task-corpus-design.md): every paper a research task found, merged,
    with its citation verdict, plus the references that could not be verified. Values come from sources and agents and
    are untrusted: every one is set with textContent, and links are https only (research.js `link`). Status is said in
    words; colour only repeats it. */

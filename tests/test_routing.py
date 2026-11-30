@@ -1,4 +1,4 @@
-"""Routing defaults (docs/superpowers/specs/multi-provider/providers.md, "Routing defaults")."""
+"""Routing defaults (docs/design/specs/multi-provider/providers.md, "Routing defaults")."""
 import json
 import sys
 import unittest

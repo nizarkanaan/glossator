@@ -1,4 +1,4 @@
-"""Provider usage-limit readings (docs/superpowers/specs/2026-11-20-usage-limits-design.md).
+"""Provider usage-limit readings (docs/design/specs/2026-11-20-usage-limits-design.md).
 
 Pure functions: a raw reading from a runtime becomes a list of windows, `{label, used_percent?, status?, resets_at?}`,
 holding only what the provider reported. Nothing is estimated, and money is never involved.

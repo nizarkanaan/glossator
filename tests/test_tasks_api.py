@@ -1,4 +1,4 @@
-"""Archive and delete tasks (docs/superpowers/specs/2026-11-20-archive-delete-design.md)."""
+"""Archive and delete tasks (docs/design/specs/2026-11-20-archive-delete-design.md)."""
 from pathlib import Path
 import sys
 import unittest

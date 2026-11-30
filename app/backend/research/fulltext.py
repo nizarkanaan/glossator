@@ -1,4 +1,4 @@
-"""Full text for the claim check (docs/superpowers/specs/2026-11-20-claim-fulltext-design.md).
+"""Full text for the claim check (docs/design/specs/2026-11-20-claim-fulltext-design.md).
 
 Two ways in. arXiv papers come from arxiv.org through the arXiv source's fixed host. Any other open-access copy comes
 from its `oa_url`, which may be on any publisher host, so it is fetched only after the scope's `fulltext` permission

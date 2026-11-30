@@ -1,4 +1,4 @@
-"""Provider usage-limit readings (docs/superpowers/specs/2026-11-20-usage-limits-design.md)."""
+"""Provider usage-limit readings (docs/design/specs/2026-11-20-usage-limits-design.md)."""
 from pathlib import Path
 import sys
 import unittest

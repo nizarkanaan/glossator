@@ -1,4 +1,4 @@
-"""Archive and delete tasks (docs/superpowers/specs/2026-11-20-archive-delete-design.md).
+"""Archive and delete tasks (docs/design/specs/2026-11-20-archive-delete-design.md).
 
 A working task is never archived or deleted. Deleting removes the task, its subagents and everything Glossator stored
 for them inside app data: their events and outputs and their scratch folders. Usage records and the audit log stay.

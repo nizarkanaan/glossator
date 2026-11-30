@@ -1,6 +1,6 @@
 """Append-only audit log.
 
-Contract: docs/superpowers/specs/agentic-spaces/scope.md (audit record). The log is JSON lines, written and
+Contract: docs/design/specs/agentic-spaces/scope.md (audit record). The log is JSON lines, written and
 fsynced one record at a time, and never rewritten. A crash can leave at most a torn last line; it is
 terminated, kept and skipped, never repaired in place. Records of removed kinds in older logs stay readable.
 """

@@ -1,6 +1,6 @@
 """Concurrent agentic tasks: queue, per-task workers, cancel, time limits, events and the run context.
 
-Contract: docs/superpowers/specs/agentic-spaces/scheduler.md and events.md. Runtimes (2A, 2B) implement
+Contract: docs/design/specs/agentic-spaces/scheduler.md and events.md. Runtimes (2A, 2B) implement
 `Runtime.open(ctx) -> Session` with `run_turn`, `interrupt`, `kill` and `close`; this module never starts a
 provider itself. Every public method is thread-safe and returns quickly; long work runs on task threads.
 
@@ -1280,7 +1280,7 @@ class Scheduler:
                     if key:
                         kept[key] = entry['bibtex'].strip()
 
-    # -- corpus (docs/superpowers/specs/2026-11-20-task-corpus-design.md) -----------------------------------
+    # -- corpus (docs/design/specs/2026-11-20-task-corpus-design.md) -----------------------------------
 
     def _corpus_path(self, root_id):
         return Path(self.events.root) / root_id / 'corpus.json'
@@ -1366,7 +1366,7 @@ class Scheduler:
             value = copy.deepcopy(self._corpus_load(root))
         return research_corpus.view(value, arguments)
 
-    # -- claim check (docs/superpowers/specs/2026-11-20-claim-check-design.md) ------------------------------
+    # -- claim check (docs/design/specs/2026-11-20-claim-check-design.md) ------------------------------
 
     def _claims_path(self, root_id):
         return Path(self.events.root) / root_id / 'claims.json'
@@ -1478,7 +1478,7 @@ class Scheduler:
             self.events.append(root['id'], root['agent'].get('project_id'), 'claims', out['counts'])
         return out
 
-    # -- evidence table (docs/superpowers/specs/2026-11-20-evidence-table-design.md) ---------------------------
+    # -- evidence table (docs/design/specs/2026-11-20-evidence-table-design.md) ---------------------------
 
     def _table_path(self, root_id):
         return Path(self.events.root) / root_id / 'evidence.json'

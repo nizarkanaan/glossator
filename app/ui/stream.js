@@ -1,4 +1,4 @@
-/* Agent event stream (docs/superpowers/specs/agentic-spaces/events.md): an ordered per-task store and text-only cards.
+/* Agent event stream (docs/design/specs/agentic-spaces/events.md): an ordered per-task store and text-only cards.
    Model and event text is only ever inserted with textContent. */
 (()=>{
 const TERMINAL=new Set(['completed','failed','cancelled','budget_exhausted','time_limit','interrupted']);
@@ -52,7 +52,7 @@ function apply(m,e){
   case 'budget':m.budget=d;if(d.charge_kind!=='reserved')row(m,e,'budget',{text:(d.charge_kind==='estimated'?'Estimated ':'Reported ')+tokens(d.tokens)+' tokens'+(d.charge_kind==='estimated'?' (no counts returned)':'')+' · '+tokens(d.used)+(d.budget==null?' used':' / '+tokens(d.budget)+' used')});return;
   case 'scope':m.scopeEvent=d;row(m,e,'scope',{change:d.change,text:'Scope v'+d.scope_version+' '+({approved:'approved',edited:'edited: approve it before the next action',amended:'amended and approved'}[d.change]||String(d.change))+(d.summary?': '+d.summary:'')});return;
   case 'error':item(m,key).error=d;return;
-  // Research (docs/superpowers/specs/research/tasks.md): a citation report card, call counts and the task's outputs.
+  // Research (docs/design/specs/research/tasks.md): a citation report card, call counts and the task's outputs.
   case 'citation_report':item(m,key).citation=d;return;
   case 'research_usage':m.usage=d;return;
   case 'outputs':m.outputs=d;return;

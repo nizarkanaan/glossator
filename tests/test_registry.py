@@ -1,4 +1,4 @@
-"""Provider registry (docs/superpowers/specs/multi-provider/providers.md)."""
+"""Provider registry (docs/design/specs/multi-provider/providers.md)."""
 import json
 import sys
 import unittest

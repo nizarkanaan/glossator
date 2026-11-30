@@ -1,4 +1,4 @@
-/* Task scope chips and editor (docs/superpowers/specs/agentic-spaces/scope.md).
+/* Task scope chips and editor (docs/design/specs/agentic-spaces/scope.md).
    The UI edits a copy of the displayed document; the backend versions it and computes every digest. A research
    task's scope has no files and no commands, so only research sources, web search and the time limit are edited;
    every other part of the document is sent back as it came. */
@@ -20,7 +20,7 @@ function chips(list,info){
  if(s.limits){if(s.limits.token_budget!=null)el('li','chip',tokens(s.limits.token_budget)+' tokens',list);el('li','chip',Math.round(s.limits.time_limit_s/60)+' min',list);}
 }
 
-// Research sources (docs/superpowers/specs/research/tasks.md): a missing key or source counts as off.
+// Research sources (docs/design/specs/research/tasks.md): a missing key or source counts as off.
 const RESEARCH={allow:'Allow',ask:'Ask',off:'Off'};
 const researchTitle=name=>window.glossatorResearch?.title(name)||name;
 function researchChips(s){

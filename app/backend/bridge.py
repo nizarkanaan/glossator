@@ -1,4 +1,4 @@
-"""The backend side of the Swift bridge (docs/superpowers/specs/research/credentials.md).
+"""The backend side of the Swift bridge (docs/design/specs/research/credentials.md).
 
 Swift sends `bridge_hello` as the first stdin line. The backend then writes `keychain` and `save_panel` lines to
 stdout; Swift consumes them before anything reaches the WebView and answers on stdin with `keychain_reply` and

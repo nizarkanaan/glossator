@@ -35,8 +35,8 @@ Apply the relevant installed skill when doing that work, and read its current in
 | `app/macos/` | The native shell (`main.swift`) and the app icon |
 | `app/backend/` | The Python backend: state, the request router, scheduler, scope, audit, runtimes and research |
 | `app/ui/` | The web UI the shell loads: plain HTML, CSS and JavaScript, no build step |
-| `tests/` | Python unit and end-to-end tests, and the browser suites run by `tests/run-ui.cjs` |
-| `docs/` | Engineering conventions, dated design records under `docs/superpowers/`, and historical validation notes |
+| `tests/` | Python unit and end-to-end tests; browser suites and their runner in `tests/ui/` |
+| `docs/` | Engineering conventions, dated design records in `docs/design/`, and earlier validation notes and spikes in `docs/history/` |
 | `scripts/` | Packaging (`build-macos-app.py`) and the app icon |
 
 ## Current Mac implementation
@@ -45,7 +45,7 @@ Apply the relevant installed skill when doing that work, and read its current in
 
 ## Multi-provider boundaries (approved 2026-11-15)
 
-The plan `docs/superpowers/plans/2026-11-15-multi-provider.md` replaces the Agentic Spaces roadmap; connected apps were removed. Interfaces are frozen in `docs/superpowers/specs/multi-provider/`, plus the kept parts of `docs/superpowers/specs/agentic-spaces/` (events, scheduler, scope). Their project, write-access, branch and merge parts were removed with Code mode on 2026-11-30. This table is the ownership map; keep it current.
+The plan `docs/design/plans/2026-11-15-multi-provider.md` replaces the Agentic Spaces roadmap; connected apps were removed. Interfaces are frozen in `docs/design/specs/multi-provider/`, plus the kept parts of `docs/design/specs/agentic-spaces/` (events, scheduler, scope). Their project, write-access, branch and merge parts were removed with Code mode on 2026-11-30. This table is the ownership map; keep it current.
 
 | Location | Owns |
 | --- | --- |
@@ -71,7 +71,7 @@ Testing: the scheduler and orchestrator use a fake runtime and a controlled cloc
 
 ## Research boundaries (approved 2026-11-19)
 
-Plan: `docs/superpowers/plans/2026-11-19-research-workspace.md`; contracts: `docs/superpowers/specs/research/`.
+Plan: `docs/design/plans/2026-11-19-research-workspace.md`; contracts: `docs/design/specs/research/`.
 
 | Location | Owns |
 | --- | --- |
@@ -121,7 +121,7 @@ Keep one application with explicit module boundaries. Do not introduce a monorep
 - Use deterministic fixtures and controlled clocks where needed. Routine tests must not consume paid model calls or contact personal accounts.
 - A timeout or retry must be bounded. Retry an external write only when its idempotency or execution status is known; do not silently duplicate a consequential action.
 - Use strict types and runtime validation at untrusted boundaries once the language/framework is chosen. Types do not replace runtime validation.
-- Add formatting, linting, type checking and CI with the application toolchain. Do not claim those gates exist today. Current checks are the Python tests (`python3 -m unittest discover -s tests -q`), the browser suites (`node tests/run-ui.cjs`), the Swift typecheck (`swiftc -swift-version 5 -target arm64-apple-macos13.0 -typecheck -module-cache-path <tmp> -framework AppKit -framework WebKit app/macos/main.swift`) and `git diff --check`.
+- Add formatting, linting, type checking and CI with the application toolchain. Do not claim those gates exist today. Current checks are the Python tests (`python3 -m unittest discover -s tests -q`), the browser suites (`node tests/ui/run-ui.cjs`), the Swift typecheck (`swiftc -swift-version 5 -target arm64-apple-macos13.0 -typecheck -module-cache-path <tmp> -framework AppKit -framework WebKit app/macos/main.swift`) and `git diff --check`.
 - Review changes for correctness, module boundaries, error handling, privacy and usability. Avoid tests for trivial text changes or tests that merely restate the code.
 - For production behavioral changes, verify the test's initial failure is caused by missing or incorrect behavior, not a broken fixture; then confirm the fix and relevant suite pass. Describe tests by their expected behavior and keep arrange, act, and assert steps clear.
 - Completion reports distinguish passed, failed, unavailable, and not-applicable checks. Installing or running successfully on a developer machine does not establish installer or target-machine acceptance.
@@ -144,4 +144,4 @@ Use small coherent commits. Explain the problem, resulting behavior, relevant ev
 
 ## Removed workflows
 
-The controlled Python editing preset, read-only team reviews, project sources, Workspace advice, the Observatory and connected apps were removed on 2026-11-15. Code mode (projects, code tasks, write roles, task workspaces and branches, review and merge), the Earlier work viewer, the design preview (`design/`) and the offline pilot (`pilot/`) were removed on 2026-11-30; git history keeps them. Their validation records under `docs/` and their specs under `docs/superpowers/` are historical. Their saved rows stay in `state.json` and are never shown or run; never reinterpret their saved approvals as permission for anything. Run Python 3.14 and Apple 3.9 suites sequentially.
+The controlled Python editing preset, read-only team reviews, project sources, Workspace advice, the Observatory and connected apps were removed on 2026-11-15. Code mode (projects, code tasks, write roles, task workspaces and branches, review and merge), the Earlier work viewer, the design preview (`design/`) and the offline pilot (`pilot/`) were removed on 2026-11-30; git history keeps them. Their validation records under `docs/` and their specs under `docs/design/` are historical. Their saved rows stay in `state.json` and are never shown or run; never reinterpret their saved approvals as permission for anything. Run Python 3.14 and Apple 3.9 suites sequentially.

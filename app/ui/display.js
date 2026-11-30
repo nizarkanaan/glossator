@@ -1,4 +1,4 @@
-/* Conversation display (docs/superpowers/specs/2026-11-20-details-panel-and-display-design.md): what the conversation
+/* Conversation display (docs/design/specs/2026-11-20-details-panel-and-display-design.md): what the conversation
    shows. It comes from `state.display` and is changed with `display_update`. Every event is still recorded; your
    messages, agent replies, questions for you, team cards, subagents and errors always show. */
 (()=>{

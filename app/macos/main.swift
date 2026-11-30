@@ -9,9 +9,9 @@ let allowedMethods: Set<String> = [
     // Agentic tasks (scheduler.md, events.md, scope.md)
     "agent_create", "agent_message", "agent_answer", "agent_cancel", "task_events", "task_blob",
     "scope_get", "scope_update", "scope_approve", "scope_default", "scheduler_settings",
-    // Multi-provider extensions (docs/superpowers/specs/multi-provider): providers and teams
+    // Multi-provider extensions (docs/design/specs/multi-provider): providers and teams
     "providers_list", "provider_models", "provider_sign_in", "provider_sign_out", "provider_status", "routing_update", "team_answer",
-    // Research workspace (docs/superpowers/specs/research): sources settings and task outputs
+    // Research workspace (docs/design/specs/research): sources settings and task outputs
     "research_sources", "research_credential_set", "research_credential_delete", "research_test", "research_usage",
     "task_outputs", "task_output_save", "task_output_read", "task_corpus",
     // Conversation display preferences (2026-11-20-details-panel-and-display-design.md)
@@ -227,7 +227,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
     }
 
     /// The text of one downloaded open-access PDF, read by PDFKit for the claim check
-    /// (docs/superpowers/specs/2026-11-20-claim-fulltext-design.md). Only files inside app data are read; at most 2 MB.
+    /// (docs/design/specs/2026-11-20-claim-fulltext-design.md). Only files inside app data are read; at most 2 MB.
     func pdfText(_ message: [String: Any]) {
         guard let id = message["id"] as? String, id.hasPrefix("pt-"), id.count <= 64 else { return }
         var reply: [String: Any] = ["type": "pdf_text_reply", "id": id, "ok": false]

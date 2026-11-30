@@ -1,6 +1,6 @@
 """Task scopes for research tasks: schema, digest binding, edits and the pure `decide` policy.
 
-The contract is docs/superpowers/specs/agentic-spaces/scope.md and research/tasks.md. `decide` performs no I/O
+The contract is docs/design/specs/agentic-spaces/scope.md and research/tasks.md. `decide` performs no I/O
 except `os.path.realpath` and reads no clock except the `now` it is given. Rule matching on commands is a guard
 against accidents and obvious escapes; the sandbox is the containment boundary.
 

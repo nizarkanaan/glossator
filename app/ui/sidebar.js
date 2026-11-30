@@ -1,4 +1,4 @@
-/* Sidebar task list (docs/superpowers/specs/2026-11-20-sidebar-modes-design.md, now research only): the root
+/* Sidebar task list (docs/design/specs/2026-11-20-sidebar-modes-design.md, now research only): the root
    research tasks, grouped by what they need from you, each with its state in words. Titles come from tasks and are set
    as text. */
 (()=>{

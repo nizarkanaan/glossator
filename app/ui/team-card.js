@@ -1,4 +1,4 @@
-/* Team proposals and subagent cards (docs/superpowers/specs/multi-provider/orchestration.md).
+/* Team proposals and subagent cards (docs/design/specs/multi-provider/orchestration.md).
    stream.js owns the event store and calls teamCard/subagentCard while it builds a card; this file owns the
    edit drafts and sends team_answer exactly as the contract states. Summary, brief, reason and report text from
    the model are inserted with textContent only. */

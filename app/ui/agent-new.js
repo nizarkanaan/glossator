@@ -1,5 +1,5 @@
-/* New research question: a conversation with the Orchestrator (docs/superpowers/specs/multi-provider/orchestration.md,
-   docs/superpowers/specs/research/tasks.md). Title, a research preset, and the Orchestrator's provider and model
+/* New research question: a conversation with the Orchestrator (docs/design/specs/multi-provider/orchestration.md,
+   docs/design/specs/research/tasks.md). Title, a research preset, and the Orchestrator's provider and model
    (default from your routing, overridable), then the research default scope in the scope editor. Nothing is created
    until "Create task"; the new task opens with its scope unapproved, so the user approves it before the first
    message. Every digest the UI later sends comes from a backend reply. */

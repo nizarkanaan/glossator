@@ -1,9 +1,9 @@
-/* Provider registry in the UI (docs/superpowers/specs/multi-provider/providers.md): provider badges, model fields,
+/* Provider registry in the UI (docs/design/specs/multi-provider/providers.md): provider badges, model fields,
    and Settings → Providers with sign-in status and per-role routing defaults. Every provider name, title,
    model list and capability comes from providers_list; nothing here is provider-specific.
    Account names, details, URLs and codes are inserted with textContent only. */
 (()=>{
-// Every role only reads (docs/superpowers/specs/research/tasks.md, Roles); citation_checker runs the citation checker.
+// Every role only reads (docs/design/specs/research/tasks.md, Roles); citation_checker runs the citation checker.
 const ROLES=['researcher','reviewer','writer','citation_checker'];
 const MODEL_RE=/^[A-Za-z0-9._:-]{1,64}$/;
 const STATE={signed_in:'Signed in',signed_out:'Signed out',missing_cli:'Command-line tool not installed',error:'Status check failed'};

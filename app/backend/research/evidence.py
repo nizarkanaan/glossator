@@ -1,4 +1,4 @@
-"""Two-agent evidence table (docs/superpowers/specs/2026-11-20-evidence-table-design.md).
+"""Two-agent evidence table (docs/design/specs/2026-11-20-evidence-table-design.md).
 
 Pure functions: columns and rows, each provider's values with quotes that must appear in the row's source text, the
 comparison of the two providers' values, the user's resolutions, and the CSV export.

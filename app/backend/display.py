@@ -1,4 +1,4 @@
-"""Conversation display preferences (docs/superpowers/specs/2026-11-20-details-panel-and-display-design.md).
+"""Conversation display preferences (docs/design/specs/2026-11-20-details-panel-and-display-design.md).
 
 Stored in `state['display']`; the defaults apply while nothing valid is stored. They only change what the UI shows:
 every event is still recorded in full.

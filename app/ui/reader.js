@@ -1,4 +1,4 @@
-/* Report reader (docs/superpowers/specs/2026-11-20-report-reader-design.md): report.md at reading width, its [n]
+/* Report reader (docs/design/specs/2026-11-20-report-reader-design.md): report.md at reading width, its [n]
    citations linked to its own reference list, and each reference marked with the citation checker's verdict from the
    task's corpus. Report text comes from agents and is untrusted: it goes through the text-safe Markdown renderer, and
    everything added here is set with textContent. Matching is exact and local; an unmatched reference says so. */

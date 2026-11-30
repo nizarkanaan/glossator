@@ -1,4 +1,4 @@
-/* Evidence tab (docs/superpowers/specs/2026-11-20-evidence-table-design.md): choose columns, have Claude and Codex fill
+/* Evidence tab (docs/design/specs/2026-11-20-evidence-table-design.md): choose columns, have Claude and Codex fill
    the table independently, then see where they agree, where they disagree and which numbers to check. Values and
    quotes come from agents and papers and are set as text. Status is said in words; colour only repeats it.
    Compact table (2026-11-27-readable-workspace-design.md): a cell holds its status word and value, and opens a drawer

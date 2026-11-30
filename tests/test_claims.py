@@ -1,4 +1,4 @@
-"""Claim check (docs/superpowers/specs/2026-11-20-claim-check-design.md)."""
+"""Claim check (docs/design/specs/2026-11-20-claim-check-design.md)."""
 from pathlib import Path
 import sys
 import unittest
@@ -48,7 +48,7 @@ class SplitTests(unittest.TestCase):
                 'Recovery timing is rare [1].\n\n## References\n\n1. Example, A. (2020). Emergency call fallback '
                 'across mobile operators. doi:10.5555/fb.1\n2. Sample, B. (2021). Measuring call recovery after '
                 'outages. arXiv:2101.00001\n')
-        self.assertEqual([c['id'] for c in claims.split(text)], ['1:1', '2:1', '1:2'])  # Same as tests/claims-ui.mjs.
+        self.assertEqual([c['id'] for c in claims.split(text)], ['1:1', '2:1', '1:2'])  # Same as tests/ui/claims-ui.mjs.
 
     def test_references_come_from_list_items_or_numbered_lines(self):
         self.assertEqual(sorted(claims.references(REPORT)), [1, 2, 3, 4, 5])
@@ -95,7 +95,7 @@ class SplitTests(unittest.TestCase):
                 '|---|---|---|---|\n| [2] | Federated | Simulation | Higher throughput |\n| [3] | Transfer | Simulation | Lower delay, as in [2] |\n'
                 '| [4], [5] | Constrained | Testbed | Fewer violations |\n\n## References\n\n'
                 + ''.join('%d. Author. (2020). Paper number %d about the topic.\n' % (n, n) for n in range(1, 6)))
-        self.assertEqual([c['id'] for c in claims.split(text)], ['1:1', '2:1', '3:1', '2:2', '4:1', '5:1'])  # As tests/reader-ui.mjs.
+        self.assertEqual([c['id'] for c in claims.split(text)], ['1:1', '2:1', '3:1', '2:2', '4:1', '5:1'])  # As tests/ui/reader-ui.mjs.
 
 
 class CheckTests(unittest.TestCase):

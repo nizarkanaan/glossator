@@ -1,27 +1,22 @@
+# macOS and editors
 .DS_Store
+
+# Secrets and local environment
 .env
 .env.*
 !.env.example
-node_modules/
+credentials/
+
+# Build output and caches
 dist/
+node_modules/
 coverage/
+__pycache__/
+*.pyc
 *.log
+
+# Local app data used during development
+workspace-data/
 *.sqlite
 *.sqlite-*
 *.db
-credentials/
-workspace-data/
-
-__pycache__/
-
-*.pyc
-
-.superpowers/
-
-# graphify knowledge graph output (local, rebuildable)
-graphify-out/
-
-# Workshop materials (kept local)
-docs/workshop/
-docs/superpowers/specs/2026-11-26-workshop-deck-design.md
-docs/superpowers/plans/2026-11-26-workshop-deck.md

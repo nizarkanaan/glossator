@@ -1,7 +1,7 @@
 """Claude Code runtime adapter: the user's own `claude` CLI, driven headless over stream-json.
 
-Contract: docs/superpowers/specs/agentic-spaces/scheduler.md ("Runtime adapter API") and events.md, under the
-user's decisions in docs/superpowers/specs/2026-11-11-claude-code-provider-design.md:
+Contract: docs/design/specs/agentic-spaces/scheduler.md ("Runtime adapter API") and events.md, under the
+user's decisions in docs/design/specs/2026-11-11-claude-code-provider-design.md:
 
 - Sign-in: a turn runs only when `claude auth status` reports `authMethod` `claude.ai` (re-checked every turn).
   Glossator never reads, stores or relays Anthropic credentials; the CLI reads its own Keychain login.

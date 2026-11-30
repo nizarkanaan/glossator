@@ -515,7 +515,7 @@ class OutputTests(ResearchCase):
 
 
 class CorpusTests(ResearchCase):
-    """The task corpus (docs/superpowers/specs/2026-11-20-task-corpus-design.md)."""
+    """The task corpus (docs/design/specs/2026-11-20-task-corpus-design.md)."""
     REFS = [{'title': 'Deep learning', 'doi': '10.1038/nature14539', 'year': 2015},
             {'title': 'Quantum llamas in practice', 'doi': '10.9999/none'}]
 
@@ -602,7 +602,7 @@ class CorpusTests(ResearchCase):
 
 
 class ClaimCheckTests(ResearchCase):
-    """The claim check (docs/superpowers/specs/2026-11-20-claim-check-design.md)."""
+    """The claim check (docs/design/specs/2026-11-20-claim-check-design.md)."""
     REPORT = ('# Review\n\nDeep learning reshaped speech recognition over the last decade, and the field still '
               'measures progress against the benchmarks it introduced [1].\n\n## References\n\n'
               '1. LeCun, Y., Bengio, Y. and Hinton, G. (2015). Deep learning. Nature. doi:10.1038/nature14539\n')
@@ -698,7 +698,7 @@ class ClaimCheckTests(ResearchCase):
 
 
 class EvidenceTableTests(ResearchCase):
-    """The two-agent evidence table (docs/superpowers/specs/2026-11-20-evidence-table-design.md)."""
+    """The two-agent evidence table (docs/design/specs/2026-11-20-evidence-table-design.md)."""
     COLUMNS = [{'name': 'Study design', 'instruction': 'The kind of study.'}]
 
     def test_two_providers_fill_independently_and_the_csv_is_an_output(self):

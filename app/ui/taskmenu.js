@@ -1,4 +1,4 @@
-/* Task actions (docs/superpowers/specs/2026-11-20-archive-delete-design.md, "Task menu"): right-click a task in the
+/* Task actions (docs/design/specs/2026-11-20-archive-delete-design.md, "Task menu"): right-click a task in the
    sidebar, or press the context-menu key or Shift+F10 on it, for Open, Stop, Archive or Restore, and Delete. Delete asks
    in a dialog first and says what goes. Task titles are set as text. */
 (()=>{

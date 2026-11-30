@@ -6,7 +6,7 @@ Keep native, backend and UI code under `app/`, tests under `tests/`, and develop
 
 ## Agents and teams (multi-provider, approved 2026-11-15)
 
-The plan `docs/superpowers/plans/2026-11-15-multi-provider.md` and its contracts in `docs/superpowers/specs/multi-provider/` (with the kept parts of `docs/superpowers/specs/agentic-spaces/`) define the agent machinery. Where they describe projects, write access, task branches or merge, that part was removed with Code mode. Ask the user before changing any frozen shape.
+The plan `docs/design/plans/2026-11-15-multi-provider.md` and its contracts in `docs/design/specs/multi-provider/` (with the kept parts of `docs/design/specs/agentic-spaces/`) define the agent machinery. Where they describe projects, write access, task branches or merge, that part was removed with Code mode. Ask the user before changing any frozen shape.
 
 - **One task type.** Every task is a research question: a conversation with the Orchestrator agent.
 - **Teams need approval.** The Orchestrator proposes a team: role, brief, provider and model per subagent. The roles are researcher, reviewer, writer and citation checker, and every member only reads. The user's per-role routing defaults apply unless the Orchestrator suggests otherwise with a reason. Nothing runs until the user approves the team, edits included. Edits invalidate the proposal.
@@ -22,7 +22,7 @@ Kept: an approval binds the exact scope and team, enforced at the execution boun
 
 ## Research (approved 2026-11-19)
 
-The plan `docs/superpowers/plans/2026-11-19-research-workspace.md` and its contracts in `docs/superpowers/specs/research/` define the research tools.
+The plan `docs/design/plans/2026-11-19-research-workspace.md` and its contracts in `docs/design/specs/research/` define the research tools.
 
 - **Research sources with the user's own keys.** Semantic Scholar, OpenAlex, arXiv, Crossref and Unpaywall first; more sources later through the same module shape. Keys and contact emails live only in the macOS Keychain (service `app.glossator.research`) through the Swift bridge. They never reach agents, the UI, logs, audit, events, state, cache files or git.
 - **Only the backend calls research APIs**, over https to each source's fixed hosts. Agents get read-only research tools through Glossator's MCP bridge, every call is decided by the task scope's `research` sources (allow, ask or off) and audited without its query text, and all results are untrusted content rendered as text.
@@ -32,7 +32,7 @@ The plan `docs/superpowers/plans/2026-11-19-research-workspace.md` and its contr
 
 ## Token budgets
 
-Every task-owned model call, the Orchestrator's and every subagent's, passes the per-task budget gate (`app/backend/budget.py`) before it starts. New tasks have no token limit unless one is set (the user asked on 2026-11-20 never to be asked for one); usage is still recorded. One budget covers a task and all its subagents; each provider's usage is charged by its own rule from the provider registry. Budgets are tokens only; never show or imply money. Account usage limits may be shown, but only as the provider reports them (percent used, limit status, reset time) and with the time of the reading; never estimate or fill in a limit the provider did not report (user decision, 2026-11-20; see `docs/superpowers/specs/2026-11-20-usage-limits-design.md`). The budget is part of the task scope. See `app/README.md#token-usage`.
+Every task-owned model call, the Orchestrator's and every subagent's, passes the per-task budget gate (`app/backend/budget.py`) before it starts. New tasks have no token limit unless one is set (the user asked on 2026-11-20 never to be asked for one); usage is still recorded. One budget covers a task and all its subagents; each provider's usage is charged by its own rule from the provider registry. Budgets are tokens only; never show or imply money. Account usage limits may be shown, but only as the provider reports them (percent used, limit status, reset time) and with the time of the reading; never estimate or fill in a limit the provider did not report (user decision, 2026-11-20; see `docs/design/specs/2026-11-20-usage-limits-design.md`). The budget is part of the task scope. See `app/README.md#token-usage`.
 
 ## Product boundaries
 
@@ -45,7 +45,7 @@ Every task-owned model call, the Orchestrator's and every subagent's, passes the
 
 ## Design
 
-Keep accessible controls, light/dark appearance and responsive layout down to 320px wide. Avoid decorative activity that implies real agent work. Use only the CSS variables in `app/ui/desk.css`. The dated specs under `docs/superpowers/specs/` record the current screens (split reader, sidebar, report reader, corpus, claim check, evidence table, Simple chat view).
+Keep accessible controls, light/dark appearance and responsive layout down to 320px wide. Avoid decorative activity that implies real agent work. Use only the CSS variables in `app/ui/desk.css`. The dated specs under `docs/design/specs/` record the current screens (split reader, sidebar, report reader, corpus, claim check, evidence table, Simple chat view). Write new design specs to `docs/design/specs/` and implementation plans to `docs/design/plans/`, named `YYYY-MM-DD-<topic>`.
 
 ## Engineering conventions
 
@@ -55,6 +55,6 @@ Shared files (`service.py`, `scheduler.py`, `index.html`, `app.js`, `main.swift`
 
 Read docs/engineering.md before implementing or debugging. Keep changes focused and follow the dependency boundaries there. Reproduce bugs and trace their cause before editing; use meaningful regression coverage for behavioral fixes. Verify the affected behavior and report actual results, including anything untested. Do not create speculative framework layers, empty application directories, or shared utilities without a concrete use.
 
-Tests: `python3 -m unittest discover -s tests -q` and `node tests/run-ui.cjs` (every browser suite) or `node tests/run-ui.cjs <suite>`. A browser suite passes when it prints its `{"suite":…}` line.
+Tests: `python3 -m unittest discover -s tests -q` and `node tests/ui/run-ui.cjs` (every browser suite) or `node tests/ui/run-ui.cjs <suite>`. A browser suite passes when it prints its `{"suite":…}` line.
 
 The conventions incorporate ECC coding/design/verification guidance and Superpowers debugging/test-first/verification workflows; docs/engineering.md records the sources and adaptations. When installed, read and apply the relevant skill for the task. Keep the repository understandable and usable without requiring contributors to install those plugins. Do not claim skill compliance or successful verification merely because this guidance exists.

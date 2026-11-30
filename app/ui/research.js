@@ -1,4 +1,4 @@
-/* Research sources (docs/superpowers/specs/research/credentials.md): Settings → Research sources, and source names for
+/* Research sources (docs/design/specs/research/credentials.md): Settings → Research sources, and source names for
    the scope editor and research cards. Modelled on providers.js. Keys and emails are write-only: an input is never
    pre-filled, is cleared as soon as its value is sent, and nothing the backend returns is ever shown as a key.
    Every title, detail and URL from the backend is inserted with textContent; a help link is shown only for https. */
