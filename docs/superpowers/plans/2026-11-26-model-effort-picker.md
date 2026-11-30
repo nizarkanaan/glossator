@@ -322,7 +322,7 @@ Expected: PASS.
 
 **Files:**
 - Modify: `app/README.md` (Settings → Providers paragraph: model and effort dropdowns, the Codex list from your account, the typed fallback)
-- Modify: `dist/Interspace.app` (rebuilt)
+- Modify: `dist/Glossator.app` (rebuilt)
 
 - [ ] **Step 1: Run the whole suite**
 

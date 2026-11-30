@@ -1,7 +1,7 @@
 # Sidebar: Research and Code modes
 
 Date: 2026-11-20
-Status: approved in conversation (direction 2 on the canvas "Interspace task view")
+Status: approved in conversation (direction 2 on the canvas "Glossator task view")
 Size: small change (one backend row field, UI)
 
 ## Intent

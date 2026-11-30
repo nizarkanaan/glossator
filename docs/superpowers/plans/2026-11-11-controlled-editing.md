@@ -12,7 +12,7 @@
 
 ## Global Constraints
 
-- Work on `interspace/controlled-editing` in the current checkout; retain task-desk commits; no merge or push.
+- Work on `glossator/controlled-editing` in the current checkout; retain task-desk commits; no merge or push.
 - Sample Project stays read-only and is not accessed. Snack Picker is the only live write-test project.
 - Task modes: `review` (missing field defaults here), `python_fix` (immutable). Existing saved records/approvals keep their meaning.
 - New plan kind `change`, run format `change-v1`; no arbitrary model tools, shell commands, packages, network, renames, deletions, binaries or symlinks.
@@ -22,7 +22,7 @@
 - Separate exact approvals for proposal generation, frozen-candidate checks, and final reviewed application. No automatic repair/resume/source writes after restart.
 - Only app-owned copies execute. Read-only check tree, writable scratch, clean environment, no network/children/unrelated data; fail closed if restrictions unavailable.
 - Source application needs supported same-filesystem atomic exchange/exclusive creation, displaced bytes retained, durable journal and conflict recovery; no destructive fallback.
-- Follow light/dark, keyboard/narrow-layout conventions; reuse fixed scene artwork; rebuild only `dist/Interspace.app`.
+- Follow light/dark, keyboard/narrow-layout conventions; reuse fixed scene artwork; rebuild only `dist/Glossator.app`.
 
 ## Review Focus
 
@@ -53,7 +53,7 @@
 **Interfaces:** `checks.availability() -> {ready, message, runtime}`; `checks.run(tree, scratch, cancel, *, runtime=None, timeout=30, output_limit=100000) -> dict`. `runtime` identifies the actual Apple Python executable and digest, preset version and required runtime roots. `run` returns `status`, `exit_code`, `stdout`, `stderr`, `tests`, `failures`, `errors`, `duration`, `runtime` and limit/cancellation details. No model-selected arguments. `checks.qualifies(results) -> bool` requires baseline pass, assertion-only regression failure and candidate pass with positive test counts.
 
 - [x] Add failing tests for no-test discovery, real passing/failing unittest cases, clean environment, baseline error versus assertion failure, candidate write denial, missing restrictions, output/deadline/cancellation and process cleanup.
-- [x] Implement signed Apple runtime resolution, isolated/site-disabled/bytecode-disabled trusted unittest harness, fixed arguments, parameterized deny-default macOS policy, read-only tree and writable scratch. Minimal runtime grants can follow the inspected probe under `/private/tmp/interspace-editing-probe-9bfvcvmr`; do not copy broad system/service grants. Resource ceilings include CPU, file size, descriptors and child processes.
+- [x] Implement signed Apple runtime resolution, isolated/site-disabled/bytecode-disabled trusted unittest harness, fixed arguments, parameterized deny-default macOS policy, read-only tree and writable scratch. Minimal runtime grants can follow the inspected probe under `/private/tmp/glossator-editing-probe-9bfvcvmr`; do not copy broad system/service grants. Resource ceilings include CPU, file size, descriptors and child processes.
 - [x] Add actual canaries for unrelated reads/writes, `/System/Volumes/Data` aliases, sockets, ordinary commands and Python children. Use synthetic files only. Execute with OS enforcement outside the development process's nested restriction where necessary; a nested restriction failure is not a passing canary.
 - [x] Run `python3 -m unittest discover -s tests -p 'test_checks.py' -v`, with explicit environment limitations. Expected: deterministic parser/policy tests and actual macOS checks pass; no unrestricted fallback. Commit.
 
@@ -73,7 +73,7 @@
 
 **Files:** Create `app/ui/changes.js`, `tests/changes-ui.mjs`; modify `app/ui/index.html`, `app.js`, `desk.css`, `team.js` only where shared presentation requires it; `tests/run-ui.cjs`, `scripts/build-macos-app.py`, `app/README.md`, `README.md`, `AGENTS.md`, `docs/engineering.md`, `docs/design-direction.md`; create `docs/controlled-editing-validation.md`.
 
-**Interfaces:** `window.interspaceChanges` exposes `isChange`, `renderPlan`, `items`, `renderResults`, mirroring existing team renderer dependencies. Add mode choice with plain labels, exact candidate approval and reviewed Apply actions, readable diff/check output, and evidence route through `change_evidence`. Native bridge remains enumerated; no local server.
+**Interfaces:** `window.glossatorChanges` exposes `isChange`, `renderPlan`, `items`, `renderResults`, mirroring existing team renderer dependencies. Add mode choice with plain labels, exact candidate approval and reviewed Apply actions, readable diff/check output, and evidence route through `change_evidence`. Native bridge remains enumerated; no local server.
 
 - [x] Add a failing browser journey using actual editing public state: mode/default, plan scopes, generated candidate, checks pause, status transitions, revision/failure, reviewed Apply, stale owner/approval and untrusted text. Observe the failure before UI implementation.
 - [x] Implement controls and static role mapping using existing builder/reviewer artwork. Keep result first, exact action consequences readable, and technical logs secondary. Preserve all existing task/source/project/legacy journeys and owner/draft protections.

@@ -17,8 +17,8 @@ Everything in `docs/superpowers/specs/multi-provider/` and the kept parts of `do
   - https only, to that source's fixed host allowlist;
   - no proxies; same-host redirects only;
   - a 10 MiB response cap;
-  - a generic `User-Agent: Interspace/<version> (research)`, with no user identity except where the source's documented polite-pool or `email` parameter requires the user's own configured email.
+  - a generic `User-Agent: Glossator/<version> (research)`, with no user identity except where the source's documented polite-pool or `email` parameter requires the user's own configured email.
 - **All research results are untrusted.** They reach agents wrapped as `<untrusted-content>` (as the bridge does for `effect: read`), and the UI renders them as text, never as HTML. Links are shown only for `https:` URLs.
 - **Routine tests never touch the network.** Source clients are tested against recorded fixtures in `tests/research/fixtures/<source>/` through a fake HTTP layer. Live calls happen only in explicitly approved steps.
-- **Tokens only, never money.** Research calls cost no tokens. Interspace counts calls per source and never shows prices or remaining allowances.
+- **Tokens only, never money.** Research calls cost no tokens. Glossator counts calls per source and never shows prices or remaining allowances.
 - Python 3.9 and the standard library only; plain JSON dicts validated at boundaries; user-visible errors subclass `ValueError` and are safe to show.

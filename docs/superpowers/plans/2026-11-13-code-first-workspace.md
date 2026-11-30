@@ -1,11 +1,11 @@
 # Code-first workspace roadmap (parallel execution)
 
-Date: 2026-11-13. Status: **superseded on 2026-11-15, never approved.** The user dropped the connected apps in favour of a multi-provider agent workspace (Claude, Codex and Gemini under one orchestrator). Kept for the record. Branch: a new `interspace/code-first-workspace`, cut from `interspace/agentic-spaces` (`6058265`).
+Date: 2026-11-13. Status: **superseded on 2026-11-15, never approved.** The user dropped the connected apps in favour of a multi-provider agent workspace (Claude, Codex and Gemini under one orchestrator). Kept for the record. Branch: a new `glossator/code-first-workspace`, cut from `glossator/agentic-spaces` (`6058265`).
 
 ## What the user asked for (2026-11-13)
 
-- **Code first.** The centre of Interspace is coding in projects with AI agents and talking to them like Codex.
-- **Different from Codex.** Codex agents can already reach Notion, Zotero and the rest through MCP. Interspace is different because **the user** works in those apps inside Interspace, next to the code and the agents. The built-in app views are the product, not an agent plug-in.
+- **Code first.** The centre of Glossator is coding in projects with AI agents and talking to them like Codex.
+- **Different from Codex.** Codex agents can already reach Notion, Zotero and the rest through MCP. Glossator is different because **the user** works in those apps inside Glossator, next to the code and the agents. The built-in app views are the product, not an agent plug-in.
 - Same idea as Macro (macro-inc/macro, a unified team workspace), but single-person, local and code-first. Macro is AGPL-3.0: we take **ideas only, no code**.
 
 Unchanged from the agentic-spaces roadmap:
@@ -20,7 +20,7 @@ Unchanged from the agentic-spaces roadmap:
 ```
 ┌ Sidebar ─────────┬ Pane 1 ──────────────────┬ Pane 2 ───────────────┬ Pane 3 ─────────────┐
 │ Projects         │ Thread: "Fix #12 import" │ GitHub issue #12      │ Zotero: Smith 2024  │
-│  interspace      │  agent messages, tool    │  body, comments,      │  PDF + notes        │
+│  glossator      │  agent messages, tool    │  body, comments,      │  PDF + notes        │
 │   ● Fix #12      │  calls, diffs, asks      │  "Threads using this" │  "Threads using     │
 │   ○ Refactor UI  │  composer: @#12 @Smith   │  [Start thread here]  │   this"             │
 │ Spaces           │  [Review changes]        │                       │                     │
@@ -41,7 +41,7 @@ Four pieces:
    - Today the panels are mostly sign-in screens.
 3. **Links.**
    - Anything can be @mentioned in a thread: a file, page, issue, pull request, doc or paper.
-   - Interspace records what each thread **mentioned, used, changed and created**, in both directions.
+   - Glossator records what each thread **mentioned, used, changed and created**, in both directions.
    - Every view shows "Threads using this" and has **Start thread here**.
    - The chain stays connected: issue, thread, diff, PR, Notion changelog.
 4. **Panes.**
@@ -100,7 +100,7 @@ Same working rules as the agentic-spaces roadmap:
 
 | Stream | Owns |
 | --- | --- |
-| **1A Threads backend** | `threads.py` and `worktree.py`, with tests. A worktree and branch per thread (`interspace/thread/<id>`); change summary; merge into a chosen local branch as an explicit action; open a PR through the GitHub connector; resume after restart; archive. |
+| **1A Threads backend** | `threads.py` and `worktree.py`, with tests. A worktree and branch per thread (`glossator/thread/<id>`); change summary; merge into a chosen local branch as an explicit action; open a PR through the GitHub connector; resume after restart; archive. |
 | **1B Pane shell** | `index.html`, `app.js`, new `ui/layout.js` and `ui/switcher.js`. Up to 3 panes; open in split; `⌘K` across threads, files and app resources (through each connector's `search`); keyboard focus between panes. |
 | **1C Notion and Drive views** | `ui/spaces/notion.js`, `ui/spaces/gdrive.js`, new `ui/render-doc.js`. Read blocks and docs as formatted text; edit with the existing write actions; comments; page properties. |
 | **1D GitHub view** | `ui/spaces/github.js`, new `ui/render-diff.js`. Issues and pull requests: list, filter, read, comment, close; PR diff view, shared later with thread review. |
@@ -151,6 +151,6 @@ Kept: scopes for agents, the audit log, budgets, Keychain credentials, Sample Pr
 
    Recommended: (a) now and (c) later.
 3. **Merge target.** Should a thread merge into your current branch, or always go through a pull request? Recommended: you choose per thread, with the pull request as the default.
-4. **Zotero PDFs.** To show attachments, Interspace reads your Zotero storage folder (usually `~/Zotero/storage`). Allow read-only access to that folder for the view? Agents still need a scope grant.
+4. **Zotero PDFs.** To show attachments, Glossator reads your Zotero storage folder (usually `~/Zotero/storage`). Allow read-only access to that folder for the view? Agents still need a scope grant.
 5. **Session cap** for Wave 1: all 6 sessions at once, or 4?
 6. **Google:** the OAuth client is still deferred. Until it exists, the Drive view only shows a sign-in screen.

@@ -30,10 +30,8 @@ let bridgeTypes: Set<String> = ["bridge_hello", "keychain", "keychain_reply", "s
 
 /// Research API keys and contact emails in the login keychain (research/credentials.md). Only this type calls
 /// Keychain APIs. One generic-password item per account: service `app.glossator.research`, this device only.
-/// The app was called Interspace until 2026-11-30; an item saved under its service is moved here the first time it is read.
 enum ResearchKeychain {
     static let service = "app.glossator.research"
-    static let legacyService = "app.interspace.research"
     static let accounts: [String: String] = ["semantic_scholar": "Semantic Scholar", "openalex": "OpenAlex",
                                              "crossref_email": "Crossref email", "unpaywall_email": "Unpaywall email"]
     static let maxSecretBytes = 64 * 1024
@@ -83,14 +81,7 @@ enum ResearchKeychain {
         }
         switch op {
         case "read":
-            var (status, data) = copy(account, service: service)
-            if status == errSecItemNotFound {
-                // Saved before the rename: keep it under the new service, then remove the old item.
-                (status, data) = copy(account, service: legacyService)
-                if status == errSecSuccess, let data, add(account, title: title, data: data) == errSecSuccess {
-                    SecItemDelete(query(account, service: legacyService) as CFDictionary)
-                }
-            }
+            let (status, data) = copy(account, service: service)
             guard status == errSecSuccess, let data, let secret = String(data: data, encoding: .utf8) else {
                 return reply(id, false, error: status == errSecSuccess ? "unavailable" : failure(status))
             }
@@ -102,13 +93,10 @@ enum ResearchKeychain {
             // Update first, so a replaced key is never briefly missing; add the item when there is none.
             var status = SecItemUpdate(query(account) as CFDictionary, [kSecValueData as String: data] as CFDictionary)
             if status == errSecItemNotFound { status = add(account, title: title, data: data) }
-            // A new key replaces one saved before the rename, so the old item never comes back.
-            if status == errSecSuccess { SecItemDelete(query(account, service: legacyService) as CFDictionary) }
             return status == errSecSuccess ? reply(id, true) : reply(id, false, error: failure(status))
         case "delete":
             let status = SecItemDelete(query(account) as CFDictionary)
-            let legacy = SecItemDelete(query(account, service: legacyService) as CFDictionary)
-            return status == errSecSuccess || legacy == errSecSuccess ? reply(id, true) : reply(id, false, error: failure(status))
+            return status == errSecSuccess ? reply(id, true) : reply(id, false, error: failure(status))
         default:
             return reply(id, false, error: "unavailable")
         }
@@ -135,22 +123,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
         return FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("Glossator", isDirectory: true)
     }
 
-    /// The app was called Interspace until 2026-11-30. On the first launch under the new name its data folder is renamed
-    /// (one move on the same volume). Nothing moves with --data-root, when the new folder exists, or when either is a link.
-    func moveLegacyDataRoot() {
-        guard !CommandLine.arguments.contains("--data-root") else { return }
-        let fm = FileManager.default
-        let base = fm.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-        let legacy = base.appendingPathComponent("Interspace", isDirectory: true)
-        let isLink = { (url: URL) in (try? fm.attributesOfItem(atPath: url.path)[.type] as? FileAttributeType) == .typeSymbolicLink }
-        var isDirectory: ObjCBool = false
-        guard fm.fileExists(atPath: legacy.path, isDirectory: &isDirectory), isDirectory.boolValue, !isLink(legacy),
-              !fm.fileExists(atPath: dataRoot.path), !isLink(dataRoot) else { return }
-        try? fm.moveItem(at: legacy, to: dataRoot)
-    }
-
     func applicationDidFinishLaunching(_ notification: Notification) {
-        moveLegacyDataRoot()
         let configuration = WKWebViewConfiguration()
         configuration.userContentController.add(self, name: "glossator")
         configuration.preferences.javaScriptCanOpenWindowsAutomatically = false

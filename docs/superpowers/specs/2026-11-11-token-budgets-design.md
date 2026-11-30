@@ -1,15 +1,15 @@
 # Per-task token budgets
 
 Date: 2026-11-11. Status: approved by the user on 2026-11-11; implementation pending.
-Branch: `interspace/token-budgets`, stacked on `interspace/controlled-editing` (`b54e9ec`), which is not yet in `main`.
+Branch: `glossator/token-budgets`, stacked on `glossator/controlled-editing` (`b54e9ec`), which is not yet in `main`.
 
 ## Intent and decisions
 
-The user compared Interspace with Paperclip and chose to stay single-person and local. They chose cost budgets as the first adopted feature, with these decisions (2026-11-11):
+The user compared Glossator with Paperclip and chose to stay single-person and local. They chose cost budgets as the first adopted feature, with these decisions (2026-11-11):
 
-- **Unit: tokens only.** No money is shown or estimated. With ChatGPT sign-in, Codex usage counts against plan limits rather than a per-token price, so Interspace cannot know a monetary cost or the remaining account allowance, and must not imply it can.
+- **Unit: tokens only.** No money is shown or estimated. With ChatGPT sign-in, Codex usage counts against plan limits rather than a per-token price, so Glossator cannot know a monetary cost or the remaining account allowance, and must not imply it can.
 - **Scope: per task.** No project-wide or period budgets in this version.
-- **Hard stop: check before each call.** Token counts arrive only when a call finishes, so a call cannot be stopped at an exact token count. Interspace refuses to start a call whose estimate does not fit in what remains. A started call may finish over the limit; any overshoot is recorded and shown.
+- **Hard stop: check before each call.** Token counts arrive only when a call finishes, so a call cannot be stopped at an exact token count. Glossator refuses to start a call whose estimate does not fit in what remains. A started call may finish over the limit; any overshoot is recorded and shown.
 - **Unknown usage counts as the estimate.** A failed, timed-out or cancelled call that reports no counts is charged its pre-call estimate, labelled as estimated.
 
 The remaining details below are proposals by the assistant, not prior user decisions.
@@ -18,7 +18,7 @@ The remaining details below are proposals by the assistant, not prior user decis
 
 Each task has a **token budget**: a positive whole number of tokens, set on the New task form next to the specialist allowance and editable later on the Plan tab, like the allowance. The proposed default is **250,000 tokens**. For comparison, the complete live Snack Picker fix used 5 calls, 92,371 input and 3,525 output tokens (95,896 in total), according to the app's usage records.
 
-**What counts.** A call's charge is `input_tokens + output_tokens` as reported by Codex in `turn.completed`. Cached input is part of `input_tokens` and still counts; account plans may discount it, but Interspace does not model plan rules. Implementation must confirm against current Codex output whether `reasoning_output_tokens` is already part of `output_tokens`. It must count each token exactly once and record the rule it used.
+**What counts.** A call's charge is `input_tokens + output_tokens` as reported by Codex in `turn.completed`. Cached input is part of `input_tokens` and still counts; account plans may discount it, but Glossator does not model plan rules. Implementation must confirm against current Codex output whether `reasoning_output_tokens` is already part of `output_tokens`. It must count each token exactly once and record the rule it used.
 
 **What is charged to the task.** All model calls owned by the task:
 - task conversation and planning calls;

@@ -62,7 +62,7 @@ class Source:
 - **Errors** (in `research/http.py`, restored from the deleted `spaces/base.py`): `ResearchError(ValueError)` with subclasses `NotConfigured`, `RateLimited(retry_after_s)`, `Unavailable`, `BadResponse` and `NotFound`. They map to tool error codes `not_configured`, `rate_limited`, `unavailable`, `bad_response` and `not_found`.
 - **Spike 0B corrections (binding):**
   - OpenAlex works without a key on a small shared per-IP budget. Its credential is optional (`required: False`), and a missing key shows as reduced quota, not as unusable.
-  - Upstream error bodies are NEVER passed to agents or the UI. OpenAlex's 429 body addresses AI agents and asks for an email. Errors carry only the code and a fixed Interspace message.
+  - Upstream error bodies are NEVER passed to agents or the UI. OpenAlex's 429 body addresses AI agents and asks for an email. Errors carry only the code and a fixed Glossator message.
   - Crossref retraction data also contains corrections, so only an update whose `type` is `retraction` counts.
   - arXiv BibTeX reports the latest version's year. `research_bibtex` replaces the year with the v1 publication year from the arXiv record.
   - Semantic Scholar misses some DOIs, so lookups fall back to OpenAlex and then to title matching.

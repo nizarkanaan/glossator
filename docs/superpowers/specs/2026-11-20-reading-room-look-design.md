@@ -6,7 +6,7 @@ Size: small change (stylesheet plus light markup edits in `app/ui/`)
 
 ## Intent
 
-Make the Mac app look professional and tidy, and give it a research identity. Interspace is becoming a research environment: papers, citation checks, reports and BibTeX. The current look (Avenir Next, a stock blue accent, rounded cards everywhere) reads like a generic settings screen. The user left the visual direction to the designer.
+Make the Mac app look professional and tidy, and give it a research identity. Glossator is becoming a research environment: papers, citation checks, reports and BibTeX. The current look (Avenir Next, a stock blue accent, rounded cards everywhere) reads like a generic settings screen. The user left the visual direction to the designer.
 
 ## Direction: the reading room
 
@@ -40,7 +40,7 @@ Scale (ratio about 1.25): 13 / 15 / 17 / 21 / 27 / 34 px. Reading columns are ca
 
 ```
 ┌ sidebar (Board) ┬ main ───────────────────────────────────┐
-│ interspace      │ Research                                 │
+│ glossator      │ Research                                 │
 │                 │ Literature review: sparse attention      │
 │ Tasks           │ ──────────────────────────────────────── │
 │ Running         │  1  Vaswani, A., Shazeer, N., et al.     │

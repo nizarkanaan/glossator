@@ -1,7 +1,7 @@
 # Split reader for research tasks
 
 Date: 2026-11-20
-Status: approved in conversation (direction B on the canvas "Interspace task view")
+Status: approved in conversation (direction B on the canvas "Glossator task view")
 Size: small change (UI only)
 
 ## Intent

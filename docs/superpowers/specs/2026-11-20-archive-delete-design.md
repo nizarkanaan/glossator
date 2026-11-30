@@ -39,7 +39,7 @@ Deleting a code task must not lose unmerged work silently. It offers a review-an
 
 - **Buttons.** At the bottom of the task's details (the side panel, Scope and outputs, or Details): **Archive** (or **Restore**) and **Delete…**.
 - **Confirmation.** Delete opens a confirmation in place. It loads `task_delete_check` and says what will be deleted, including the number of subagents.
-  - **A code task with unmerged commits.** "Branch `interspace/task-…` has N commits not merged into `<into>`." The buttons are:
+  - **A code task with unmerged commits.** "Branch `glossator/task-…` has N commits not merged into `<into>`." The buttons are:
     - **Review and merge first**, which opens Review changes;
     - **Delete task and branch**, the danger button;
     - **Delete task, keep branch**;

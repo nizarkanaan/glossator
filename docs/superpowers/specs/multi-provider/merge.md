@@ -2,7 +2,7 @@
 
 Owner: 1D (`app/backend/worktree_merge.py`, `app/ui/review.js`). Status: implemented (Wave 1D); exercised end to end in Wave 2A. Conventions: [README.md](README.md).
 
-The scheduler already publishes each task's clone into the user's repository as the branch `interspace/task-<id8>` (or `-2`, `-3` and so on when that name is taken). This happens after every turn, and the branch name is recorded as `target_branch`. Since Wave 2A a `write` run's changes are first committed in its clone, so the branch carries them (orchestration.md, "Changes"). Merging into the user's branches is new.
+The scheduler already publishes each task's clone into the user's repository as the branch `glossator/task-<id8>` (or `-2`, `-3` and so on when that name is taken). This happens after every turn, and the branch name is recorded as `target_branch`. Since Wave 2A a `write` run's changes are first committed in its clone, so the branch carries them (orchestration.md, "Changes"). Merging into the user's branches is new.
 
 ## API (`worktree_merge.py`)
 
@@ -21,7 +21,7 @@ Merge rules:
 - **Conflict.** The merge is aborted and the conflicting paths are reported. Nothing is ever forced.
 - **Stale.** `expected_head` is the head the user reviewed. If the branch moved since, the result is `stale`.
 - **Never** `--force`, reset, rebase or deleting a branch.
-- The commit message is `Merge interspace task <title>`, with no co-author trailers.
+- The commit message is `Merge glossator task <title>`, with no co-author trailers.
 - Every merge is audited: task, branch, `into`, result and merge commit.
 
 ## Backend methods

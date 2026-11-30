@@ -5,7 +5,7 @@ Status: approved by the user on 2026-11-11, including reusable project source se
 
 ## Intent
 
-A person adds any suitable local Git project, inspects its committed files and chooses which ones Interspace may supply to project chat and read-only specialists. The selected sources and revision are visible before a plan starts. Imported snapshots, report bodies, private drafts and credentials stay out of Interspace Git, and app data stays in Application Support. Sample Project remains read-only; no builds, scripts, experiments or project edits run.
+A person adds any suitable local Git project, inspects its committed files and chooses which ones Glossator may supply to project chat and read-only specialists. The selected sources and revision are visible before a plan starts. Imported snapshots, report bodies, private drafts and credentials stay out of Glossator Git, and app data stays in Application Support. Sample Project remains read-only; no builds, scripts, experiments or project edits run.
 
 The current hardcoded technical allowlist is useful for the original Sample Project pilot but misses relevant files in other projects. This milestone replaces that limitation for explicitly configured projects without widening old saved plans or reinterpreting prior evidence.
 

@@ -15,13 +15,13 @@ Owner: 1B (`app/backend/orchestrator.py`, the `scheduler.py` changes and the orc
  "provider": "claude", "model": "claude-sonnet-5-5", "access": "write", "team_id": "a91f…", "member_id": "m2"}
 ```
 
-  - A child runs through the existing `Scheduler.submit` path, so it reuses the same machinery: its own worker, its own workspace clone and `interspace/task-<id8>` branch (`scheduler.Workspaces`), events, cancel and the ask prompts.
-  - **Scope.** A child's scope is derived from the parent's approved scope. `access: 'write'` keeps the parent scope. `access: 'read'` sets every project to read with no write patterns and clears `commands.allow`, but keeps the parent's `commands.workspace` (Wave 2A): a read child's runtime starts read-only, so its sandboxed read-only commands run without asking. Codex starts on the `interspace-read` permission profile (extends `:read-only`, network off, the same denied paths); Claude refuses edits and every command outside its read-only allowlist before `authorize`.
+  - A child runs through the existing `Scheduler.submit` path, so it reuses the same machinery: its own worker, its own workspace clone and `glossator/task-<id8>` branch (`scheduler.Workspaces`), events, cancel and the ask prompts.
+  - **Scope.** A child's scope is derived from the parent's approved scope. `access: 'write'` keeps the parent scope. `access: 'read'` sets every project to read with no write patterns and clears `commands.allow`, but keeps the parent's `commands.workspace` (Wave 2A): a read child's runtime starts read-only, so its sandboxed read-only commands run without asking. Codex starts on the `glossator-read` permission profile (extends `:read-only`, network off, the same denied paths); Claude refuses edits and every command outside its read-only allowlist before `authorize`.
   - **Read access is enforced at authorize (Wave 2A).** For any run with `access: 'read'` (read children and the Orchestrator), a `file_write` request or a command that leaves the sandbox is denied with rule `access.read` before the policy runs, and audited. The user is never asked to let a read role write.
   - **Approval.** No separate scope approval is needed, because the team approval covers it. The child's scope digest records the team approval.
   - A child holds its own run slot. Children of one team run in parallel, up to `max_running`, and queue beyond that.
   - **Run slots (Wave 2A).** A parent waiting in `propose_team` or `wait_for` holds no slot. When it resumes it waits for a free slot ahead of the FIFO queue, so the running count never goes above `max_running`.
-  - **Changes (Wave 2A).** After each turn of a `write` run, everything the agent changed in its clone is committed to its task branch (one-line message `Interspace task <id8> turn <turn>`, no hooks, no signing, no trailers; `.interspace/` and `.claude/` excluded), then the branch is published as before. Read runs and the Orchestrator are never committed. This is what Review changes and Merge see.
+  - **Changes (Wave 2A).** After each turn of a `write` run, everything the agent changed in its clone is committed to its task branch (one-line message `Glossator task <id8> turn <turn>`, no hooks, no signing, no trailers; `.glossator/` and `.claude/` excluded), then the branch is published as before. Read runs and the Orchestrator are never committed. This is what Review changes and Merge see.
 - **Budget.**
   - One budget per root task. Children reserve and settle against `task_id = root`. Each child is charged by its own provider's `charge_fields`, and its `budget` events go to its own stream.
   - The parent's ledger total includes every child's charges.
@@ -29,7 +29,7 @@ Owner: 1B (`app/backend/orchestrator.py`, the `scheduler.py` changes and the orc
 
 ## Orchestration tools
 
-Interspace's MCP bridge (`runtime/mcp_bridge.py`) serves only these tools, and only to Orchestrator sessions. Every call goes through `RunContext.orchestrate(name, arguments)`, which replaces the old `app_tool` path. The tool calls are emitted as `tool_call`/`tool_result` events with `category: 'orchestrate'`.
+Glossator's MCP bridge (`runtime/mcp_bridge.py`) serves only these tools, and only to Orchestrator sessions. Every call goes through `RunContext.orchestrate(name, arguments)`, which replaces the old `app_tool` path. The tool calls are emitted as `tool_call`/`tool_result` events with `category: 'orchestrate'`.
 
 | Tool | Arguments | Result |
 | --- | --- | --- |

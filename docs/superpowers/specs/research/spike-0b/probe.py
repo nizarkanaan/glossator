@@ -4,7 +4,7 @@ Usage: [ONLY=name,name] python3 -I probe.py OUT_DIR [SOURCE ...]
 
 Each call is saved as OUT_DIR/<source>/<name>.json holding the status, the
 rate-limit related response headers and the raw body. Nothing about the caller
-is sent: the User-Agent is the generic "Interspace-spike" and no key, email or
+is sent: the User-Agent is the generic "Glossator-spike" and no key, email or
 mailto is attached. Optional credentials (OPENALEX_KEY, UNPAYWALL_EMAIL) are
 read from the environment only, are never written to OUT_DIR and are stripped
 from the recorded URL.
@@ -21,7 +21,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-UA = "Interspace-spike"
+UA = "Glossator-spike"
 KEEP_HEADERS = (
     "content-type", "retry-after", "x-rate-limit-limit", "x-rate-limit-interval",
     "x-concurrency-limit", "x-ratelimit-limit", "x-ratelimit-remaining",

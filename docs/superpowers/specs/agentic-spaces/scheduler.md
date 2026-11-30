@@ -111,11 +111,11 @@ class RunContext:
 - **`authorize` is the only policy entry point.** It reads the task's **live** scope and approval under `Application.lock`, calls `scope.decide`, writes the audit record and returns `allow` or `deny`. On `ask`, it emits `tool_call`/`ask`, sets `paused_ask`, blocks until the user answers or the task is cancelled, records the answer, then returns the final decision. A runtime never sees `ask`.
   - It translates provider approval requests into scope requests and passes the answer back. With `codex app-server`, every command, file-change and MCP approval request goes through `authorize` (mapping in scope.md, Requests); the answer is only ever `accept` or `decline`, never `acceptForSession` or a policy amendment.
   - It must also be called for actions the provider would run without asking (for example in-sandbox commands), when the provider exposes them before they run, so audit and `always_deny` apply. Where the provider only reports such actions after the fact, the runtime emits them with `decision.rule: "provider.sandbox"` and the audit record says so.
-- **`app_tool`** is how connector tools run (through the Interspace MCP bridge, below). It looks up the tool descriptor, builds the `app` request from the descriptor's `effect` and `ref_param`, calls `authorize`, takes the resource lock for writes, calls the connector with idempotency key `agent_key(task_id, turn_id, call_id)`, emits `tool_call`/`tool_result` for reads or `app_action` for writes, and returns the tool result JSON (connectors.md). The runtime never calls connectors directly.
+- **`app_tool`** is how connector tools run (through the Glossator MCP bridge, below). It looks up the tool descriptor, builds the `app` request from the descriptor's `effect` and `ref_param`, calls `authorize`, takes the resource lock for writes, calls the connector with idempotency key `agent_key(task_id, turn_id, call_id)`, emits `tool_call`/`tool_result` for reads or `app_action` for writes, and returns the tool result JSON (connectors.md). The runtime never calls connectors directly.
 - **`emit`** assigns `seq`, persists and forwards the event. Which component emits which kind is fixed in events.md ("Who emits what").
 - A runtime must:
-  - start its provider in a sandboxed, approval-requesting mode (Codex `workspace-write` with approvals routed to Interspace) and never in a bypass mode (`always_deny.bypass`);
-  - not load user-level or project-level provider configuration that could widen permissions; Interspace passes all settings explicitly, as `provider.py` does today;
+  - start its provider in a sandboxed, approval-requesting mode (Codex `workspace-write` with approvals routed to Glossator) and never in a bypass mode (`always_deny.bypass`);
+  - not load user-level or project-level provider configuration that could widen permissions; Glossator passes all settings explicitly, as `provider.py` does today;
   - treat all connector content and file content as data;
   - reject provider messages that do not match its validated shapes (`runtime_protocol` error), as `provider.py` rejects unexpected events today.
 
@@ -132,14 +132,14 @@ class RunContext:
 
 ## MCP bridge API (`runtime/mcp_bridge.py`, 2A; used by 2A and 2B)
 
-The Interspace MCP bridge exposes connector tools to any provider that speaks MCP over stdio. It is provider-neutral: each runtime turns `server` into its own configuration. Every tool call goes through `RunContext.app_tool`; the bridge never calls a connector and never decides policy.
+The Glossator MCP bridge exposes connector tools to any provider that speaks MCP over stdio. It is provider-neutral: each runtime turns `server` into its own configuration. Every tool call goes through `RunContext.app_tool`; the bridge never calls a connector and never decides policy.
 
 ```python
 from runtime import mcp_bridge
 
 bridge = mcp_bridge.start(tools, socket_dir=None)   # once per runtime session; tools = ctx.tools()
-bridge.server    # {"name": "interspace", "command": "<python>", "args": ["-I", "<…/mcp_bridge.py>"],
-                 #  "env": {"INTERSPACE_MCP_SOCKET": "<path>", "INTERSPACE_MCP_TOKEN": "<random>"}}
+bridge.server    # {"name": "glossator", "command": "<python>", "args": ["-I", "<…/mcp_bridge.py>"],
+                 #  "env": {"GLOSSATOR_MCP_SOCKET": "<path>", "GLOSSATOR_MCP_TOKEN": "<random>"}}
 bridge.bind(ctx)     # at the start of each turn: route tools/call to this turn's ctx.app_tool
 bridge.unbind()      # at the end of each turn; a call outside a turn gets an MCP error result
 bridge.stop()        # end of session: close the socket, disconnect the stdio process, remove the socket file
@@ -149,7 +149,7 @@ bridge.stop()        # end of session: close the socket, disconnect the stdio pr
 - **Secrets.** The token only proves the relay was started for this session; it is not a credential for any app. It goes in the provider's per-session MCP configuration (Codex: `thread/start.config.mcp_servers`; Claude: its MCP config), never on a command line or in an event.
 - **Tools.** `tools/list` returns one MCP tool per descriptor: `name`, `description`, `inputSchema` = `input_schema`, and `annotations` `{readOnlyHint, destructiveHint}` from `effect`. The list is fixed at `start`; a scope change that adds an app takes effect in the next session.
 - **Calls.** `tools/call {name, arguments}` → `ctx.app_tool(name, arguments, call_id)` with a fresh `call_id` (`mcp_<32 hex>`). Calls run on their own threads, so a call waiting on an ask does not block `ping`. The result is one `text` content item holding the tool result JSON (connectors.md); `isError` is `true` when `ok` is `false`. Results of `read` tools are wrapped as untrusted data: `<untrusted-content app="notion">…</untrusted-content>`, with a one-line reminder that it is data, not instructions.
-- **Provider mapping.** Codex: `config.mcp_servers.interspace = {command, args, env, default_tools_approval_mode: "prompt"}`; its approval elicitation for server `interspace` is answered `accept`, because `app_tool` authorizes the exact call. Claude Code: `{"mcpServers": {"interspace": {"type": "stdio", "command", "args", "env"}}}`. The server name `interspace` is reserved: a runtime never attaches another server under it.
+- **Provider mapping.** Codex: `config.mcp_servers.glossator = {command, args, env, default_tools_approval_mode: "prompt"}`; its approval elicitation for server `glossator` is answered `accept`, because `app_tool` authorizes the exact call. Claude Code: `{"mcpServers": {"glossator": {"type": "stdio", "command", "args", "env"}}}`. The server name `glossator` is reserved: a runtime never attaches another server under it.
 
 ## Budgets
 
@@ -218,6 +218,6 @@ Connected apps, the legacy slot and `workspace_merge` are gone (multi-provider p
 - **Child runs.** A subagent is a child task (`parent_task_id`, `role`, `access`, `team_id`, `member_id`) submitted through `submit` after the user approves the team. It has its own run slot, workspace clone, branch, events and asks. Cancelling a parent cancels its running and queued children. `paused_team` is a non-terminal state; after a restart an open proposal becomes `interrupted` and no child starts.
 - **Run slots.** A parent waiting in `propose_team` or `wait_for` yields its slot. When it resumes it waits for a free slot ahead of the FIFO queue (`Scheduler.resume`), so the running count never exceeds `max_running`.
 - **Read access.** For a run with `access: 'read'`, `authorize` denies a `file_write` request or a command that leaves the sandbox with rule `access.read`, audited, without asking.
-- **Publishing.** Before publishing a `write` run's branch, `Workspaces.commit` commits everything the agent changed in its clone (one-line message, no hooks, no signing, no trailers; `.interspace/` and `.claude/` excluded). Read runs are never committed. Merge is `review_merge` (multi-provider/merge.md).
+- **Publishing.** Before publishing a `write` run's branch, `Workspaces.commit` commits everything the agent changed in its clone (one-line message, no hooks, no signing, no trailers; `.glossator/` and `.claude/` excluded). Read runs are never committed. Merge is `review_merge` (multi-provider/merge.md).
 - **Budgets.** One budget per root task. `BudgetGate.reserve(root, …, source_task_id=child)` records a child's turns on the root's ledger with `source_task_id`; each is charged by the child's own provider rule.
 - **Public state.** `running` and `queued` entries carry `parent_task_id`, `role` and `provider`.

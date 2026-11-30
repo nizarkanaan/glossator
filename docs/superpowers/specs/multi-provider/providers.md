@@ -72,7 +72,7 @@ Backend methods (Swift allowlist), each answering from a small request pool and 
 | `routing_update` | `{routing}` | the validated `Routing` |
 | `provider_sign_out` (Wave 2A) | `{provider}` | the `auth_status` shape after signing out |
 
-**Sign-out (Wave 2A).** `provider_sign_out` calls the runtime class's `sign_out`. Codex signs the app-owned `CODEX_HOME` out (`account/logout`). Claude has no `sign_out`: Interspace never signs the user's own `claude` login out, so the method refuses with a sentence telling the user to run `claude auth logout` in Terminal. The result is also put in `state.provider_status` (below).
+**Sign-out (Wave 2A).** `provider_sign_out` calls the runtime class's `sign_out`. Codex signs the app-owned `CODEX_HOME` out (`account/logout`). Claude has no `sign_out`: Glossator never signs the user's own `claude` login out, so the method refuses with a sentence telling the user to run `claude auth logout` in Terminal. The result is also put in `state.provider_status` (below).
 
 **Sign-in completion (Wave 2A).** When a device sign-in ends (`on_finish`), the backend reads the provider's `auth_status` again, stores it in `state['provider_status'][provider]` and publishes `state`. The UI learns the result from the ordinary `{"type": "state"}` message: `state.provider_status` is `{provider: auth_status}` for providers whose sign-in finished, or that were signed out, since the app started. It starts empty at every launch; `providers_list` and `provider_status` remain the way to ask. The UI no longer needs to poll while a device sign-in is open.
 
@@ -103,9 +103,9 @@ Stored in `state['routing']`:
 
 ## Claude file tools (Wave 3A)
 
-Claude Code's Edit, Write and NotebookEdit are never offered (not in `--tools`, not in `permissions.ask`). They are not sandboxed, and they write a path after Interspace checked it, following links. A sandboxed background command could swap a checked folder for a link in between. Write sessions get Interspace's own tools instead. The MCP bridge serves them as server `interspace`, ahead of any `ctx.tools()`. Read sessions never get them.
+Claude Code's Edit, Write and NotebookEdit are never offered (not in `--tools`, not in `permissions.ask`). They are not sandboxed, and they write a path after Glossator checked it, following links. A sandboxed background command could swap a checked folder for a link in between. Write sessions get Glossator's own tools instead. The MCP bridge serves them as server `glossator`, ahead of any `ctx.tools()`. Read sessions never get them.
 
-| Tool (`mcp__interspace__…`) | Input | Effect |
+| Tool (`mcp__glossator__…`) | Input | Effect |
 | --- | --- | --- |
 | `write_file` | `{file_path, content}` | Create the file, or replace all of its content. Missing folders are created. |
 | `edit_file` | `{file_path, old_string, new_string, replace_all?}` | Replace `old_string`. It must occur exactly once unless `replace_all` is true. |

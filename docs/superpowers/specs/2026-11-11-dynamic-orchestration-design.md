@@ -5,7 +5,7 @@ Status: approved by the user on 2026-11-11, including the ten-job public-data li
 
 ## Intent and scope
 
-A person describes an outcome in a project's chat. Interspace proposes the smallest useful team from Web searcher, Researcher and Reviewer, with assignments, dependencies, expected outputs and a visible usage allowance. The person starts that exact plan, watches recorded work in Tasks or the static Observatory, and receives a combined result with citations and unresolved questions. Sample Project and all registered source projects remain read-only.
+A person describes an outcome in a project's chat. Glossator proposes the smallest useful team from Web searcher, Researcher and Reviewer, with assignments, dependencies, expected outputs and a visible usage allowance. The person starts that exact plan, watches recorded work in Tasks or the static Observatory, and receives a combined result with citations and unresolved questions. Sample Project and all registered source projects remain read-only.
 
 This extends the native app, Python pipe backend and vanilla JavaScript UI. It does not promote the throwaway design prototype, enable other catalog roles, execute experiments, edit source repositories, add external writes or create a hosted service. Each installation retains its own provider authentication and data.
 
@@ -43,7 +43,7 @@ Only the Web searcher job enables hosted live web search. It receives its visibl
 
 Persist observed web-search activity and validated web evidence with URL, title, retrieval time and a bounded supporting excerpt. Accept only public http/https URLs with no embedded credentials or local/loopback/private literal hosts, and require returned source URLs to be present in the observed search events before treating them as retrieved evidence. Confirm the installed CLI event format against a minimal live smoke check during implementation; if provenance cannot be established, fail the search task rather than weakening the check. URL provenance proves retrieval, not semantic support. Reviewer can assess supplied snippets, but does not independently browse or establish that a full paper was read. This limit is visible.
 
-The CLI's hosted search is separate from local-command network restrictions. Prompt constraints and event rejection supplement the official CLI protections; Interspace does not claim it is containment for a malicious provider. No arbitrary URL fetching, browser automation, Notion or Firecrawl integration is added.
+The CLI's hosted search is separate from local-command network restrictions. Prompt constraints and event rejection supplement the official CLI protections; Glossator does not claim it is containment for a malicious provider. No arbitrary URL fetching, browser automation, Notion or Firecrawl integration is added.
 
 Official documentation checked during design: [Codex web search](https://learn.chatgpt.com/docs/web-search), [non-interactive mode](https://learn.chatgpt.com/docs/non-interactive-mode). Local CLI reports 0.167.0-alpha.3.2; exec help confirms --ignore-user-config, --ephemeral, --json, --output-schema and read-only mode. Hosted search availability and event contents still require actual validation.
 

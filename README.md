@@ -4,8 +4,6 @@
 
 Glossator is a Mac app for researchers who want AI help with the literature but cannot afford a fabricated citation. It runs on your own Mac with your own Claude Code and Codex sign-ins.
 
-*Formerly Interspace. On first launch, the app moves your data from `~/Library/Application Support/Interspace` to `~/Library/Application Support/Glossator` and carries over saved research keys. Interspace also had a Code mode for coding tasks; it was removed, and git history keeps it.*
-
 ## Why Glossator
 
 - **Citations checked against the record.**

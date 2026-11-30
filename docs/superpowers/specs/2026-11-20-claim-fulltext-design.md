@@ -35,7 +35,7 @@ With abstracts only, many claims come back "can't tell", because the detail is i
   - the abstract;
   - the 3 passages of about 1,200 characters that best match the claim's words.
 
-  A claim whose paper ends up with no text at all is recorded as "can't tell" by Interspace.
+  A claim whose paper ends up with no text at all is recorded as "can't tell" by Glossator.
 - **Quotes still have to match.** The quote rule is unchanged: a quote must appear in the text the judge was given.
 - **The verdict says what it was judged from.** Each claim records `source_kind`, either `full text` or `abstract`. The Claims to look at list shows "Judged from the full text" or "Judged from the abstract".
 

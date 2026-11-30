@@ -15,9 +15,9 @@ These contracts let the seven Wave 1 streams build in parallel without talking t
 
 Asked during Wave 0A and answered by the user:
 
-1. **Code changes land on a branch the user merges.** Each agentic task works in its own isolated checkout of the project (a local `git clone`, see scope.md) and its work appears in the user's repository as its own `interspace/task-…` branch. Interspace never writes the user's checked-out branch or working files. The user merges, or presses an explicit **Merge** action.
+1. **Code changes land on a branch the user merges.** Each agentic task works in its own isolated checkout of the project (a local `git clone`, see scope.md) and its work appears in the user's repository as its own `glossator/task-…` branch. Glossator never writes the user's checked-out branch or working files. The user merges, or presses an explicit **Merge** action.
 2. **Destructive app actions always ask.** Delete, archive, close, trash and whole-document replacement pause the task and ask, even inside a write scope. Creates and edits inside scope run without asking.
-3. **Network for commands defaults to ask per host.** Off by default; the first request to a host not in the scope pauses and asks. Connected apps go through Interspace connectors and do not need command network access.
+3. **Network for commands defaults to ask per host.** Off by default; the first request to a host not in the scope pauses and asks. Connected apps go through Glossator connectors and do not need command network access.
 4. **At most 4 tasks run at once by default**, changeable in Settings. Further tasks queue.
 
 The assistant made the remaining design choices. Each is marked where it appears, and the coordinator may revise them before freeze.
@@ -49,12 +49,12 @@ A provisional field keeps its name and position. Only its value set, timing or t
 | 0B-1 | Exact shape of app-server approval requests for commands and file changes (argv vs. string, cwd, paths, patch) | scope.md request kinds; events.md `tool_call.input` | Command approvals carry `argv` or a shell string plus `cwd`; file-change approvals carry the changed paths. |
 | 0B-2 | Usage granularity: per model call, per turn, or streamed | events.md `budget`; scheduler.md budget hooks | Usage arrives at the end of each turn with Codex's `input_tokens`/`output_tokens`. |
 | 0B-3 | Cancellation: does `turn/interrupt` stop running commands, and how fast? | scheduler.md cancel | Interrupt stops the turn and its child processes within 10 s; otherwise the session process group is killed. |
-| 0B-4 | How Codex reaches an MCP server Interspace owns, and whether MCP tool calls raise approval requests | scheduler.md runtime; connectors.md tool descriptors | Codex spawns an Interspace stdio MCP server; it reaches the backend through a Unix socket in Application Support; Interspace authorizes every tool call itself. |
+| 0B-4 | How Codex reaches an MCP server Glossator owns, and whether MCP tool calls raise approval requests | scheduler.md runtime; connectors.md tool descriptors | Codex spawns an Glossator stdio MCP server; it reaches the backend through a Unix socket in Application Support; Glossator authorizes every tool call itself. |
 | 0B-5 | Can the sandbox enforce network per host, or only on/off? | scope.md network | Only on/off. Sandbox network stays off; a command needing network asks, and an approved command runs with network on **to every host** for that command only. The ask says so. `allow_hosts` is then unused. If 0B finds per-host control, the per-host rules in scope.md apply as written. |
-| 0B-8 | Can the sandbox deny **reads** of paths outside the workspace (credential directories, other tasks' clones, Interspace app data)? | scope.md always-deny | No. Codex `workspace-write` lets sandboxed commands read any file the user can read. `always_deny.credentials` and `always_deny.app_data` are then enforced for agent file tools and visible argv only, not for every byte a command reads. The coordinator must tell the user this before Wave 2 if 0B confirms it. |
+| 0B-8 | Can the sandbox deny **reads** of paths outside the workspace (credential directories, other tasks' clones, Glossator app data)? | scope.md always-deny | No. Codex `workspace-write` lets sandboxed commands read any file the user can read. `always_deny.credentials` and `always_deny.app_data` are then enforced for agent file tools and visible argv only, not for every byte a command reads. The coordinator must tell the user this before Wave 2 if 0B confirms it. |
 | 0B-6 | Are reasoning summaries and plan (to-do) updates streamed? | events.md `reasoning`, `plan_update` | Both exist and are optional to render. |
 | 0B-7 | Is a per-task model or provider choice exposed by app-server? | scheduler.md `RunContext.model` | One default model; field reserved. |
-| 0C-1 | Keychain bridge: item class, service name, access prompts, and whether the backend may block waiting for a reply | connectors.md Keychain bridge | Generic password items, service `app.interspace.spaces`, account = app name; replies within 10 s. |
+| 0C-1 | Keychain bridge: item class, service name, access prompts, and whether the backend may block waiting for a reply | connectors.md Keychain bridge | Generic password items, service `app.glossator.spaces`, account = app name; replies within 10 s. |
 | 0C-2 | Per-app sign-in method | connectors.md sign-in steps | Notion: browser OAuth to hosted MCP, else an integration token. GitHub: device flow. Google: desktop OAuth with loopback redirect. Zotero: local API check, plus a web API key for writes. |
 | 0C-3 | OAuth redirect: a single-use loopback listener in Python, or `ASWebAuthenticationSession` in Swift | connectors.md `browser` step | Single-use listener on `127.0.0.1`, random port, closed after one redirect or 5 minutes. |
 | 0C-4 | Zotero: can the local API write? | connectors.md Zotero action set | No. Writes use the web API key; without one, Zotero is read-only. |
@@ -65,11 +65,11 @@ A provisional field keeps its name and position. Only its value set, timing or t
 - **0B-1** Approval shapes: commands carry a shell string, unwrapped from Codex's `/bin/zsh -lc` wrapper; file-change approvals carry no paths, so paths come from the started `fileChange` item. Full mapping in scope.md, Requests.
 - **0B-2** Usage arrives after every model request; the runtime reports the turn's cumulative usage each time, so the budget can stop a turn mid-way.
 - **0B-3** `turn/interrupt` stopped a live turn in about 0.1 s. The 10 s kill backstop stays; kill also stops the MCP bridge.
-- **0B-4** Connector tools reach the provider through the Interspace MCP bridge: a stdio relay to a private Unix socket in the backend; Interspace authorizes every call in `RunContext.app_tool` (scheduler.md, "MCP bridge API").
+- **0B-4** Connector tools reach the provider through the Glossator MCP bridge: a stdio relay to a private Unix socket in the backend; Glossator authorizes every call in `RunContext.app_tool` (scheduler.md, "MCP bridge API").
 - **0B-5** Network is on/off only (no managed proxy), as assumed: a command that needs network asks for any host, for that command only.
 - **0B-6** Reasoning summaries and plan updates are streamed and emitted.
 - **0B-7** A per-task model is supported: the task row's `model` (an id from the signed-in account's model list) is passed to `thread/start`; otherwise the provider default.
-- **0B-8** Confirmed: the sandbox does not deny reads by default. The runtime's profile denies credential folders, the app-owned `CODEX_HOME` and Interspace's own data except the task workspace; other readable files stay readable (scope.md). The coordinator tells the user before agent tasks ship.
+- **0B-8** Confirmed: the sandbox does not deny reads by default. The runtime's profile denies credential folders, the app-owned `CODEX_HOME` and Glossator's own data except the task workspace; other readable files stay readable (scope.md). The coordinator tells the user before agent tasks ship.
 - Beyond the register: the runtime launches Codex with an app-owned `CODEX_HOME`, so agent tasks need a one-time Codex sign-in into that home (not built in 2A), and it disables Codex features that act outside the sandbox or load outside code (computer use, browser use, ChatGPT apps, plugins, hooks, sub-agents, shell snapshots).
 
 ## Shared-file ownership in Wave 1
@@ -91,7 +91,7 @@ Other ownership, in addition to the roadmap table:
 
 **Coordinator ruling (2026-11-12, asked by 1E).** These are additive and optional; no existing shape changes.
 - App requests to `scope.decide` may carry `parents`: a list of refs, nearest first, as the connector reports them. `RunContext.app_tool` (1F, and the real adapter in 2A) fills it when the connector knows the ancestry. Without it, `include_children` matches only the exact ref, so a child resource asks instead of being allowed.
-- `scope.decide` gains optional keyword arguments `app_data`, `home` and `temp_roots`. They default to `~/Library/Application Support/Interspace`, `~` and `()`, so tests and the `Application` data directory can pass their own.
+- `scope.decide` gains optional keyword arguments `app_data`, `home` and `temp_roots`. They default to `~/Library/Application Support/Glossator`, `~` and `()`, so tests and the `Application` data directory can pass their own.
 - `scope.validate(document, *, project_ids=None)` checks registered projects when `project_ids` is given.
 - `Journal.begin` returns the stored record, or `None` after durably recording `started`, and never raises. `spaces.base.journaled_write` (1A) alone decides replay, `OutcomeUnknown` and `InvalidRequest` from that record. `FileJournal` (1E) and `MemoryJournal` (1A) both behave this way.
 

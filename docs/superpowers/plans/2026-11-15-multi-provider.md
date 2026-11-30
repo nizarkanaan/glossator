@@ -1,16 +1,16 @@
 # Multi-provider agent workspace: revamp plan
 
-Date: 2026-11-15. Status: approved by the user on 2026-11-15. Branch: `interspace/multi-provider`, from `main` (`6823383`).
+Date: 2026-11-15. Status: approved by the user on 2026-11-15. Branch: `glossator/multi-provider`, from `main` (`6823383`).
 
 ## Context
 
-The user is dropping the connected apps (Notion, GitHub, Google Drive, Zotero) because they are too much trouble to keep building. The new point of Interspace:
+The user is dropping the connected apps (Notion, GitHub, Google Drive, Zotero) because they are too much trouble to keep building. The new point of Glossator:
 
 - Claude, Codex and later Gemini work under **one workspace**, used **at once**.
 - An **orchestrator** picks the best provider for each subagent. For example, Gemini researches, Claude codes and Codex reviews.
 
 Prep is done:
-- `interspace/agentic-spaces` is merged into `main` (`6823383`). That merge is local only, not pushed.
+- `glossator/agentic-spaces` is merged into `main` (`6823383`). That merge is local only, not pushed.
 - The superseded code-first plan is committed as a record.
 
 User decisions (2026-11-15):
@@ -96,7 +96,7 @@ Same working rules as before:
 - a worktree per stream with declared file ownership;
 - test-first, with fake CLIs;
 - the coordinator (this session) merges and runs full verification;
-- new branch `interspace/multi-provider`, cut from `main`.
+- new branch `glossator/multi-provider`, cut from `main`.
 
 **Wave 0. Coordinator, sequential, about half a day; 0B runs in parallel.**
 - **0A. Delete and contracts** (coordinator).

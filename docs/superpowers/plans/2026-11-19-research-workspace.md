@@ -1,10 +1,10 @@
 # Research workspace: research sources and citation checking
 
-Date: 2026-11-19. Status: approved by the user on 2026-11-19. Branch: `interspace/research-workspace`, from `main` (`ceba452`).
+Date: 2026-11-19. Status: approved by the user on 2026-11-19. Branch: `glossator/research-workspace`, from `main` (`ceba452`).
 
 ## Context
 
-Interspace (local Mac app; `main` at `ceba452`, pushed) runs Claude Code and Codex agents under one Orchestrator. The Orchestrator proposes mixed-provider teams, you approve them, and they run in parallel, with Review and Merge for code.
+Glossator (local Mac app; `main` at `ceba452`, pushed) runs Claude Code and Codex agents under one Orchestrator. The Orchestrator proposes mixed-provider teams, you approve them, and they run in parallel, with Review and Merge for code.
 
 The user now wants it to **feel like a research environment** while **keeping coding**:
 - Agents search and read scholarly sources.
@@ -25,7 +25,7 @@ API facts, to confirm in the 0B spike:
 
 ## Design
 
-**Keys never reach agents.** The backend calls the research APIs itself. Agents get Interspace tools through the existing MCP bridge (`runtime/mcp_bridge.py`), and every result comes back wrapped as `<untrusted-content>`.
+**Keys never reach agents.** The backend calls the research APIs itself. Agents get Glossator tools through the existing MCP bridge (`runtime/mcp_bridge.py`), and every result comes back wrapped as `<untrusted-content>`.
 
 **Research tools** (all `effect: read`, served to the Orchestrator *and* to every subagent when the task scope enables research):
 
@@ -56,7 +56,7 @@ Shared pieces:
 - **A local response cache:** under Application Support `research-cache/`, 7-day TTL, so repeated calls don't use up your quota.
 
 **Credentials.** The Keychain bridge is restored from `fe65e32` with:
-- Swift `ResearchKeychain`, service `app.interspace.research`;
+- Swift `ResearchKeychain`, service `app.glossator.research`;
 - accounts `semantic_scholar`, `openalex`, `crossref_email`, `unpaywall_email`;
 - the `keychain`/`keychain_reply` pipe messages and the `bridge_hello` handshake;
 - a 64 KiB cap, kept on this device only;
@@ -102,7 +102,7 @@ Same working rules as before:
 - a worktree per stream with declared files;
 - test-first, with fake HTTP fixtures and fake CLIs;
 - the coordinator merges and runs full verification;
-- branch `interspace/research-workspace`, cut from `main`.
+- branch `glossator/research-workspace`, cut from `main`.
 
 **Wave 0 (coordinator plus 1 spike):**
 - **0A Contracts.** `docs/superpowers/specs/research/`, covering:
@@ -138,7 +138,7 @@ Then a live check with your keys, only with your approval.
 ## Verification
 
 - **Backend:** `python3 -m unittest discover -s tests` and `/usr/bin/python3 -m unittest discover -s tests`, with no skips. The source clients run against recorded fixtures; the checker is tested on verified, mismatch, not-found and retracted cases.
-- **Browser:** `NODE_PATH=…/node_modules node tests/run-ui.cjs`, also with `INTERSPACE_PYTHON=/usr/bin/python3`, including the new research-settings, paper-cards, citation-report and no-project end-to-end suites.
+- **Browser:** `NODE_PATH=…/node_modules node tests/run-ui.cjs`, also with `GLOSSATOR_PYTHON=/usr/bin/python3`, including the new research-settings, paper-cards, citation-report and no-project end-to-end suites.
 - **Key safety:** a test proves a stored key never appears in state, events, audit, logs or tool results.
 - **App:** `python3 scripts/build-macos-app.py`, launched with `--data-root` set to a scratch folder.
 - **Live** (with your approval): enter your Semantic Scholar and OpenAlex keys, run "Related work on X" with no project, and check that every reference in the report is marked verified and the BibTeX opens in Zotero.

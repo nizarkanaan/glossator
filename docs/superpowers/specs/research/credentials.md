@@ -6,7 +6,7 @@ This restores the bridge deleted in `fe65e32` (see `git show fe65e32^:app/backen
 
 ## Swift side (`ResearchKeychain`)
 
-- **Item settings:** generic password items with service `app.interspace.research` and label `Interspace: <title>`.
+- **Item settings:** generic password items with service `app.glossator.research` and label `Glossator: <title>`.
   - `kSecAttrAccessibleWhenUnlockedThisDeviceOnly`, not synchronizable.
   - Secret at most 64 KiB, UTF-8.
 - **Account allowlist:** `semantic_scholar`, `openalex`, `crossref_email`, `unpaywall_email`. Any other account is refused.

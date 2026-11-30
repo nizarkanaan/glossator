@@ -6,7 +6,7 @@ Size: project
 
 ## Intent
 
-When Claude and Codex extracted the same fields independently, the cells where they agreed were 94% accurate. Where they disagreed, each alone was about 45% accurate (Khan et al., JAMIA 2025), so disagreement is a strong "check this" signal. Interspace already runs both providers. The Evidence tab therefore has them fill a table independently and shows the user where they agree, where they disagree, and which numbers to check.
+When Claude and Codex extracted the same fields independently, the cells where they agreed were 94% accurate. Where they disagreed, each alone was about 45% accurate (Khan et al., JAMIA 2025), so disagreement is a strong "check this" signal. Glossator already runs both providers. The Evidence tab therefore has them fill a table independently and shows the user where they agree, where they disagree, and which numbers to check.
 
 ## Model (`research/evidence.py`, `tasks/<id>/evidence.json`)
 

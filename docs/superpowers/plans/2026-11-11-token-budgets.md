@@ -8,7 +8,7 @@
 
 ## Constraints
 
-- Branch `interspace/token-budgets`. No merge or push.
+- Branch `glossator/token-budgets`. No merge or push.
 - Tokens only; no money anywhere.
 - One budget per task. Project conversation and Workspace advice are never gated.
 - Charge rule: `input_tokens + output_tokens`. First confirm from Codex's usage definition whether `reasoning_output_tokens` is already included in `output_tokens`, so no token is counted twice. Record the finding in `budget.py`.
@@ -96,7 +96,7 @@ Steps:
   - light/dark appearance at widths 320, 390, 760, 1024 and 1280.
 - [x] Implement. UI write intentions keep using backend-projected references unchanged.
 - [x] Verify:
-  - full backend suites on Python 3.14 and on signed Apple 3.9 with `INTERSPACE_REQUIRE_OS_CHECKS=1`, run one after the other;
+  - full backend suites on Python 3.14 and on signed Apple 3.9 with `GLOSSATOR_REQUIRE_OS_CHECKS=1`, run one after the other;
   - source and packaged browser suites;
   - syntax and `git diff --check`;
   - rebuild of the sole bundle, signature check and byte-for-byte resource match.

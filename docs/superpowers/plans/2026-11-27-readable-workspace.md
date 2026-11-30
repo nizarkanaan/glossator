@@ -22,7 +22,7 @@
 - Paper label: the surname is the first author's last word, or the text before a comma. One author gives `Zhang 2022`, two give `Zhang & Zhou 2022`, three or more give `Zhang et al. 2022`. No usable authors means the title, clamped to 2 lines. No year means no year.
 - Simple hides `category === 'orchestrate'` tool cards regardless of the "Commands and file changes" switch, unless `result.status` is present and not `'ok'`.
 - Esc closes the evidence drawer first, then exits Focus.
-- The sidebar shortcut is ⌘\ on macOS and Ctrl+\ elsewhere. It is ignored while focus is in an input, textarea or select. The localStorage key is `interspace.sidebarCollapsed` (`'1'` or `'0'`).
+- The sidebar shortcut is ⌘\ on macOS and Ctrl+\ elsewhere. It is ignored while focus is in an input, textarea or select. The localStorage key is `glossator.sidebarCollapsed` (`'1'` or `'0'`).
 - Commit messages: one plain sentence, no attribution trailers.
 - Python tests: `python3 -m unittest discover -s tests -q`. UI: every suite listed in `tests/run-ui.cjs`.
 
@@ -45,8 +45,8 @@
 
 **Interfaces:**
 - Produces: `state.display.detail ∈ {'simple','detailed'}`.
-- Produces: `window.interspaceDisplay.get().detail`.
-- Produces: `window.interspaceDisplay.setDetail(value: 'simple'|'detailed') -> void`. It saves through the existing `display_update` path, the same way a Settings change does.
+- Produces: `window.glossatorDisplay.get().detail`.
+- Produces: `window.glossatorDisplay.setDetail(value: 'simple'|'detailed') -> void`. It saves through the existing `display_update` path, the same way a Settings change does.
 
 - [ ] **Step 1: Write the failing tests**
   - `tests/test_display.py`:
@@ -81,7 +81,7 @@
 - Test: `tests/team-card-ui.mjs`, `tests/subagents-ui.mjs`
 
 **Interfaces:**
-- Consumes: `window.interspaceDisplay.get().detail` and `setDetail` (Task 1).
+- Consumes: `window.glossatorDisplay.get().detail` and `setDetail` (Task 1).
 - Produces these DOM contracts for tests:
   - The header toggle is `button#agent-detail-toggle`, with text `Simple view` when detail is simple and `Detailed view` when detailed, and `aria-pressed` set to `"true"` when detailed. Clicking it calls `setDetail` with the other value.
   - The Simple subagent line is `article.card.subagent.is-line`. It contains the provider badge, the role title, the state word, and `button.sub-details` (text `Details ▸`, `aria-expanded="false"`). Clicking it renders today's full card in place and keeps that open for the session (a module-level `Set` of item keys).
@@ -120,12 +120,12 @@
 **Interfaces:**
 - Produces: `document.body.classList` contains `sidebar-collapsed` while collapsed.
 - Produces: `button#sidebar-collapse` (`aria-label="Hide sidebar"`, text `◀`) and `button#sidebar-expand` (`aria-label="Show sidebar"`, text `☰`, shown only while collapsed).
-- Produces: `window.interspaceSidebar = {collapsed(): boolean, set(collapsed: boolean, {persist=true}={}): void}`, which Task 4 uses to hide it during Focus without saving.
+- Produces: `window.glossatorSidebar = {collapsed(): boolean, set(collapsed: boolean, {persist=true}={}): void}`, which Task 4 uses to hide it during Focus without saving.
 
 - [ ] **Step 1: Write the failing test** in `sidebar-ui.mjs`:
   - clicking `#sidebar-collapse` adds `body.sidebar-collapsed`;
   - the `aside` measures ≤ 48px wide and the main area grows by at least 150px;
-  - `localStorage['interspace.sidebarCollapsed']==='1'`;
+  - `localStorage['glossator.sidebarCollapsed']==='1'`;
   - after `page.reload()` it is still collapsed;
   - `#sidebar-expand` restores it;
   - `ControlOrMeta+Backslash` toggles it;
@@ -147,10 +147,10 @@
 - Test: `tests/research-task-ui.mjs` (or `reader-ui.mjs` if its fixture fits better)
 
 **Interfaces:**
-- Consumes: `window.interspaceSidebar.collapsed()` and `.set(v, {persist:false})` (Task 3).
+- Consumes: `window.glossatorSidebar.collapsed()` and `.set(v, {persist:false})` (Task 3).
 - Produces: `button#agent-focus` in the results tab row, shown only while the split reader is placed. Its text is `Focus` / `Exit focus`, and it carries `aria-pressed`.
 - Produces: `#agent-view.focus` while focused.
-- Produces: `window.interspaceAgent.focus(on: boolean): void` and `window.interspaceAgent.isFocused(): boolean`.
+- Produces: `window.glossatorAgent.focus(on: boolean): void` and `window.glossatorAgent.isFocused(): boolean`.
 - Needs-user rule: the task row state is one of `paused_ask`, `paused_scope` or `paused_team`. These are the same states `sidebar.js` `NEEDS` uses, with the same wording: "Answer a question", "Approve a scope change", "Approve the team".
 
 - [ ] **Step 1: Write the failing test:**
@@ -165,7 +165,7 @@
 - [ ] **Step 3: Implement.**
   - Focus is a class on top of `split`. CSS hides `.agent-main` (the conversation) and the `aside`, and widens `#agent-results` to the full width.
   - `place(false)` and `renderAgent`'s hidden path also exit Focus.
-  - Esc handling goes through one document `keydown` listener in `agent.js`. It asks evidence first, through `window.interspaceEvidence.closeDrawer(): boolean` (Task 5; until then, treat it as absent).
+  - Esc handling goes through one document `keydown` listener in `agent.js`. It asks evidence first, through `window.glossatorEvidence.closeDrawer(): boolean` (Task 5; until then, treat it as absent).
 - [ ] **Step 4: Run** this suite plus `reader-ui`, `corpus-ui` and `evidence-ui`. PASS.
 - [ ] **Step 5: Commit** — "Add a Focus mode that gives the results pane the whole window".
 
@@ -182,8 +182,8 @@
 **Interfaces:**
 - Consumes: Focus Esc ordering (Task 4).
 - Produces:
-  - `window.interspaceEvidence.paperLabel(paper: {authors?, title?, year?}) -> {label: string, clamp: boolean}`, where `clamp` is true when it fell back to the title;
-  - `window.interspaceEvidence.closeDrawer(): boolean`, which returns true if a drawer was open.
+  - `window.glossatorEvidence.paperLabel(paper: {authors?, title?, year?}) -> {label: string, clamp: boolean}`, where `clamp` is true when it fell back to the title;
+  - `window.glossatorEvidence.closeDrawer(): boolean`, which returns true if a drawer was open.
 - Cell DOM:
   - `td.ev-cell.is-<status>` holds `span.ev-word` and the value. A disagree cell holds two `span.ev-pair` lines, `Claude: <value>` and `Codex: <value>`.
   - There are no quotes or buttons inside cells.

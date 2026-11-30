@@ -1,14 +1,14 @@
-# Launchable Interspace Mac app
+# Launchable Glossator Mac app
 
 The user authorized moving beyond the offline pilot to a launchable app, with Sample Project protected and all implementation on the existing feature branch. This delivers a Mac application window, persistent scoped conversation, real Codex dispatch and read-only Researcher/Reviewer work. No external writes, simulation execution, arbitrary tools or other providers are part of this first runtime.
 
 ## Implementation choice
 
-Use AppKit + WKWebView and a Python JSON-lines subprocess over pipes. This is the selected engineering default: it uses the installed Mac toolchain, retains the web UI style and needs no listener/server. Electron would add an unnecessary runtime dependency; Tauri requires another toolchain. Other OS packaging is deferred. The build produces an ad-hoc signed local Interspace.app; this is not a notarized installer or a portable Python distribution.
+Use AppKit + WKWebView and a Python JSON-lines subprocess over pipes. This is the selected engineering default: it uses the installed Mac toolchain, retains the web UI style and needs no listener/server. Electron would add an unnecessary runtime dependency; Tauri requires another toolchain. Other OS packaging is deferred. The build produces an ad-hoc signed local Glossator.app; this is not a notarized installer or a portable Python distribution.
 
 ## Interaction
 
-Launch Interspace.app, choose a Sample Project checkout using a native folder picker, check Codex sign-in and talk to the Orchestrator. Workspace and project conversations persist separately. The model can answer or propose a bounded read-only review; a visible Start review action authorizes the proposal. Researcher then Reviewer execute through the CLI automatically, with observed progress, results and cancellation. Tasks and an optional static Observatory share the same run. Existing source citations and integrity checks remain available.
+Launch Glossator.app, choose a Sample Project checkout using a native folder picker, check Codex sign-in and talk to the Orchestrator. Workspace and project conversations persist separately. The model can answer or propose a bounded read-only review; a visible Start review action authorizes the proposal. Researcher then Reviewer execute through the CLI automatically, with observed progress, results and cancellation. Tasks and an optional static Observatory share the same run. Existing source citations and integrity checks remain available.
 
 ## Architecture and limits
 

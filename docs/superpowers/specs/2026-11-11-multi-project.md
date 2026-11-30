@@ -1,6 +1,6 @@
 # Multi-project workspaces
 
-Interspace keeps a local registry of Git projects. Each owns its conversation, pending proposal, review history, brief, priority and next action. Adding a folder never replaces another project's data. Existing v1 state migrates once with an exclusive backup, preserving the Sample Project conversation and reports. Unknown schemas fail without overwriting storage.
+Glossator keeps a local registry of Git projects. Each owns its conversation, pending proposal, review history, brief, priority and next action. Adding a folder never replaces another project's data. Existing v1 state migrates once with an exclusive backup, preserving the Sample Project conversation and reports. Unknown schemas fail without overwriting storage.
 
 A selected project controls browsing; an active job captures its owner independently. Browsing during work is allowed, but only one model interaction runs globally. Project requests include an explicit project ID and report actions retain run/artifact version binding. Requests from another selected project are rejected. Snapshot sources remain committed, bounded and allowlisted; README is required, PROJECT_CONTEXT is preferred when present. No source writes, execution, auto-dispatch or extra model calls.
 

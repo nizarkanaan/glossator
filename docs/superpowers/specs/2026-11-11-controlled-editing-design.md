@@ -1,7 +1,7 @@
 # Controlled editing and Python test execution
 
 Date: 2026-11-11. Status: approved by the user on 2026-11-11; implementation in progress.
-Branch: `interspace/controlled-editing`, based on the completed task desk at `c1a08ce`.
+Branch: `glossator/controlled-editing`, based on the completed task desk at `c1a08ce`.
 
 ## Intent and accepted context
 
@@ -13,7 +13,7 @@ The isolated-copy workflow and final integration approval follow the approach di
 
 ## Approaches
 
-1. **Recommended: structured edits with application-owned execution.** Models return bounded file proposals and reports. Interspace validates and materializes them, runs a fixed Python test recipe under OS restrictions, and applies a reviewed diff only after approval. Fits the existing text-only provider connection and keeps tool authority outside model output. Initial support is narrower than a general coding agent.
+1. **Recommended: structured edits with application-owned execution.** Models return bounded file proposals and reports. Glossator validates and materializes them, runs a fixed Python test recipe under OS restrictions, and applies a reviewed diff only after approval. Fits the existing text-only provider connection and keeps tool authority outside model output. Initial support is narrower than a general coding agent.
 2. **General agent command tools in an isolated checkout.** More flexible for dependencies, builds and languages, but adds command selection, installation, wider reads and process management. An isolated checkout alone does not restrict access to personal files or the network. This is unnecessary for Snack Picker and is deferred.
 3. **Export a patch without application.** Smallest write surface, but leaves the requested end-to-end project change unfinished. A reviewable patch can remain an artifact; the recommended version also supports guarded application.
 
@@ -30,11 +30,11 @@ No source-branch switching, automatic commits, pushes, dependency installation, 
 ## User flow and approvals
 
 1. **Plan.** The Orchestrator receives the selected committed context and proposes assignments, disjoint write paths, code-versus-test path classification, the fixed test recipe and exact model-call ceiling. Existing changed paths must be approved selected sources. New paths must be listed explicitly before Start; they cannot overwrite unselected or untracked files. At least one code path and one test path are required. Test paths are Python files below `tests/`; code paths cannot be below `tests/`. Scope and source revision/selection version are bound into the plan digest.
-2. **Start proposal generation.** Approval binds the complete plan, owner, source scope and limits. Researchers and Implementers run; Interspace validates each structured replacement and writes it only into the candidate copy. Models receive no file-writing or command tools. Source content and model output are untrusted data. The original checkout remains unchanged.
+2. **Start proposal generation.** Approval binds the complete plan, owner, source scope and limits. Researchers and Implementers run; Glossator validates each structured replacement and writes it only into the candidate copy. Models receive no file-writing or command tools. Source content and model output are untrusted data. The original checkout remains unchanged.
 3. **Inspect candidate.** Activity stops at `awaiting_test_approval`, with a visible diff, new files, candidate digest, exact test recipe, expected red/green outcome and remaining model calls. No generated code has executed yet. Stop/abandon preserves artifacts. A source change, candidate change or replacement plan invalidates this approval opportunity.
-4. **Run checks & finish review.** A separate action binds the exact frozen candidate, proposed test files and recipe. Interspace durably reserves at most three deterministic test processes, captures their actual results, then dispatches Tester analysis, Reviewer jobs and synthesis within the original model ceiling. No extra calls, commands, retries or repair loop are inferred from a failed check or Reviewer objection.
+4. **Run checks & finish review.** A separate action binds the exact frozen candidate, proposed test files and recipe. Glossator durably reserves at most three deterministic test processes, captures their actual results, then dispatches Tester analysis, Reviewer jobs and synthesis within the original model ceiling. No extra calls, commands, retries or repair loop are inferred from a failed check or Reviewer objection.
 5. **Inspect result.** Result shows the patch, original-suite outcome, regression-against-original outcome, candidate-suite outcome, actual exit codes/output, review verdicts, citations and unresolved questions. A process success is not presented as proof of semantic correctness. Ready-to-apply requires the supported red/green test conditions, unanimous Reviewer acceptance, successful synthesis, unchanged candidate and source integrity.
-6. **Apply reviewed changes.** A distinct final action binds project/task/run, plan digest, candidate/test-result/report identity and the exact diff. This writes only those files to the original project, leaves them uncommitted and records the application outcome. It is separate from report acceptance. A duplicate or stale action cannot write again. After application, the UI explains that future committed-source plans need a new source commit/selection; Interspace does not create that commit automatically.
+6. **Apply reviewed changes.** A distinct final action binds project/task/run, plan digest, candidate/test-result/report identity and the exact diff. This writes only those files to the original project, leaves them uncommitted and records the application outcome. It is separate from report acceptance. A duplicate or stale action cannot write again. After application, the UI explains that future committed-source plans need a new source commit/selection; Glossator does not create that commit automatically.
 
 The test-approval pause is durable and releases the global active interaction slot. Resuming is an explicit action, not an automatic retry. The UI may navigate between tasks/projects while paused without changing any owner or approval reference.
 
@@ -42,7 +42,7 @@ The test-approval pause is durable and releases the global active interaction sl
 
 Use a dedicated versioned editing plan/run format rather than changing the meaning of existing team-v1/team-v2 plans. Keep saved read-only approvals, reports, citations, migrations and dispatch paths compatible.
 
-The new run owns an immutable committed snapshot, a candidate, original/candidate file hashes, proposed full replacements, a unified text diff and its digest, check reservations/results, specialist artifacts and application journal. Materialize only selected committed files and explicitly approved new files. Do not copy the whole checkout, `.git`, credentials, user configuration, hooks or untracked files. Storage remains outside source projects under Interspace Application Support; development artifacts remain ignored under `workspace-data/`.
+The new run owns an immutable committed snapshot, a candidate, original/candidate file hashes, proposed full replacements, a unified text diff and its digest, check reservations/results, specialist artifacts and application journal. Materialize only selected committed files and explicitly approved new files. Do not copy the whole checkout, `.git`, credentials, user configuration, hooks or untracked files. Storage remains outside source projects under Glossator Application Support; development artifacts remain ignored under `workspace-data/`.
 
 Implementer output must name only its exact approved paths, with one bounded UTF-8 content string per path and a concise explanation. Every requested write path must be produced; omissions, duplicates, overlaps, traversal, control characters, case-colliding paths, forbidden metadata/credential names and unexpected fields fail validation. Reject targets whose existing source bytes differ from the approved committed bytes, and reject existing new-file destinations. No best-effort patch hunk application or silent truncation.
 
@@ -50,7 +50,7 @@ Evidence identifiers distinguish original source lines, candidate source lines a
 
 ## Fixed Python check recipe
 
-The first recipe is standard-library `unittest` discovery under `tests/`, with no extra arguments supplied by a model. Interspace uses the Apple Python 3 runtime, resolves its actual executable once and binds that runtime identity and recipe version into execution approval. Unsupported or unavailable runtimes make execution unavailable; there is no unrestricted fallback.
+The first recipe is standard-library `unittest` discovery under `tests/`, with no extra arguments supplied by a model. Glossator uses the Apple Python 3 runtime, resolves its actual executable once and binds that runtime identity and recipe version into execution approval. Unsupported or unavailable runtimes make execution unavailable; there is no unrestricted fallback.
 
 After exact candidate approval, run at most these three processes, each once:
 
@@ -90,7 +90,7 @@ Native bridge methods remain enumerated. Every new action checks selected owner 
 
 Use failing-then-passing tests for scope validation, dependency ordering, candidate immutability, approval replay/staleness, exact job/process ceilings, actual check outcomes, OS restriction failure, cancellation/deadline/output limits, malformed-record isolation, source integrity, application safety and crash recovery. Test malicious paths, symlink and hardlink attempts, forbidden metadata, existing untracked new-file targets, partial replacement failures and user edits during recovery. Run actual restriction canaries for outside reads/writes, aliases, network and child processes; simulated provider fixtures cannot establish OS enforcement.
 
-Browser journeys cover mode/default compatibility, proposal scopes, generated diff, pending test approval, real-result states, reviewer revision, stale owner/candidate/report actions, final application, dark/light appearance, narrow layout and ordinary keyboard controls. Rebuild and verify the sole `dist/Interspace.app`; do not create extra app bundles.
+Browser journeys cover mode/default compatibility, proposal scopes, generated diff, pending test approval, real-result states, reviewer revision, stale owner/candidate/report actions, final application, dark/light appearance, narrow layout and ordinary keyboard controls. Rebuild and verify the sole `dist/Glossator.app`; do not create extra app bundles.
 
 For the live pilot, use only the four selected committed Snack Picker files at `c6c48d31e90d029b3e44c18a8fcdd38b65a6c5c5`. Request one Implementer, one Tester and one Reviewer, within allowance 3: at most five model calls total including planning and synthesis, no retries or web search. Propose edits to `snack_picker.py` and `tests/test_snack_picker.py` only. The required outcome is the corrected vegetarian condition and focused regression tests, three actual check processes showing original pass / regression fail / candidate pass, independent review and synthesis, then explicit application of the exact reviewed diff to Snack Picker only. The current explicit editing task and approvals govern capabilities; the README/PROJECT_CONTEXT language describing the prior read-only acceptance run is historical evidence, and neither expands nor vetoes the new scope. Keep those documents unchanged and test this instruction boundary. No merge/push or Sample Project access. Real model-call, generated-test and source-application approvals remain bound to the exact artifacts shown by the new workflow; implementation approval does not preapprove an unknown final patch.
 
@@ -98,7 +98,7 @@ Do not use fallback calls if a live stage fails. Preserve evidence and report th
 
 ## Feasibility evidence gathered before approval
 
-A disposable macOS probe under `/private/tmp/interspace-editing-probe-9bfvcvmr` successfully imported Python's unittest library and wrote inside its permitted workspace. Synthetic outside-file reads/writes, a loopback connection, an unrelated executable and a Python child process each failed with permission error 1. No personal files, provider jobs or source projects were used for the probe. The production runner still needs separate implementation and adversarial tests, including read-only candidate versus writable scratch, deadlines, process cleanup and path aliases.
+A disposable macOS probe under `/private/tmp/glossator-editing-probe-9bfvcvmr` successfully imported Python's unittest library and wrote inside its permitted workspace. Synthetic outside-file reads/writes, a loopback connection, an unrelated executable and a Python child process each failed with permission error 1. No personal files, provider jobs or source projects were used for the probe. The production runner still needs separate implementation and adversarial tests, including read-only candidate versus writable scratch, deadlines, process cleanup and path aliases.
 
 Initial profiles could not initialize Apple's dynamic loader. Local crash frames placed the failure before Python execution. A working profile includes system-path existence/root access and the container-status query present in the upstream restricted-read policy. Apple framework launcher executables also attempted a second program launch; using the actual signed Python application executable avoids granting extra program rights. Keep this finding in runtime resolution and tests rather than broadening permissions to make an unknown command work.
 

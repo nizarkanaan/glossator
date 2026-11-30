@@ -1,6 +1,6 @@
 # Spike 0B: Codex sign-in in an app-owned CODEX_HOME, and Claude write mode
 
-Date: 2026-11-15. Branch `interspace/mp-0b-signin`. Facts only; no product code changed.
+Date: 2026-11-15. Branch `glossator/mp-0b-signin`. Facts only; no product code changed.
 
 Versions on this Mac: `codex-cli 0.169.0-alpha.11.1` (bundled in ChatGPT.app), Claude Code `2.1.322`.
 
@@ -55,7 +55,7 @@ App-server form (no network):
 
 When signed in, `account/read` returns `account: {type:"chatgpt", email, planType, workspaceName}` plus
 `userId` and `workspaceRouting: {chatgptAccountId, backendOrigin, accountRoutingOverride}` (seen live).
-Interspace should keep only `type` and `planType`. Do not store or show the email, `userId` or account ids.
+Glossator should keep only `type` and `planType`. Do not store or show the email, `userId` or account ids.
 
 ### Sign-in (device auth)
 
@@ -82,7 +82,7 @@ App-server form (preferred: structured, no screen-scraping of ANSI output):
 Cancel: `{"method":"account/login/cancel","params":{"loginId":"..."}}`.
 
 Other `type` values exist (`apiKey`, `chatgpt` browser flow with `authUrl`, `chatgptAuthTokens`,
-`amazonBedrock*`). Interspace should only send `chatgptDeviceCode`.
+`amazonBedrock*`). Glossator should only send `chatgptDeviceCode`.
 
 Run the sign-in app-server with the same `CODEX_HOME` and the same `-c` overrides as task sessions, so
 config load errors show up at sign-in time.
@@ -238,7 +238,7 @@ The turn continues; the model can try again. The final `result` lists every deni
    `"replace_all": false`. Authorize and echo `request.input`, never the `tool_use` block's input. Match a
    request to its `tool_use` by `tool_use_id`, not by comparing input.
 2. **`updatedInput` is honoured.** Allowing a Write with changed `content` wrote the host's content. So
-   Interspace must echo exactly what it authorized. A rewrite is possible but should never be needed.
+   Glossator must echo exactly what it authorized. A rewrite is possible but should never be needed.
 3. **`permissionMode` in `system/init` is `"default"`** when the CLI is started with
    `--permission-mode manual`. `runtime/claude.py:530` requires `permissionMode == "manual"`, so the real CLI fails the handshake. It must accept
    `default` (or compare against the observed alias).
@@ -276,7 +276,7 @@ sandbox allows writes to temp folders.
 Conclusions:
 
 - **Edit, Write and NotebookEdit are not sandboxed.** The CLI only flags an outside path
-  (`decision_reason_type: "workingDir"`); an allow from the host writes it. Interspace must check every
+  (`decision_reason_type: "workingDir"`); an allow from the host writes it. Glossator must check every
   `file_path` itself before it allows: make the path absolute against the worktree, resolve symlinks
   (`os.path.realpath` of the parent folder for a new file), require it inside the agent's worktree, and
   refuse `.git/` inside it. Not tested: a symlink inside the repo that points outside. The realpath check

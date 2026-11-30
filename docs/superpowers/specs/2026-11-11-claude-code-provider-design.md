@@ -1,11 +1,11 @@
 # Claude Code as a second provider
 
 Date: 2026-11-11. Status: draft; the user answered the four open decisions on 2026-11-11 (recorded below). Not yet approved for commit; nothing implemented.
-Base: this branch (`57eaa4f`), which contains the approved [token budget spec](2026-11-11-token-budgets-design.md) and `app/backend/budget.py`. Implementation waits until token budgets land on `interspace/token-budgets` and is stacked on top of them.
+Base: this branch (`57eaa4f`), which contains the approved [token budget spec](2026-11-11-token-budgets-design.md) and `app/backend/budget.py`. Implementation waits until token budgets land on `glossator/token-budgets` and is stacked on top of them.
 
 ## Intent
 
-The user compared Interspace with Paperclip and chose to stay single-person and local. Their feature order is: per-task token budgets, then **Claude Code as a second model provider**, then goals, more roles, approved routines, skills and evals, and read-only integrations.
+The user compared Glossator with Paperclip and chose to stay single-person and local. Their feature order is: per-task token budgets, then **Claude Code as a second model provider**, then goals, more roles, approved routines, skills and evals, and read-only integrations.
 
 This spec covers only the second item. Each Claude job is an ephemeral `claude -p` process, run under the user's own credentials. It mirrors the existing `codex exec` jobs:
 - text-only;
@@ -14,19 +14,19 @@ This spec covers only the second item. Each Claude job is an ephemeral `claude -
 - a four-minute deadline;
 - cancellation by process group.
 
-Interspace never reads, stores or relays Anthropic credentials.
+Glossator never reads, stores or relays Anthropic credentials.
 
 ## User decisions (2026-11-11)
 
-1. **Sign-in: the user's own Claude subscription only.** Interspace jobs run only when `claude auth status` reports `authMethod` `claude.ai`. API keys, API key helpers, long-lived tokens and cloud providers are shown as connected but **not enabled for Interspace jobs**. The assistant had recommended API key or cloud provider only. See the residual risk below.
-2. **Sign-in UI: the app launches the CLI's own login.** Interspace runs `claude auth login` as it runs Codex's device flow, within the limits under Connection check and sign-in.
+1. **Sign-in: the user's own Claude subscription only.** Glossator jobs run only when `claude auth status` reports `authMethod` `claude.ai`. API keys, API key helpers, long-lived tokens and cloud providers are shown as connected but **not enabled for Glossator jobs**. The assistant had recommended API key or cloud provider only. See the residual risk below.
+2. **Sign-in UI: the app launches the CLI's own login.** Glossator runs `claude auth login` as it runs Codex's device flow, within the limits under Connection check and sign-in.
 3. **First-version scope: read-only roles plus the Web searcher.** Planner, Researcher, Reviewer, synthesis and Web searcher can run on Claude Code. The Fix & test (Python) roles stay on Codex.
 4. **Choice granularity: per assignment.** Each task has a default provider and model, each assignment can override it, and mixed teams are allowed from the start.
 
 The default model and effort are still the assistant's proposal: a full model ID chosen at task creation from a short list (`claude-sonnet-5-5`, `claude-opus-5-5`, `claude-haiku-5-5`), with default effort `low` for parity with Codex jobs. Everything else in this spec is also the assistant's proposal, open to amendment.
 
-**Residual risk of decisions 1 and 2.** Anthropic's terms were verified on 2026-11-11 (sources below). They allow an end user to sign in to the unmodified Claude Code binary with their own subscription. They also say developers' products should use API keys, and that third-party developers may not "offer Claude.ai login into their own applications". Interspace launching the CLI's login is closest to the first case, because the binary, the browser flow and the account all belong to the user. But the documentation does not settle it. Anthropic "reserves the right to take measures to enforce these restrictions", and subscription usage limits assume "ordinary, individual usage". So:
-- Interspace does not claim that the subscription covers its automated jobs.
+**Residual risk of decisions 1 and 2.** Anthropic's terms were verified on 2026-11-11 (sources below). They allow an end user to sign in to the unmodified Claude Code binary with their own subscription. They also say developers' products should use API keys, and that third-party developers may not "offer Claude.ai login into their own applications". Glossator launching the CLI's login is closest to the first case, because the binary, the browser flow and the account all belong to the user. But the documentation does not settle it. Anthropic "reserves the right to take measures to enforce these restrictions", and subscription usage limits assume "ordinary, individual usage". So:
+- Glossator does not claim that the subscription covers its automated jobs.
 - Settings says this plainly (see Disclosure).
 - The user may ask Anthropic for a definitive answer.
 - If Anthropic's terms or the CLI change, the API-key route can be enabled later by a new decision, without other design changes.
@@ -62,9 +62,9 @@ All were checked on 2026-11-11.
 - **Status check.** `claude auth status` prints JSON and exits 0 when signed in and 1 when not. Its `authMethod` field is one of `none`, `claude.ai`, `oauth_token`, `api_key`, `api_key_helper` or `third_party`.
 - **Sign-in commands.** `claude auth login` signs in with a subscription. `claude auth login --console` signs in "with Anthropic Console for API usage billing instead of a Claude subscription". Both complete in the browser through Anthropic's own flow.
 - **`--bare` mode.** In bare mode the CLI "never reads OAuth credentials or the system keychain". So `--bare` works only with `ANTHROPIC_API_KEY` or `apiKeyHelper`, or with a cloud provider.
-- **`claude setup-token`.** It prints a one-year subscription token for the caller to store. Interspace must never run it, because it would then be collecting a Claude.ai credential.
+- **`claude setup-token`.** It prints a one-year subscription token for the caller to store. Glossator must never run it, because it would then be collecting a Claude.ai credential.
 
-**Interpretation, and the limit of what was verified.** Interspace is a local app for one person on their own machine. It would drive the user's own unmodified `claude` binary under the user's own sign-in, and never touch the token. That is closest to the documented end-user carve-out. However, the terms also say developers' products should use API keys, and Interspace is a product that labmates may build for themselves. The documentation does not settle this case explicitly, so **this spec does not claim that a Claude subscription covers Interspace's automated jobs**. The only methods documented for programmatic use by a product are:
+**Interpretation, and the limit of what was verified.** Glossator is a local app for one person on their own machine. It would drive the user's own unmodified `claude` binary under the user's own sign-in, and never touch the token. That is closest to the documented end-user carve-out. However, the terms also say developers' products should use API keys, and Glossator is a product that labmates may build for themselves. The documentation does not settle this case explicitly, so **this spec does not claim that a Claude subscription covers Glossator's automated jobs**. The only methods documented for programmatic use by a product are:
 - an Anthropic API key, through `claude auth login --console`, `ANTHROPIC_API_KEY` or `apiKeyHelper`;
 - a supported cloud provider: Bedrock, Google Cloud's Agent Platform (Vertex) or Foundry.
 
@@ -82,14 +82,14 @@ All were checked on 2026-11-11.
 
 | Need | Flag or mechanism | Notes |
 | --- | --- | --- |
-| Non-interactive | `-p` (`--print`), with the prompt on stdin | Stdin is capped at 10 MB, far above Interspace's 240,000-character context. |
+| Non-interactive | `-p` (`--print`), with the prompt on stdin | Stdin is capped at 10 MB, far above Glossator's 240,000-character context. |
 | Streamed JSON events | `--output-format stream-json --verbose` | Emits `system/init` first, then `assistant`/`user` messages and a final `result`. |
 | Schema-constrained output | `--json-schema '<schema>'` | The result carries `structured_output`. This uses an internal tool named `StructuredOutput`: the stream shows a `tool_use`/`tool_result` pair, and the CLI re-prompts on schema mismatch. If it fails, the subtype is `error_max_structured_output_retries`. A `success` result without `structured_output`, or with `is_error: true`, is a failure. The schema is validated as draft-07. |
 | No built-in tools | `--tools ""` | This does not remove MCP tools. |
 | No MCP | `--strict-mcp-config` with no `--mcp-config`, plus `--disallowedTools "mcp__*"` | Belt and braces. |
-| No settings or CLAUDE.md | `--restricted` and `--setting-sources ""` (since Claude Code 2.1.325, `--safe-mode` also drops `--mcp-config` servers, so Interspace no longer uses it) | `--safe-mode` disables CLAUDE.md, skills, plugins, hooks, MCP servers, custom agents, output styles and auto memory, while auth works normally. `--restricted` removes code-running tools and WebFetch, ignores user/project/local settings and confines file tools. Managed (policy) settings still apply under both. Implementation must check that `--setting-sources ""` is accepted. |
+| No settings or CLAUDE.md | `--restricted` and `--setting-sources ""` (since Claude Code 2.1.325, `--safe-mode` also drops `--mcp-config` servers, so Glossator no longer uses it) | `--safe-mode` disables CLAUDE.md, skills, plugins, hooks, MCP servers, custom agents, output styles and auto memory, while auth works normally. `--restricted` removes code-running tools and WebFetch, ignores user/project/local settings and confines file tools. Managed (policy) settings still apply under both. Implementation must check that `--setting-sources ""` is accepted. |
 | No skills or commands | `--disable-slash-commands` | |
-| Own instructions only | `--system-prompt '<Interspace role preamble>'` | Replaces Claude Code's default coding-agent prompt. That removes its environment, git and working-directory sections, and lowers fixed overhead. |
+| Own instructions only | `--system-prompt '<Glossator role preamble>'` | Replaces Claude Code's default coding-agent prompt. That removes its environment, git and working-directory sections, and lowers fixed overhead. |
 | No session saved | `--no-session-persistence` | Print mode only. |
 | Nothing prompts | `--permission-mode dontAsk --permission-prompts none` | Anything that would ask is denied, and the denial appears in `permission_denials`. |
 | Bounded turns | `--max-turns N` | Leaves room for `StructuredOutput` re-prompts and, for search, a few `WebSearch` calls. The exact value comes from implementation measurement. |
@@ -133,7 +133,7 @@ The adapter checks the stream as strictly as the Codex adapter does:
    - The job is accepted only when `subtype == "success"`, `is_error` is false, `permission_denials` is empty and `structured_output` is a JSON object.
    - `error_max_structured_output_retries`, `error_max_turns` and `error_during_execution` all fail the job, with no retry.
    - `modelUsage` must name only the approved model. Any other model, for example from an automatic model fallback, fails the job closed. Implementation must confirm whether Claude Code makes helper requests to other models under these flags.
-4. **`system/api_retry`.** Claude Code retries some failed API requests itself, within the same job. These retries are recorded as Activity events and stay inside the four-minute deadline. Interspace's own "no retries" rule is about re-dispatching a job, and is unchanged. Codex also retries transport internally.
+4. **`system/api_retry`.** Claude Code retries some failed API requests itself, within the same job. These retries are recorded as Activity events and stay inside the four-minute deadline. Glossator's own "no retries" rule is about re-dispatching a job, and is unchanged. Codex also retries transport internally.
 5. **Limits.** The existing caps carry over: 2,000,000 bytes of output and 100 search events. URL validation reuses the existing `search_event` and `orchestration.py` checks.
 
 **Search provenance.** Each `WebSearch` `tool_use` gives the query. The matching `tool_result` gives the result titles and URLs. Only URLs from those results count as observed URLs, as with Codex's `web_search` items. The `tool_result` text format is not documented as stable, so:
@@ -151,7 +151,7 @@ Both were checked on 2026-11-11.
 
 Anthropic's usage fields are **disjoint**. `input_tokens` counts only uncached input, the tokens "after the last cache breakpoint". The documented total is `cache_read_input_tokens + cache_creation_input_tokens + input_tokens`. Output tokens, including thinking, are `output_tokens`.
 
-That differs from Codex, where cached input is already inside `input_tokens`. If Interspace reused `budget.charge()` as written, it would undercount Claude calls badly, because Claude Code caches its prompt prefix automatically.
+That differs from Codex, where cached input is already inside `input_tokens`. If Glossator reused `budget.charge()` as written, it would undercount Claude calls badly, because Claude Code caches its prompt prefix automatically.
 
 **Proposed rule.** It counts each token exactly once:
 
@@ -203,13 +203,13 @@ claude charge = input_tokens + cache_creation_input_tokens + cache_read_input_to
   - the `authMethod` in plain words: "Claude subscription", "Anthropic API key (Console)", "API key helper", "Cloud provider" or "Long-lived token".
 
   It never shows the email or organisation. The JSON is reduced to `authMethod` and the exit code before anything is stored or logged.
-- **Accepted method.** Only `authMethod` `claude.ai` enables Claude jobs (user decision 1). Any other method is shown as connected but **not enabled for Interspace jobs**, with the reason. Each job re-checks this before launch, because the sign-in can change between check and Start.
-- **Sign-in.** **Sign in to Claude** runs the unmodified `claude auth login`, with no `--console` and no `--email`, in its own process group (user decision 2). Interspace shows the CLI's ANSI-stripped output, as it does for Codex, so the user can open the printed Anthropic URL. Sign-in completes in Anthropic's own browser flow. Interspace has a 180-second deadline and a Cancel action, then runs Check connection.
-- **Limits on the launched login.** Interspace does not intermediate credentials:
-  - If the CLI asks for a pasted login code, Interspace does not accept or relay it. It stops the process and tells the user to run `claude auth login` in Terminal instead.
-  - Interspace never runs `setup-token`, never reads the Keychain or `~/.claude/.credentials.json`, never stores a token and never passes `--email`.
+- **Accepted method.** Only `authMethod` `claude.ai` enables Claude jobs (user decision 1). Any other method is shown as connected but **not enabled for Glossator jobs**, with the reason. Each job re-checks this before launch, because the sign-in can change between check and Start.
+- **Sign-in.** **Sign in to Claude** runs the unmodified `claude auth login`, with no `--console` and no `--email`, in its own process group (user decision 2). Glossator shows the CLI's ANSI-stripped output, as it does for Codex, so the user can open the printed Anthropic URL. Sign-in completes in Anthropic's own browser flow. Glossator has a 180-second deadline and a Cancel action, then runs Check connection.
+- **Limits on the launched login.** Glossator does not intermediate credentials:
+  - If the CLI asks for a pasted login code, Glossator does not accept or relay it. It stops the process and tells the user to run `claude auth login` in Terminal instead.
+  - Glossator never runs `setup-token`, never reads the Keychain or `~/.claude/.credentials.json`, never stores a token and never passes `--email`.
   - Implementation must first confirm, without a model call, that `claude auth login` completes its browser redirect with stdin closed and no terminal. If it does not, the button becomes the Terminal instructions.
-- **Disclosure** in Settings: "Claude jobs use the Claude subscription that Claude Code is signed into, and count against its usage limits. Anthropic's terms do not confirm that a subscription covers automated jobs from third-party apps such as Interspace. Interspace shows tokens only, never money or remaining allowance."
+- **Disclosure** in Settings: "Claude jobs use the Claude subscription that Claude Code is signed into, and count against its usage limits. Anthropic's terms do not confirm that a subscription covers automated jobs from third-party apps such as Glossator. Glossator shows tokens only, never money or remaining allowance."
 
 ### Failure and cancellation
 
@@ -238,7 +238,7 @@ claude charge = input_tokens + cache_creation_input_tokens + cache_read_input_to
 
 ## Out of scope
 
-- Direct Anthropic API or SDK calls. Interspace drives only the user's own `claude` CLI, so it adds no SDK dependency and stores no key.
+- Direct Anthropic API or SDK calls. Glossator drives only the user's own `claude` CLI, so it adds no SDK dependency and stores no key.
 - Shared or app-owned credentials.
 - Money figures, `--max-budget-usd`, prices or remaining-allowance claims.
 - Claude Code's own tools, MCP, subagents, skills, sessions or `--resume`.

@@ -14,12 +14,12 @@
 
 ## Global Constraints
 
-- Work only in the worktree `/Users/nizarkanaan/Documents/Projects/interspace-simple-chat` (branch `simple-chat-view`). Do not push, merge or switch branches. Do not run `graphify update`, `scripts/build-macos-app.py`, or anything that touches the running app or `~/Library/Application Support/Interspace`.
+- Work only in the worktree `/Users/nizarkanaan/Documents/Projects/glossator-simple-chat` (branch `simple-chat-view`). Do not push, merge or switch branches. Do not run `graphify update`, `scripts/build-macos-app.py`, or anything that touches the running app or `~/Library/Application Support/Glossator`.
 - Commits: one plain descriptive sentence, in the style of `git log`. No attribution and no co-author trailers.
 - Tests: `python3 -m unittest discover -s tests -q`, and `node tests/run-ui.cjs <suite>`. A suite passes when its last line is a JSON `{"suite":…}`.
 - Plain JS and CSS. Use only the existing CSS variables (`--bg --leaf --surface --subtle --ink --muted --line --accent --on-accent --warn`), so dark mode follows. No horizontal page overflow at 320, 390 or 600px, in light or dark.
 - Every control is a `<button type="button">`. Buttons that open and close carry `aria-expanded`. An accessible name starts with the visible text. Arrow glyphs (▸ ▾ ▴ ›) go in an `aria-hidden="true"` span, as `detailsButton()` does (`team-card.js:95`).
-- **Where the chat view applies:** `!options.compact && !options.nested && display().detail!=='detailed' && interspaceAgent.isResearch(taskId)`. Code tasks, the Running view's compact copy and a subagent's nested "Show activity" stream keep today's Simple. Detailed is unchanged apart from the two bug fixes.
+- **Where the chat view applies:** `!options.compact && !options.nested && display().detail!=='detailed' && glossatorAgent.isResearch(taskId)`. Code tasks, the Running view's compact copy and a subagent's nested "Show activity" stream keep today's Simple. Detailed is unchanged apart from the two bug fixes.
 - **Turns:** split the visible list (Map insertion order) at each user message, pending ones included. Items before the first user message join turn 1. A turn's lead is its user message; turn 1 without one uses the lead key `start`.
 - **Folds into the work line** (counted as one step each): a research call (`call.category==='research'`) with no result or `result.status==='ok'`; reasoning; budget rows; scope rows, except the newest scope row while its `change==='edited'`; a team with `it.team.answered`; a subagent whose state is `completed`, or `idle` with `sub.finished`; a citation report with zero problems; an interim assistant message (final, with a later assistant message in the same turn). Everything else stays outside, in full. That includes user messages, the reply, non-final messages, asks, errors, blob errors, any result with a status that is not `ok`, open or closed-unanswered teams, every other subagent, all status, gap and unsupported rows, plans, diffs and non-research calls. Ok orchestration calls stay hidden by `visible()` and are not counted. The display switches decide what exists and is counted; Simple decides only how it is folded.
 - **Long messages:** over **600** characters (`text.length>600`). An earlier-turn user message shows about its first **240** characters, then **Show whole message ▾**. An earlier-turn reply shows about its first **300**, then **Show whole reply ▾**. **Show less ▴** folds it back. Blocks past the cut get `hidden`. The block that crosses the cut gets `.is-cut` (**3**-line clamp), and its links get `tabindex="-1"`. A list that crosses the cut is cut per `li`. Never cut: the newest turn, non-final (streaming), pending or failed messages.
@@ -115,7 +115,7 @@
   - `rootOf(id) -> string`: walks `parentOf`, at most 8 steps.
   - `anchorOf(stream, childId) -> Element|null`: `stream.querySelector('[data-child="'+CSS.escape(childId)+'"]')?.closest('.card')`. This is the subagent card, or the work line whose Open button carries `data-child` (Task 4).
   - `returns: Map<parentId, {child, offset: number|null, scroll: number, focusId: string}>`.
-  - `window.interspaceAgent.rootOf`.
+  - `window.glossatorAgent.rootOf`.
 - Produces: `fit(page, label, show, shots, widths=[320,390,760,1024,1280])` in `research-fixture.mjs`.
 
 - [ ] **Step 1: Write the failing tests**
@@ -171,11 +171,11 @@
   - `:250`: exports.
 - Test: `tests/research-cards-ui.mjs`.
 
-**Interfaces** (all on `window.interspaceResearchCards`):
+**Interfaces** (all on `window.glossatorResearchCards`):
 - `summaryText({call, result, output}) -> string`: exactly the text `toolSummary` renders today. `toolSummary` calls it.
 - `citationCounts(report) -> {total, counts:{verified, mismatch, not_found, retracted, unchecked}, other, problems}`, where `problems = total - counts.verified`. `citationCard` uses it in place of `:124-125`.
 - `citationPointerText(report) -> string`: the format in Global Constraints.
-- `workerName(sub) -> string`: `P.title(sub.provider)+' '+P.roleTitle(sub.role||'subagent').toLowerCase()`, with `P=window.interspaceProviders`, for example `Codex citation checker`.
+- `workerName(sub) -> string`: `P.title(sub.provider)+' '+P.roleTitle(sub.role||'subagent').toLowerCase()`, with `P=window.glossatorProviders`, for example `Codex citation checker`.
 - `workParts(items) -> string[]`, in the Global Constraints order. It trusts the caller: every `sub` passed is finished, every `team` is answered, every `citation` is all verified.
   - Searches are `research_search` calls with an ok result.
   - Sources are the union of their `data.searched`.
@@ -190,7 +190,7 @@
   - `Checked at` is not shown;
   - `Show all N references` stays.
 
-- [ ] **Step 1: Write the failing tests** in `research-cards-ui.mjs`, through `page.evaluate` on `window.interspaceResearchCards`:
+- [ ] **Step 1: Write the failing tests** in `research-cards-ui.mjs`, through `page.evaluate` on `window.glossatorResearchCards`:
   - `summaryText` of a running `research_search` with query `x` is `Searching “x”`. For an ok result with `searched:['semantic_scholar']` and 2 papers, it is `Searched “x” in Semantic Scholar: 2 papers`.
   - `citationCounts(report)` on the suite's 12-reference report deep-equals `{total:12,counts:{verified:7,mismatch:1,not_found:1,retracted:1,unchecked:1},other:1,problems:5}`.
   - `citationPointerText(report)` is `Citations: 7 of 12 verified · 1 mismatch · 1 not found · 1 unchecked · 1 unknown · 1 retracted: do not cite`.
@@ -244,7 +244,7 @@
   - `workLine(m, entry) -> HTMLElement` and `workEnd(m, entry) -> HTMLElement`.
   - `entryVersion(m, entry) -> string`: the digest's part of a cached node's version. For a work entry it is the text, the open state and the children. Tasks 5 and 6 extend it.
   - `openWork=new Set()`.
-  - `window.interspaceStream.folded(id) -> number`: `m.folded`, set only by a render that is neither compact nor nested.
+  - `window.glossatorStream.folded(id) -> number`: `m.folded`, set only by a render that is neither compact nor nested.
 - `render(container, taskId, {compact, nested})`:
   - Build entries from `digest` when `simpleOn`, else one entry per visible item (Detailed and code tasks are unchanged).
   - The version is `stamp(m,it)+'|'+shownKey+'|'+entryVersion(m,entry)`.
@@ -290,7 +290,7 @@
       - `Team approved · Codex citation checker finished · 3 references checked: all verified · 3 steps`;
       - `Team approved · Claude extractor, Codex extractor, Codex reviewer finished · recorded 12 evidence values · 5 steps`.
 
-      `window.interspaceStream.folded('R')===16`. Turn 3's line has exactly 2 `.work-open` buttons, `Open Claude extractor` and `Open Codex extractor`.
+      `window.glossatorStream.folded('R')===16`. Turn 3's line has exactly 2 `.work-open` buttons, `Open Claude extractor` and `Open Codex extractor`.
     - *Keyboard (T1):*
       - Focus `#work-R-user_u1` and press Enter. It is `aria-expanded="true"` and still `document.activeElement`.
       - The items after it are `seq:1, rs_1, s1, s2, p1, msg_a, sv, seq:<budget>`, each `.in-work`, then `work-end:user_u1`.
@@ -370,7 +370,7 @@
   - Review Focus 4: `[data-item=msg_c]` (one paragraph) has a visible `p.is-cut`, no hidden block, and a `Show whole reply ▾` button.
   - `msg_d` (newest) and X's 600-character `msg_1` have no `.more`, no `.is-cut` and no `[hidden]`.
   - Push a 900-character `message_delta` into L: no `.more`.
-  - `window.interspaceStream.optimistic('X','y'.repeat(700),'c1')`, then `failed('X','c1','Offline')`: the message is whole in both states.
+  - `window.glossatorStream.optimistic('X','y'.repeat(700),'c1')`, then `failed('X','c1','Offline')`: the message is whole in both states.
   - Kept for the session: open `msg_b`, go to the Research list and back to R, and it is still whole.
   - Review Focus 5 (reply): with `msg_b` whole and the turn-1 line open, switch to Detailed and back. Both are still open.
 - [ ] **Step 2: Run it and see it fail:** `node tests/run-ui.cjs simple-view-ui`.
@@ -449,7 +449,7 @@
 - Test: `tests/simple-view-ui.mjs`, `tests/display-ui.mjs`.
 
 **Interfaces:**
-- Consumes: `window.interspaceStream.folded(id)` (Task 4).
+- Consumes: `window.glossatorStream.folded(id)` (Task 4).
 - Produces: `detailNote(id, talk)` in `agent.js`. The text is `n+' step'+(n===1?'':'s')+' folded'`. The note is hidden when `!talk`, when detail is `detailed`, or when `n===0`; in Focus, CSS hides it.
 
 - [ ] **Step 1: Write the failing tests**

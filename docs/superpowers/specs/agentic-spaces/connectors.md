@@ -125,7 +125,7 @@ The production `Credentials` (in `spaces/base.py`) talks to the Swift shell over
 {"keychain_reply": "kc-5b0e…", "ok": false, "error": "not_found"}
 ```
 
-- Service name `app.interspace.spaces`, account = app name. One item per app. `PROVISIONAL(0C-1)`.
+- Service name `app.glossator.spaces`, account = app name. One item per app. `PROVISIONAL(0C-1)`.
 - `error` is one of `not_found`, `denied` (the user refused a Keychain prompt), `unavailable`.
 - `secret` is a JSON string, so Swift never parses it.
 - **Handshake.** When Swift starts the backend it writes `{"bridge_hello": {"keychain": 1, "open_url": 1}}` as the first stdin line. The backend sends `keychain` and `open_url` messages only after receiving it; without it, every `Credentials` call raises `CredentialStoreUnavailable` at once. A shell that predates the bridge therefore never receives a secret it would forward to the WebView.
@@ -311,9 +311,9 @@ def tools(connector) -> list: ...   # list of ToolDescriptor
 - Standard tools for every app: `<app>_search` (effect `read`), `<app>_browse` (`read`), `<app>_read` (`read`). One tool per `ActionSpec`, named by replacing `.` with `_`. Names match `^[a-z][a-z0-9_]{0,63}$`.
 - `effect` is `read` | `create` | `update` | `destructive`. `ref_param` names the input holding the target `ref` (the parent for creates), or `null` for search.
 - The agent never supplies an idempotency key. `RunContext.app_tool` sets `agent_key(task_id, turn_id, call_id)`.
-- The runtime adapter configures the Interspace MCP server under the fixed server name `interspace` and routes its tool calls to `RunContext.app_tool`, never to `authorize` as `category: mcp`. Provider configuration is passed explicitly, so no other server can use that name.
+- The runtime adapter configures the Glossator MCP server under the fixed server name `glossator` and routes its tool calls to `RunContext.app_tool`, never to `authorize` as `category: mcp`. Provider configuration is passed explicitly, so no other server can use that name.
 - Tool results are JSON: `{"ok": true, "result": …}` or `{"ok": false, "error": {"code": "…", "message": "…"}}`. Read results are wrapped by the bridge (2A) as untrusted external content.
-- How these reach the provider (0B-4, decided): through the Interspace MCP bridge, server `interspace` (scheduler.md, "MCP bridge API"). The provider starts a stdio relay that reaches the backend over a private Unix socket; every call runs through `RunContext.app_tool`. The tools listed are those of the apps in the task's scope. The descriptor shape does not change.
+- How these reach the provider (0B-4, decided): through the Glossator MCP bridge, server `glossator` (scheduler.md, "MCP bridge API"). The provider starts a stdio relay that reaches the backend over a private Unix socket; every call runs through `RunContext.app_tool`. The tools listed are those of the apps in the task's scope. The descriptor shape does not change.
 
 ## Backend protocol for the Spaces UI
 
@@ -359,7 +359,7 @@ class Http:
     def request(self, method, url, *, headers=None, params=None, json=None, data=None, timeout_s=30) -> Response: ...
 ```
 
-Built on `urllib.request`, HTTPS only (except `http://127.0.0.1:23119` for Zotero's local API and the loopback redirect), a fixed `User-Agent: Interspace`, no proxies from the environment, a 10 MB response cap, and no redirects to another host. It raises `Unavailable` for connection errors and returns every HTTP status as a `Response`.
+Built on `urllib.request`, HTTPS only (except `http://127.0.0.1:23119` for Zotero's local API and the loopback redirect), a fixed `User-Agent: Glossator`, no proxies from the environment, a 10 MB response cap, and no redirects to another host. It raises `Unavailable` for connection errors and returns every HTTP status as a `Response`.
 
 ### `FakeHttp` (`tests/spaces/fakehttp.py`)
 
@@ -392,7 +392,7 @@ Also in `tests/spaces/fakehttp.py`: `MemoryCredentials(secret=None)` and a re-ex
 Each connector stream also owns `app/ui/spaces/<app>.js`. A panel registers itself with the Spaces sidebar frame (owned by 1G):
 
 ```js
-window.interspaceSpaces.register({
+window.glossatorSpaces.register({
   app: 'notion', title: 'Notion',
   render(container, api) {},   // draw the panel into container
   dispose() {}                 // remove listeners
@@ -401,4 +401,4 @@ window.interspaceSpaces.register({
 
 `api` provides `request(method, params)` (the existing bridge, limited to `spaces_*` methods for this app), `openRef(ref)` (select a resource in the panel), `mention(ref, title)` (insert an `@mention` into the composer) and `confirm(text)` (the shared destructive-action dialog). Panels insert remote text with `textContent`, never as markup. Panels never call another app's methods.
 
-1G adds `<script src="spaces/<app>.js">` tags for all four apps to `index.html` in Wave 1 and defines `window.interspaceSpaces` before them, so connector streams never edit `index.html`. A missing panel file leaves its sidebar entry showing "Not available yet".
+1G adds `<script src="spaces/<app>.js">` tags for all four apps to `index.html` in Wave 1 and defines `window.glossatorSpaces` before them, so connector streams never edit `index.html`. A missing panel file leaves its sidebar entry showing "Not available yet".

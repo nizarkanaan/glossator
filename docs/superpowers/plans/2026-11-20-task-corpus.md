@@ -61,7 +61,7 @@ Each `add_*` function returns whether anything changed.
 
 ### Task 3: UI
 
-- `app/ui/corpus.js` exports `window.interspaceCorpus.render(container, data, state, refresh)`.
+- `app/ui/corpus.js` exports `window.glossatorCorpus.render(container, data, state, refresh)`.
 - `agent.js`: on research tasks, add a Conversation | Corpus tab row. Fetch `task_corpus` when the Corpus tab opens, and on `corpus` events.
 - `stream.js`: handle `case 'corpus'`.
 - Styles go in `desk.css`. Add the script tag to `index.html`.

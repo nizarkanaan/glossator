@@ -4,7 +4,7 @@
 
 **Goal:** Run the first evidence-review workflow on a committed Sample Project snapshot without changing its checkout.
 
-**Architecture:** A standard-library Python runner exports a fixed allowlist of committed technical files into ignored Interspace storage. The current Codex session orchestrates two real specialist sessions through an explicit artifact bridge. A generated, offline HTML run viewer displays persisted events, artifacts and provenance; it makes no model calls. This is a bounded pilot, not the standalone chat/runtime.
+**Architecture:** A standard-library Python runner exports a fixed allowlist of committed technical files into ignored Glossator storage. The current Codex session orchestrates two real specialist sessions through an explicit artifact bridge. A generated, offline HTML run viewer displays persisted events, artifacts and provenance; it makes no model calls. This is a bounded pilot, not the standalone chat/runtime.
 
 **Tech Stack:** Python 3 standard library; native HTML/CSS/JavaScript; current Codex session as provider bridge.
 
@@ -12,7 +12,7 @@
 
 ## Global Constraints
 
-- All changes stay on feature/readonly-pilot in Interspace; do not merge main.
+- All changes stay on feature/readonly-pilot in Glossator; do not merge main.
 - Sample Project is input only. Read committed files via git show; never checkout, modify, start or benchmark it.
 - No credentials, private records, untracked files or raw simulation data enter snapshots or git.
 - Runtime artifacts stay under ignored workspace-data; record source SHA and content hashes.

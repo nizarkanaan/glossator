@@ -7,7 +7,7 @@ official page named) or **[unverified]** (could not be read; do not build on it
 without checking).
 
 Real calls were made with `docs/superpowers/specs/research/spike-0b/probe.py`,
-User-Agent `Interspace-spike`, no key, no `mailto`. Unpaywall used an email the
+User-Agent `Glossator-spike`, no key, no `mailto`. Unpaywall used an email the
 user approved for this spike; it was passed through an environment variable,
 is redacted from every saved URL, and appears nowhere in the repo. OpenAlex was
 called without a key.

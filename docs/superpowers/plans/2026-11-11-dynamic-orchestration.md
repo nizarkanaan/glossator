@@ -50,7 +50,7 @@ Sample Project and all registered sources remain read-only; committed allowliste
 ### Task 4: Inspectable plan, activity and combined result
 
 **Files:** create `app/ui/team.js`, `tests/team-ui.mjs`; modify `app/ui/app.js`, `app/ui/index.html`.
-**Interfaces:** `interspaceTeam` exposes `isTeam`, `renderPlan`, `items`, `renderResults` with passed DOM helpers/request/source callbacks; legacy UI branches on run format. New tasks use shared fixed department artwork.
+**Interfaces:** `glossatorTeam` exposes `isTeam`, `renderPlan`, `items`, `renderResults` with passed DOM helpers/request/source callbacks; legacy UI branches on run format. New tasks use shared fixed department artwork.
 - [x] Write controlled browser check for assignments, public brief, dependency labels, exact Start references, waiting/running/partial states, source links, combined/individual results, review acceptance and switching legacy/team runs; observe failure before UI changes.
 - [x] Implement within existing olive light/dark layout, text-only model rendering, accessible buttons and safe links. Preserve selected task across Tasks/Observatory.
 - [x] Run new and existing controlled browser checks; inspect light/dark at 320, 390, 760, 1024, 1280px; expect no page errors or horizontal overflow. Commit UI.

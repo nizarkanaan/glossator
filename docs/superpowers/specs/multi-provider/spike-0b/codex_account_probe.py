@@ -90,7 +90,7 @@ def main():
     a = ap.parse_args()
     s = Server(a.home)
     try:
-        log('initialize', s.request('initialize', {'clientInfo': {'name': 'interspace-spike', 'version': '0'},
+        log('initialize', s.request('initialize', {'clientInfo': {'name': 'glossator-spike', 'version': '0'},
                                                    'capabilities': {'experimentalApi': True}}))
         s.send({'method': 'initialized'})
         if a.action == 'logout':
