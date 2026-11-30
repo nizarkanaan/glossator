@@ -3,7 +3,7 @@
    are untrusted: every one is set with textContent, and links are https only (research.js `link`). Status is said in
    words; colour only repeats it. */
 (()=>{
-const R=window.interspaceResearch,RC=window.interspaceResearchCards;
+const R=window.glossatorResearch,RC=window.glossatorResearchCards;
 const el=(tag,cls,text,parent)=>{const e=document.createElement(tag);if(cls)e.className=cls;if(text!=null)e.textContent=String(text);if(parent)parent.append(e);return e;};
 const count=n=>Number(n||0).toLocaleString('en-US');
 const plural=(n,one,many)=>count(n)+' '+(n===1?one:many||one+'s');
@@ -99,5 +99,5 @@ function render(container,data,ui,{refresh,loading,error}){
  if(keep?.id){const again=document.getElementById(keep.id);if(again){again.focus();if(keep.start!=null&&again.setSelectionRange)try{again.setSelectionRange(keep.start,keep.start);}catch{}}}
 }
 
-window.interspaceCorpus={render};
+window.glossatorCorpus={render};
 })();

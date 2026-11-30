@@ -1,6 +1,6 @@
 """Archive and delete tasks (docs/superpowers/specs/2026-11-20-archive-delete-design.md).
 
-A working task is never archived or deleted. Deleting removes the task, its subagents and everything Interspace stored
+A working task is never archived or deleted. Deleting removes the task, its subagents and everything Glossator stored
 for them inside app data. A code task's published branch is deleted from the user's repository only when the user
 chose it, never while it is checked out, and each deletion is written to the audit log. Usage records and the audit
 log itself stay.

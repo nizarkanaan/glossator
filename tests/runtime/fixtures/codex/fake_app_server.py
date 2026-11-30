@@ -34,7 +34,7 @@ Scenario keys:
     {"sleep": seconds}
     {"touch": path}                          create that file
     {"wait_file": path}                      wait (up to 20 s, else exit 3) until that file exists
-    {"mcp_call": {"name", "arguments", "id"}} call an Interspace bridge tool as Codex does: item/started
+    {"mcp_call": {"name", "arguments", "id"}} call an Glossator bridge tool as Codex does: item/started
                                              mcpToolCall, the mcp_tool_call elicitation, then (if accepted) MCP
                                              tools/call on the bridge socket from thread/start's config, then
                                              item/completed. The reply is logged as {"mcp_reply": ...}.
@@ -136,15 +136,15 @@ def ask(method, params, next_id):
 
 
 def mcp_rpc(server, method, params):
-    """Speak MCP to the real Interspace bridge socket (as its relay would): token, initialize, one request."""
+    """Speak MCP to the real Glossator bridge socket (as its relay would): token, initialize, one request."""
     import socket
     client = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-    client.connect(server['env']['INTERSPACE_MCP_SOCKET'])
+    client.connect(server['env']['GLOSSATOR_MCP_SOCKET'])
     reader = client.makefile('rb')
 
     def put(message):
         client.sendall((json.dumps(message) + '\n').encode())
-    put({'token': server['env']['INTERSPACE_MCP_TOKEN']})
+    put({'token': server['env']['GLOSSATOR_MCP_TOKEN']})
     put({'jsonrpc': '2.0', 'id': 0, 'method': 'initialize', 'params': {'protocolVersion': '2025-06-18'}})
     put({'jsonrpc': '2.0', 'method': 'notifications/initialized'})
     put({'jsonrpc': '2.0', 'id': 1, 'method': method, 'params': params})

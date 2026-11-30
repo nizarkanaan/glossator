@@ -1,11 +1,11 @@
-# Interspace — Observatory design study
+# Glossator — Observatory design study
 
 Date: 2026-11-10
 Status: historical design direction, now complemented by an authorized bounded Mac app in app/. See app/README.md and the Mac app specification for the implemented runtime; the standalone design preview remains illustrative.
 
 ## Confirmed intent
 
-Interspace is a locally installed personal interface for projects, research and specialist agents. Labmates can install the same software independently, with their own projects and AI accounts. There is no shared lab workspace requirement. The user chose the name Interspace and requested a distinctive UI and GitHub repository.
+Glossator is a locally installed personal interface for projects, research and specialist agents. Labmates can install the same software independently, with their own projects and AI accounts. There is no shared lab workspace requirement. The user chose the name Glossator and requested a distinctive UI and GitHub repository.
 
 ## Visual proposal
 

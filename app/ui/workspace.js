@@ -1,5 +1,5 @@
 /* Project registry presentation: the project picker and project details. No filesystem or provider access. */
-window.interspaceWorkspace = (() => {
+window.glossatorWorkspace = (() => {
   const $ = id => document.getElementById(id);
   const drafts = new Map();
   const node = (tag, text, parent) => {

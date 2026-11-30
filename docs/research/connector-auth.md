@@ -2,7 +2,7 @@
 
 Date: 2026-11-11. Stream 0C of `docs/superpowers/plans/2026-11-11-agentic-spaces-roadmap.md`.
 
-This document records how Interspace signs in to Notion, GitHub, Google Drive/Docs and Zotero at no extra cost, and how it stores their credentials in the macOS Keychain. It feeds the provisional auth fields of the 0A Connector API and the Wave 1 connector streams (1A–1D).
+This document records how Glossator signs in to Notion, GitHub, Google Drive/Docs and Zotero at no extra cost, and how it stores their credentials in the macOS Keychain. It feeds the provisional auth fields of the 0A Connector API and the Wave 1 connector streams (1A–1D).
 
 ## Scope of this spike and what was not done
 
@@ -15,8 +15,8 @@ This document records how Interspace signs in to Notion, GitHub, Google Drive/Do
 
 | App | Recommended route (v1) | Cost | Token lifetime | One-time user setup |
 | --- | --- | --- | --- | --- |
-| **Notion** | REST API (`api.notion.com`) with an **internal connection token**. Personal access token (PAT) as the alternative. Hosted MCP later, as an optional agent route only. | Free on Free plan; 180 requests/min per connection | Internal token: no stated expiry. PAT: 7 days to 1 year. | Create an internal connection, grant capabilities, share the chosen pages with it, paste the token into Interspace. |
-| **GitHub** | **Fine-grained personal access token**. A user-registered GitHub App with device flow is the upgrade path. | Free; 5,000 REST requests/hour per user, shared by all of the user's tokens | 1–366 days or no expiry (org policy may cap) | Generate a fine-grained token with selected repositories and permissions, paste it into Interspace. |
+| **Notion** | REST API (`api.notion.com`) with an **internal connection token**. Personal access token (PAT) as the alternative. Hosted MCP later, as an optional agent route only. | Free on Free plan; 180 requests/min per connection | Internal token: no stated expiry. PAT: 7 days to 1 year. | Create an internal connection, grant capabilities, share the chosen pages with it, paste the token into Glossator. |
+| **GitHub** | **Fine-grained personal access token**. A user-registered GitHub App with device flow is the upgrade path. | Free; 5,000 REST requests/hour per user, shared by all of the user's tokens | 1–366 days or no expiry (org policy may cap) | Generate a fine-grained token with selected repositories and permissions, paste it into Glossator. |
 | **Google Drive/Docs** | OAuth for desktop apps: PKCE (S256) and a `127.0.0.1` loopback redirect, with a **Desktop OAuth client in the user's own Cloud project**. Scope `drive.file` (+ `openid email`). | Free for standard use | Access token: read `expires_in`. Refresh token: 7 days while the app is in Testing; otherwise until 6 months unused or revoked. | Create a Cloud project, enable two APIs, configure the consent screen, publish the app to "In production", create a Desktop client. |
 | **Zotero** | **Local API** on `http://localhost:23119/api/` for reads, and for writes on **Zotero 10+** via a user-approved local key. Web API key as an optional fallback. | Free; local API has no rate limit | Local key: kept if the user clicks "Always Allow". Web key: no expiry until revoked. | Update to Zotero 10, enable "Allow other applications…", click "Always Allow" on first write. |
 
@@ -31,7 +31,7 @@ The roadmap's assumptions changed in two places:
 
 ### Recommended route
 
-Use the **REST API with an internal connection token**. Sharing pages with the connection gives a natural, user-visible scope boundary that matches the roadmap's "user-set scopes". Offer a **personal access token** as the alternative when the user wants Interspace to see everything they can see without sharing pages one by one.
+Use the **REST API with an internal connection token**. Sharing pages with the connection gives a natural, user-visible scope boundary that matches the roadmap's "user-set scopes". Offer a **personal access token** as the alternative when the user wants Glossator to see everything they can see without sharing pages one by one.
 
 Defer the hosted MCP (`mcp.notion.com`). It needs OAuth with dynamic client registration, its tokens work only with MCP, and it gates last-edited search filters behind Business or Enterprise. If added later, it is an extra agent tool route, not the connector's base.
 
@@ -39,8 +39,8 @@ Defer the hosted MCP (`mcp.notion.com`). It needs OAuth with dynamic client regi
 
 1. In Notion, open the developer portal (Settings → Connections → Develop or manage integrations) and create an **internal** connection in your workspace. Only a Workspace Owner can do this.
 2. Set capabilities: Read content, Update content, Insert content; Read comments, Insert comments; User information without email.
-3. Share each page or teamspace root you want Interspace to use: page ••• menu → Connections → Add connection. Child pages inherit access.
-4. Copy the token once and paste it into Interspace's native secure prompt. Interspace stores it in the Keychain.
+3. Share each page or teamspace root you want Glossator to use: page ••• menu → Connections → Add connection. Child pages inherit access.
+4. Copy the token once and paste it into Glossator's native secure prompt. Glossator stores it in the Keychain.
 
 PAT alternative: create a personal access token (owners only on Free), choose an expiry (default 1 year), and paste it the same way. No page sharing is needed.
 
@@ -81,7 +81,7 @@ PAT alternative: create a personal access token (owners only on Free), choose an
 
 ### Recommended route
 
-Use a **fine-grained personal access token** for v1. Nothing is registered, no client ID ships, and its permissions are the same fine-grained set a GitHub App uses. If Interspace is ever distributed, move to a **GitHub App the user registers on their own account**, with device flow or authorization code + PKCE on a `127.0.0.1` loopback. Skip OAuth Apps (broad `repo` scope) and the GitHub MCP server's OAuth (each MCP host must register its own app).
+Use a **fine-grained personal access token** for v1. Nothing is registered, no client ID ships, and its permissions are the same fine-grained set a GitHub App uses. If Glossator is ever distributed, move to a **GitHub App the user registers on their own account**, with device flow or authorization code + PKCE on a `127.0.0.1` loopback. Skip OAuth Apps (broad `repo` scope) and the GitHub MCP server's OAuth (each MCP host must register its own app).
 
 ### One-time user setup
 
@@ -89,7 +89,7 @@ Use a **fine-grained personal access token** for v1. Nothing is registered, no c
 2. Resource owner: your user. Repository access: "Only select repositories" (recommended) or all.
 3. Permissions: Metadata read (automatic); Contents, Issues and Pull requests read and write. Start read-only if you prefer, and add write later.
 4. Expiry: up to 366 days, or none.
-5. Paste the token into Interspace's native secure prompt. Organization repositories need a separate token per organization, and the organization may need to approve it.
+5. Paste the token into Glossator's native secure prompt. Organization repositories need a separate token per organization, and the organization may need to approve it.
 
 ### Verified facts
 
@@ -132,19 +132,19 @@ OAuth 2.0 for desktop apps, with a **Desktop client in the user's own Google Clo
 
 - PKCE with `code_challenge_method=S256`.
 - Redirect to `http://127.0.0.1:<ephemeral port>/` served by the Python backend for one request.
-- Scopes: `openid email https://www.googleapis.com/auth/drive.file`. Add `https://www.googleapis.com/auth/documents` only if the user wants to edit Docs Interspace did not create or pick. Avoid `drive` and `drive.readonly` (restricted).
+- Scopes: `openid email https://www.googleapis.com/auth/drive.file`. Add `https://www.googleapis.com/auth/documents` only if the user wants to edit Docs Glossator did not create or pick. Avoid `drive` and `drive.readonly` (restricted).
 - Bring existing files into scope with a file picker, because `drive.file` sees only files the app created, opened or was given through a picker. Whether the Google Picker (a web component needing an API key) works inside the WebKit shell is a Wave 1C question.
 - Publish the app to **In production** so refresh tokens do not die after 7 days; the owner clicks through the unverified-app warning once.
 
 ### One-time user setup (deferred: user will do this later)
 
-1. Go to console.cloud.google.com and create a project, for example `interspace-personal`. Skip linking billing.
+1. Go to console.cloud.google.com and create a project, for example `glossator-personal`. Skip linking billing.
 2. APIs & Services → Library: enable **Google Drive API** and **Google Docs API**.
 3. Google Auth Platform → Branding → Get started: app name, support email, Audience **External**, contact email, accept the policy, Create.
 4. Audience → Test users: add your own Google account.
 5. Data Access → Add or remove scopes: add `.../auth/drive.file` (and `.../auth/documents` only if wanted).
 6. Audience → **Publish app** ("In production"), to avoid 7-day refresh tokens. You will see the unverified-app warning once when you consent.
-7. Clients → Create client → **Desktop app**. Copy the client ID and client secret into Interspace's native secure prompt. The desktop client secret is not treated as confidential by Google, but Interspace still stores it in the Keychain.
+7. Clients → Create client → **Desktop app**. Copy the client ID and client secret into Glossator's native secure prompt. The desktop client secret is not treated as confidential by Google, but Glossator still stores it in the Keychain.
 
 ### Verified facts
 
@@ -164,9 +164,9 @@ OAuth 2.0 for desktop apps, with a **Desktop client in the user's own Google Clo
 
 ### Without an OAuth client
 
-If the user never creates a client, Interspace cannot read private Drive or Docs content through Google's APIs. What remains:
+If the user never creates a client, Glossator cannot read private Drive or Docs content through Google's APIs. What remains:
 
-- **Google Drive for desktop** sync folder: ordinary files (PDF, Markdown, Office files) are real files on disk that Interspace can read like any local folder. Google Docs, Sheets and Slides open in the browser, not as local content. https://support.google.com/drive/answer/10838124
+- **Google Drive for desktop** sync folder: ordinary files (PDF, Markdown, Office files) are real files on disk that Glossator can read like any local folder. Google Docs, Sheets and Slides open in the browser, not as local content. https://support.google.com/drive/answer/10838124
 - **Public files only** with an API key (still needs a Cloud project, but no OAuth client). https://developers.google.com/workspace/guides/create-credentials
 - **Publish to the web**, which makes a Doc viewable by anyone with the link; not appropriate for private work. https://support.google.com/docs/answer/183965
 - **Google Takeout** archives, as a manual snapshot. https://support.google.com/accounts/answer/3024190
@@ -196,8 +196,8 @@ So without a client, Drive becomes a read-only local folder source and Docs are 
 
 1. Update Zotero to 10.x.
 2. Zotero → Settings → Advanced: enable "Allow other applications on this computer to communicate with Zotero".
-3. On Interspace's first write, Zotero shows an authorization dialog for Interspace. Click **Always Allow**. Interspace stores the returned local key in the Keychain.
-4. Optional web fallback: at zotero.org/settings/keys create a key with personal library read, notes, and write (no group access); note the user ID shown on that page. Paste both into Interspace's secure prompt.
+3. On Glossator's first write, Zotero shows an authorization dialog for Glossator. Click **Always Allow**. Glossator stores the returned local key in the Keychain.
+4. Optional web fallback: at zotero.org/settings/keys create a key with personal library read, notes, and write (no group access); note the user ID shown on that page. Paste both into Glossator's secure prompt.
 
 ### Verified facts
 
@@ -228,31 +228,31 @@ So without a client, Drive becomes a read-only local folder source and Docs are 
 
 ### Constraints from today's code
 
-- `app/macos/main.swift` forwards **every** JSON line the backend writes on stdout to the WebView (`receive` → `deliver` → `window.interspaceReceive`). Anything secret on that channel would reach JavaScript.
+- `app/macos/main.swift` forwards **every** JSON line the backend writes on stdout to the WebView (`receive` → `deliver` → `window.glossatorReceive`). Anything secret on that channel would reach JavaScript.
 - The WebView can only call methods in the native allowlist; all of them except `choose_project` go straight to the backend.
 - Backend stderr is drained and discarded.
-- The app is **ad-hoc signed** (`codesign --sign -` in `scripts/build-macos-app.py`), bundle ID `local.interspace.desktop`.
+- The app is **ad-hoc signed** (`codesign --sign -` in `scripts/build-macos-app.py`), bundle ID `local.glossator.desktop`.
 
 ### Rules
 
 1. Tokens never enter the WebView, `state.json`, the audit log, logs, stderr, events, tool arguments, tool results or model prompts.
 2. Swift is the only code that calls Keychain APIs.
 3. The Python backend holds a token in memory only while it makes the HTTP call, and the connector is the only code that reads it.
-4. Agents use connector tools through Interspace's own MCP server; the tool runs in the backend with the token, and the agent sees only results.
+4. Agents use connector tools through Glossator's own MCP server; the tool runs in the backend with the token, and the agent sees only results.
 
 ### Keychain item naming
 
 | Field | Value |
 | --- | --- |
 | Class | `kSecClassGenericPassword` |
-| Service | `local.interspace.desktop.connector.<app>` with `<app>` ∈ `notion`, `github`, `google`, `zotero` |
+| Service | `local.glossator.desktop.connector.<app>` with `<app>` ∈ `notion`, `github`, `google`, `zotero` |
 | Account | Stable non-secret account ID: Notion workspace ID; GitHub login; Google `sub` or email; Zotero `local` or the web user ID |
-| OAuth client (Google) | Service `local.interspace.desktop.oauth-client.google`, account `default` |
-| Label | `Interspace: <App> (<account>)`, visible in Keychain Access |
+| OAuth client (Google) | Service `local.glossator.desktop.oauth-client.google`, account `default` |
+| Label | `Glossator: <App> (<account>)`, visible in Keychain Access |
 | Data | UTF-8 JSON: `{"kind": "token" \| "oauth", "access_token", "refresh_token", "expires_at", "scopes", "client_id"}`. One item per connection, so a rotated refresh token and its access token are replaced in **one** `SecItemUpdate` (Notion MCP and GitHub App refresh tokens rotate; losing the new one revokes the grant). |
 | Accessibility | `kSecAttrAccessibleWhenUnlockedThisDeviceOnly` |
 | Synchronizable | `false` (not in iCloud Keychain) |
-| Spike entries | Service prefix `local.interspace.spike.connector.<app>` only |
+| Spike entries | Service prefix `local.glossator.spike.connector.<app>` only |
 
 ### Bridge messages
 
@@ -311,15 +311,15 @@ What this means:
 
 - The **login (file-based) keychain** works for today's ad-hoc signed app.
 - The **data-protection keychain** is not available without a provisioned signing identity and entitlements. Not needed for v1.
-- **Every rebuild of an ad-hoc signed Interspace changes its code hash, so macOS will ask the user to allow Keychain access again** (with UI enabled this is the "Interspace wants to use your confidential information" prompt; "Always Allow" adds the new build). This is expected for a single-person dev build but annoying. Mitigation for Wave 1, not yet tested: sign builds with a stable local code-signing identity (a self-signed certificate created once in Keychain Access, or the user's free Apple Development certificate), so the designated requirement stays the same across rebuilds. Creating that certificate is a persistent change on the user's machine and needs the user's approval.
+- **Every rebuild of an ad-hoc signed Glossator changes its code hash, so macOS will ask the user to allow Keychain access again** (with UI enabled this is the "Glossator wants to use your confidential information" prompt; "Always Allow" adds the new build). This is expected for a single-person dev build but annoying. Mitigation for Wave 1, not yet tested: sign builds with a stable local code-signing identity (a self-signed certificate created once in Keychain Access, or the user's free Apple Development certificate), so the designated requirement stays the same across rebuilds. Creating that certificate is a persistent change on the user's machine and needs the user's approval.
 - The backend must treat a Keychain read failure (`-128`, `-25293`, `-25308`) as "needs reconnect or re-allow", never as a reason to fall back to a file.
 
 ### Spike cleanup
 
-No spike Keychain items remain: on 2026-11-11 `security find-generic-password -s local.interspace.spike.connector.<app>` returned "not found" for `notion`, `github`, `google` and `zotero`. If a later live spike stores a token, remove it with:
+No spike Keychain items remain: on 2026-11-11 `security find-generic-password -s local.glossator.spike.connector.<app>` returned "not found" for `notion`, `github`, `google` and `zotero`. If a later live spike stores a token, remove it with:
 
 ```bash
-security delete-generic-password -s local.interspace.spike.connector.<app> -a <account>
+security delete-generic-password -s local.glossator.spike.connector.<app> -a <account>
 ```
 
 Remove the prototype files with:

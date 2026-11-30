@@ -57,7 +57,7 @@ export default async function check(page,url){
  await page.keyboard.press('Home');assert(await chatW()===300,'Home is the narrowest');
  await page.keyboard.press('End');const widest=await chatW();
  assert(widest===Math.round(await page.evaluate(()=>document.querySelector('#agent-view .agent-layout').getBoundingClientRect().width))-420,'End leaves the results 420px');
- assert(await page.evaluate(()=>localStorage.getItem('interspace.splitWidth'))===String(widest),'Width remembered');
+ assert(await page.evaluate(()=>localStorage.getItem('glossator.splitWidth'))===String(widest),'Width remembered');
  {const r=await handle.evaluate(h=>{const b=h.getBoundingClientRect();return {x:b.left,y:b.top+200};});await page.mouse.dblclick(r.x,r.y);}
  assert(await chatW()===420,'Double-click resets');
 
@@ -86,7 +86,7 @@ export default async function check(page,url){
  assert(await stream.locator('[data-item=s1] .paper').count()===0,'Show less');
 
  // Conversation detail: Simple by default (also when the saved display has no `detail`), Detailed saves.
- assert(await page.evaluate(()=>window.interspaceDisplay.get().detail)==='simple','Detail defaults to simple');
+ assert(await page.evaluate(()=>window.glossatorDisplay.get().detail)==='simple','Detail defaults to simple');
  await page.locator('[data-view=settings]').click();
  const detail=page.locator('#display-settings fieldset',{hasText:'Conversation detail'});
  assert(await detail.count()===1&&(await detail.getByLabel('Simple').isChecked())&&!(await detail.getByLabel('Detailed').isChecked()),'Simple checked by default');
@@ -94,7 +94,7 @@ export default async function check(page,url){
  await detail.getByLabel('Detailed').check();
  await page.waitForFunction(()=>window.rFixture.requests.some(r=>r.method==='display_update'&&r.params.display.detail==='detailed'));
  assert((await requests(page,'display_update')).at(-1).display.detail==='detailed','Detailed sent');
- await page.evaluate(()=>window.interspaceDisplay.setDetail('simple'));
+ await page.evaluate(()=>window.glossatorDisplay.setDetail('simple'));
  await page.waitForFunction(()=>window.rFixture.requests.filter(r=>r.method==='display_update').at(-1).params.display.detail==='simple');
  await page.locator('[data-view=research]').click();await page.locator('[data-open-task=r1]').click();
  await page.waitForFunction(()=>document.querySelectorAll('#agent-stream .message').length===2);

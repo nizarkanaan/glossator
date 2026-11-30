@@ -58,7 +58,7 @@ export default async function check(page,url){
  assert(!/\$|€|£|cost|price/i.test(await text(usage)),'No money in usage');
  // Collapsible sidebar: a thin rail, remembered, with a shortcut that ignores typing.
  {
-  const KEY='interspace.sidebarCollapsed',body=page.locator('body'),aside=page.locator('aside'),main=page.locator('main');
+  const KEY='glossator.sidebarCollapsed',body=page.locator('body'),aside=page.locator('aside'),main=page.locator('main');
   const collapsed=()=>page.evaluate(()=>document.body.classList.contains('sidebar-collapsed'));
   const wide=async loc=>(await loc.boundingBox()).width;
   assert(!(await collapsed())&&await page.locator('#sidebar-expand').isHidden(),'Starts expanded, no rail button');
@@ -114,9 +114,9 @@ export default async function check(page,url){
   assert(!(await collapsed()),'Shortcut ignored while typing');
   await page.evaluate(()=>document.getElementById('agent-message').remove());
   // Focus mode hides it without saving.
-  await page.evaluate(()=>window.interspaceSidebar.set(true,{persist:false}));
-  assert(await collapsed()&&(await page.evaluate(k=>localStorage.getItem(k),KEY))==='0'&&await page.evaluate(()=>window.interspaceSidebar.collapsed()),'set(true,{persist:false}) leaves the saved choice');
-  await page.evaluate(()=>window.interspaceSidebar.set(false,{persist:false}));
+  await page.evaluate(()=>window.glossatorSidebar.set(true,{persist:false}));
+  assert(await collapsed()&&(await page.evaluate(k=>localStorage.getItem(k),KEY))==='0'&&await page.evaluate(()=>window.glossatorSidebar.collapsed()),'set(true,{persist:false}) leaves the saved choice');
+  await page.evaluate(()=>window.glossatorSidebar.set(false,{persist:false}));
   assert(!(await collapsed()),'Restored');
   // The sidebar's own rules keep their old weight: the New button keeps its fill and sidebar buttons still light up on hover.
   {const bg=sel=>page.evaluate(s=>getComputedStyle(document.querySelector(s)).backgroundColor,sel),clear=c=>c==='rgba(0, 0, 0, 0)'||c==='transparent';
@@ -126,15 +126,15 @@ export default async function check(page,url){
    assert(lit,'Hide sidebar has no hover background: '+await bg('#sidebar-collapse'));
    await page.mouse.move(900,600);}
   // Narrow layout: no rail controls, sidebar stacks as before even if saved collapsed, and the task list stays hidden.
-  await page.evaluate(()=>window.interspaceSidebar.set(true));
+  await page.evaluate(()=>window.glossatorSidebar.set(true));
   await page.setViewportSize({width:390,height:800});
   assert(await page.locator('#sidebar-collapse').isHidden()&&await ex.isHidden(),'No buttons at 390px');
   assert(await page.locator('.mode-switch').isVisible(),'Narrow sidebar content stays');
   assert(await page.evaluate(()=>getComputedStyle(document.getElementById('sidebar-tasks')).display)==='none','Task list shown at 390px: '+await page.evaluate(()=>getComputedStyle(document.getElementById('sidebar-tasks')).display));
-  await page.evaluate(()=>window.interspaceSidebar.set(false));
+  await page.evaluate(()=>window.glossatorSidebar.set(false));
   assert(await page.evaluate(()=>getComputedStyle(document.getElementById('sidebar-tasks')).display)==='none','Task list shown at 390px with the sidebar open');
   await page.setViewportSize({width:1280,height:1000});
-  await page.evaluate(()=>window.interspaceSidebar.set(false));
+  await page.evaluate(()=>window.glossatorSidebar.set(false));
  }
  assert(!errors.length,'Page errors: '+errors.join('; '));
  assert(!(await page.evaluate(()=>window.pwned)),'Script ran');

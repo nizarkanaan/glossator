@@ -43,7 +43,7 @@ class RepoCase(unittest.TestCase):
         self.commit('Initial')
         self.base_commit = git(self.repo, 'rev-parse', 'HEAD')
         git(self.repo, 'branch', 'dev')
-        git(self.repo, 'checkout', '--quiet', '-b', 'interspace/task-aaaaaaaa')
+        git(self.repo, 'checkout', '--quiet', '-b', 'glossator/task-aaaaaaaa')
         self.write('README.md', 'one\nTWO\nthree\nfour\n')
         self.write('src/new.py', 'print("hi")\n')
         self.write('data.bin', b'\x00\x01\x03')
@@ -73,8 +73,8 @@ class RepoCase(unittest.TestCase):
 
 class SummaryTests(RepoCase):
     def test_files_counts_renames_binary_and_patch(self):
-        result = worktree_merge.summary(str(self.repo), 'interspace/task-aaaaaaaa', self.base_commit)
-        self.assertEqual(result['branch'], 'interspace/task-aaaaaaaa')
+        result = worktree_merge.summary(str(self.repo), 'glossator/task-aaaaaaaa', self.base_commit)
+        self.assertEqual(result['branch'], 'glossator/task-aaaaaaaa')
         self.assertEqual(result['base_commit'], self.base_commit)
         self.assertEqual(result['head_commit'], self.head)
         files = {f['path']: f for f in result['files']}
@@ -89,11 +89,11 @@ class SummaryTests(RepoCase):
         self.assertFalse(result['truncated'])
 
     def test_patch_is_capped(self):
-        git(self.repo, 'checkout', '--quiet', 'interspace/task-aaaaaaaa')
+        git(self.repo, 'checkout', '--quiet', 'glossator/task-aaaaaaaa')
         self.write('big.txt', ''.join('line %d with some padding text\n' % i for i in range(20000)))
         self.commit('Big')
         git(self.repo, 'checkout', '--quiet', 'main')
-        result = worktree_merge.summary(str(self.repo), 'interspace/task-aaaaaaaa', self.base_commit)
+        result = worktree_merge.summary(str(self.repo), 'glossator/task-aaaaaaaa', self.base_commit)
         self.assertTrue(result['truncated'])
         self.assertLessEqual(len(result['patch'].encode('utf-8')), worktree_merge.MAX_PATCH_BYTES)
 
@@ -106,7 +106,7 @@ class SummaryTests(RepoCase):
 
 class MergeTests(RepoCase):
     def merge(self, into='dev', expected=None, title='Fix parser'):
-        return worktree_merge.merge(str(self.repo), 'interspace/task-aaaaaaaa', into,
+        return worktree_merge.merge(str(self.repo), 'glossator/task-aaaaaaaa', into,
                                     expected_head=expected or self.head, title=title)
 
     def test_clean_merge_advances_target_without_touching_checkout(self):
@@ -128,7 +128,7 @@ class MergeTests(RepoCase):
     def test_message_has_title_and_no_trailers(self):
         result = self.merge(title='Fix parser\nCo-authored-by: Someone <x@y>')
         message = git(self.repo, 'log', '-1', '--format=%B', result['merge_commit'])
-        self.assertEqual(message.strip(), 'Merge interspace task Fix parser Co-authored-by: Someone <x@y>')
+        self.assertEqual(message.strip(), 'Merge glossator task Fix parser Co-authored-by: Someone <x@y>')
         self.assertEqual(git(self.repo, 'log', '-1', '--format=%(trailers)', result['merge_commit']), '')
 
     def test_conflict_is_reported_and_aborted(self):
@@ -197,8 +197,8 @@ class FakeApp:
         self.audit = audit.AuditLog(storage / 'audit')
         task = {'id': TASK_ID, 'title': 'Fix parser', 'mode': 'agent',
                 'agent': {'project_id': PROJECT_ID, 'workspaces': {PROJECT_ID: {
-                    'path': str(storage / 'ws'), 'branch': 'interspace/task-aaaaaaaa',
-                    'base_commit': None, 'target_branch': 'interspace/task-aaaaaaaa'}}}}
+                    'path': str(storage / 'ws'), 'branch': 'glossator/task-aaaaaaaa',
+                    'base_commit': None, 'target_branch': 'glossator/task-aaaaaaaa'}}}}
         self.state = {'projects': {PROJECT_ID: {'id': PROJECT_ID, 'source_path': str(repo), 'tasks': {TASK_ID: task}}}}
 
 
@@ -219,7 +219,7 @@ class MethodTests(RepoCase):
 
     def test_summary_reads_the_published_branch(self):
         result = self.call('review_summary', {'task_id': TASK_ID})
-        self.assertEqual(result['branch'], 'interspace/task-aaaaaaaa')
+        self.assertEqual(result['branch'], 'glossator/task-aaaaaaaa')
         self.assertEqual(result['head_commit'], self.head)
 
     def test_summary_without_published_branch(self):
@@ -232,7 +232,7 @@ class MethodTests(RepoCase):
     def test_branches_lists_local_branches_and_current(self):
         result = self.call('review_branches', {'project_id': PROJECT_ID})
         self.assertEqual(result['current'], 'main')
-        self.assertEqual(sorted(result['branches']), ['dev', 'interspace/task-aaaaaaaa', 'main'])
+        self.assertEqual(sorted(result['branches']), ['dev', 'glossator/task-aaaaaaaa', 'main'])
 
     def test_merge_is_audited(self):
         result = self.call('review_merge', {'task_id': TASK_ID, 'into': 'dev', 'expected_head': self.head})
@@ -246,7 +246,7 @@ class MethodTests(RepoCase):
         self.assertEqual(merged['kind'], 'action')
         self.assertEqual(merged['outcome'], 'succeeded')
         self.assertEqual(merged['project_id'], PROJECT_ID)
-        self.assertEqual(merged['detail'], {'branch': 'interspace/task-aaaaaaaa', 'into': 'dev', 'result': 'merged',
+        self.assertEqual(merged['detail'], {'branch': 'glossator/task-aaaaaaaa', 'into': 'dev', 'result': 'merged',
                                             'merge_commit': result['merge_commit']})
         failed = [r for r in records if r['detail']['result'] == 'stale'][0]
         self.assertEqual(failed['outcome'], 'failed')

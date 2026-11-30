@@ -101,7 +101,7 @@ function activity(id){
  for(let i=list.length-1;i>=0;i--){const it=list[i];
   if(it.error)return 'Error: '+oneLine(it.error.message||it.error.code||'');
   if(it.ask)return (it.answer?'Answered: ':'Needs your answer: ')+oneLine(it.ask.title||'');
-  if(it.call)return (CATEGORY[it.call.category]||'Tool')+': '+oneLine(it.call.category==='research'&&window.interspaceResearchCards?.toolTitle(it.call.input?.tool)||it.call.title||it.call.tool||'');
+  if(it.call)return (CATEGORY[it.call.category]||'Tool')+': '+oneLine(it.call.category==='research'&&window.glossatorResearchCards?.toolTitle(it.call.input?.tool)||it.call.title||it.call.tool||'');
   if(it.diff&&(it.diff.files||[]).length)return 'Changed '+(it.diff.files||[]).length+' file'+((it.diff.files||[]).length===1?'':'s');
   if(it.message&&it.message.role==='assistant'&&String(it.message.text).trim())return oneLine(it.message.text);
   if(it.plan){const step=it.plan.find(s=>s.status==='in_progress');if(step)return 'Plan: '+oneLine(step.text??'');}
@@ -167,9 +167,9 @@ function patchText(patch){const out=[];const walk=(v,path)=>{if(Array.isArray(v)
 function toolCard(m,it,card){
  const c=it.call||{},r=it.result;
  if(c.category==='research'&&display().searches==='summary'&&!it.showFull&&!(r&&r.status&&r.status!=='ok')){
-  window.interspaceResearchCards.toolSummary(card,{call:c,result:r,output:it.fullOutput??(r?.output?.text||'')});
+  window.glossatorResearchCards.toolSummary(card,{call:c,result:r,output:it.fullOutput??(r?.output?.text||'')});
   const b=el('button','link-button','Show details',card);b.type='button';b.setAttribute('aria-expanded','false');b.onclick=()=>{it.showFull=true;it.version++;changed(m.id);};return;}
- if(c.category==='research'){window.interspaceResearchCards.toolCard(card,{call:c,result:r,output:it.fullOutput??(r?.output?.text||''),state:it,bump:()=>{it.version++;changed(m.id);}});if(r?.output?.truncated)blobButton(m,it,'Show full result',r.output.blob_id,'fullOutput',card);if(it.showFull&&display().searches==='summary'){const b=el('button','link-button','Show less',card);b.type='button';b.setAttribute('aria-expanded','true');b.onclick=()=>{it.showFull=false;it.version++;changed(m.id);};}return;}
+ if(c.category==='research'){window.glossatorResearchCards.toolCard(card,{call:c,result:r,output:it.fullOutput??(r?.output?.text||''),state:it,bump:()=>{it.version++;changed(m.id);}});if(r?.output?.truncated)blobButton(m,it,'Show full result',r.output.blob_id,'fullOutput',card);if(it.showFull&&display().searches==='summary'){const b=el('button','link-button','Show less',card);b.type='button';b.setAttribute('aria-expanded','true');b.onclick=()=>{it.showFull=false;it.version++;changed(m.id);};}return;}
  card.classList.add('tool');
  const head=el('div','card-head',null,card);el('span','badge',CATEGORY[c.category]||c.category||'Tool',head);el('strong','mono',c.title||c.tool||'Tool call',head);
  el('span','state '+(r?r.status:'running'),r?(RESULT[r.status]||r.status)+(r.exit_code!=null?' · exit '+r.exit_code:'')+(r.duration_ms!=null?' · '+r.duration_ms+' ms':''):it.call?'Running':'Output',head);
@@ -186,7 +186,7 @@ function toolCard(m,it,card){
 // Conversation display (2026-11-20-details-panel-and-display-design.md). Your messages, replies, questions, team
 // cards, subagents, errors and failed calls always show; the rest follows Settings → Conversation display.
 const NOTE_ROWS=new Set(['budget','scope','status']);
-const display=()=>window.interspaceDisplay?.get?.()||{thinking:'summary',searches:'summary',tools:true,citations:true,plans:true,notes:true,detail:'simple'};
+const display=()=>window.glossatorDisplay?.get?.()||{thinking:'summary',searches:'summary',tools:true,citations:true,plans:true,notes:true,detail:'simple'};
 function visible(it,d){
  if(it.message||it.team||it.sub||it.ask||it.error||it.blobError)return true;
  if(it.row)return d.notes||!NOTE_ROWS.has(it.row);
@@ -216,7 +216,7 @@ function reasoningCard(it,card,d){
 // subagent's nested activity keep the Simple above.
 const LIVE=new Set(['queued','starting','running','waiting_lock','cancelling']);
 const safe=s=>String(s).replace(/[^A-Za-z0-9_-]/g,'_');
-const simpleOn=(m,options={})=>!options.compact&&!options.nested&&display().detail!=='detailed'&&!!window.interspaceAgent?.isResearch?.(m.id);
+const simpleOn=(m,options={})=>!options.compact&&!options.nested&&display().detail!=='detailed'&&!!window.glossatorAgent?.isResearch?.(m.id);
 // What folds into the work line; everything else stays in full, so nothing that needs the user, or went wrong, folds.
 // `interim` holds the turn's final assistant messages that a later assistant message follows; `newestScope` is the
 // last scope row, which stays while its change is still `edited`.
@@ -229,14 +229,14 @@ function stays(m,it,{interim,newestScope}={}){
  if(it.row==='scope')return it===newestScope&&it.change==='edited';
  if(it.team)return !it.team.answered;
  if(it.sub){const s=childStatus(it.sub.task_id,it.sub.state).state;return !(s==='completed'||s==='idle'&&it.sub.finished);}
- if(it.citation){const c=window.interspaceResearchCards?.citationCounts?.(it.citation);return !c||c.problems!==0;}
+ if(it.citation){const c=window.glossatorResearchCards?.citationCounts?.(it.citation);return !c||c.problems!==0;}
  return true;
 }
 // Turns split at your messages (pending ones too); items before the first one join turn 1, whose lead key is `start`
 // when it has no message. Per turn: the lead, the work line when anything folded (then, opened, the folded items and
 // the closing Hide details), then the turn's other items in their original order, the reply included.
 function digest(m,list){
- const R=window.interspaceResearchCards,turns=[];let newestScope=null;
+ const R=window.glossatorResearchCards,turns=[];let newestScope=null;
  for(const it of list){
   if(it.row==='scope')newestScope=it;
   if(!turns.length)turns.push({lead:null,items:[]});
@@ -338,7 +338,7 @@ function preview(m,it,entry,box,msg){
 // toggle keeps its id, so render() gives focus back; the brief card's box is always there, so aria-controls names it.
 const corpusButton=m=>!!(showTab&&isRoot(m.id));
 function citationPointer(m,it,card){
- const R=window.interspaceResearchCards,id=safe(String(m.id).slice(0,8))+'-'+safe(it.key),open=!!it.briefOpen,bump=()=>{it.version++;changed(m.id);};
+ const R=window.glossatorResearchCards,id=safe(String(m.id).slice(0,8))+'-'+safe(it.key),open=!!it.briefOpen,bump=()=>{it.version++;changed(m.id);};
  card.classList.add('citation-pointer','is-line');
  el('p','pointer-text',R.citationPointerText(it.citation),card);
  const b=el('button','pointer-toggle',open?'Hide citation report ':'Show citation report ',card);b.type='button';b.id='cite-'+id;
@@ -354,19 +354,19 @@ function build(m,it,compact,entry){
  if(entry?.end)return workEnd(m,entry);
  if(it.row){const r=el('p','row-event '+it.row,it.text);r.dataset.item=it.key;return r;}
  if(it.message){const msg=el('div','message '+it.message.role+(it.message.pending?' pending':''));msg.dataset.item=it.key;el('small','',it.message.role==='user'?'You':'Agent',msg);
-  const box=(it.message.role==='assistant'&&it.message.final&&window.interspaceAgent?.isResearch?.(m.id)?window.interspaceResearchCards.markdown:markdown)(it.message.text,msg);
+  const box=(it.message.role==='assistant'&&it.message.final&&window.glossatorAgent?.isResearch?.(m.id)?window.glossatorResearchCards.markdown:markdown)(it.message.text,msg);
   if(entry?.preview)preview(m,it,entry,box,msg);
   if(!it.message.final&&!it.message.pending)el('span','streaming footnote','Writing…',msg);if(it.message.pending&&!it.message.failed)el('span','footnote','Sending…',msg);if(it.message.failed)el('p','error-text','Not sent: '+it.message.failed,msg);return msg;}
  const card=el('article','card');card.dataset.item=it.key;
  // Simple folds team and subagent cards until they are opened; the compact copy (Running view) never folds.
  const simple=!compact&&display().detail!=='detailed',fold={simple,folded:simple&&!unfolded.has(m.id+'|'+it.key),unfold:()=>unfold(m,it,card,true),refold:()=>unfold(m,it,card,false)};
  if(it.team){const row=rowStatus(m.id),late=!BUSY.has(m.status?.state)&&TERMINAL.has(row);
-  window.interspaceTeam.teamCard(card,{...fold,taskId:m.id,team:it.team,request,compact:!!compact,open:()=>open(m.id),closed:!!it.team.closed||terminal(m.status)||late,
+  window.glossatorTeam.teamCard(card,{...fold,taskId:m.id,team:it.team,request,compact:!!compact,open:()=>open(m.id),closed:!!it.team.closed||terminal(m.status)||late,
    closedText:it.team.closed||(terminal(m.status)||!late?statusText(m.status).toLowerCase():statusText({state:row}).toLowerCase()),bump:()=>{it.version++;changed(m.id);}});}
- else if(it.sub)window.interspaceTeam.subagentCard(card,{...subContext(m,it,compact),...fold});
+ else if(it.sub)window.glossatorTeam.subagentCard(card,{...subContext(m,it,compact),...fold});
  else if(it.ask)askCard(m,it,card,compact);
  else if(it.citation&&entry?.pointer)citationPointer(m,it,card);
- else if(it.citation)window.interspaceResearchCards.citationCard(card,it.citation,{state:it,bump:()=>{it.version++;changed(m.id);}});
+ else if(it.citation)window.glossatorResearchCards.citationCard(card,it.citation,{state:it,bump:()=>{it.version++;changed(m.id);}});
  else if(it.call||it.result||it.output!=null)toolCard(m,it,card);
  else if(it.diff){card.classList.add('diff-card');diffBlock(m,it,it.diff,card);}
  else if(it.reasoning!=null)reasoningCard(it,card,display());
@@ -397,7 +397,7 @@ function subContext(m,it,compact){
  if(it.expanded&&!it.childBox){it.childBox=el('div','stream nested');it.childBox.id='child-'+key;it.childBox.setAttribute('role','log');it.childBox.setAttribute('aria-label','Subagent activity');}
  if(it.expanded)render(it.childBox,child,{nested:true});
  return {sub:it.sub,key,expanded:!!it.expanded,childBox:it.childBox,statusText,markdown,status:childStatus(child,it.sub.state),activity:activity(child),
-  citation:citationOf(child),citationCard:window.interspaceResearchCards?.citationCard,bumpChild:()=>{const cm=model(child);cm.rev++;changed(child);},
+  citation:citationOf(child),citationCard:window.glossatorResearchCards?.citationCard,bumpChild:()=>{const cm=model(child);cm.rev++;changed(child);},
   toggle:()=>{it.expanded=!it.expanded;it.version++;if(it.expanded)sync(model(child));changed(m.id);},
   open:()=>open(child)};
 }
@@ -448,7 +448,7 @@ function forget(id){
 function optimistic(taskId,text,clientId){const m=model(taskId);item(m,'client:'+clientId).message={role:'user',text,final:true,pending:true};changed(taskId);}
 function failed(taskId,clientId,reason){const it=model(taskId).items.get('client:'+clientId);if(!it)return;it.message.failed=reason;it.version++;changed(taskId);}
 
-window.interspaceStream={
+window.glossatorStream={
  // showTab(tab) switches the task view's results tab; isRoot(id) says whether a task is a root research task.
  init(options){request=options.request;hostChanged=options.changed||hostChanged;open=options.open||open;rowStatus=options.rowStatus||rowStatus;stampOf=options.stamp||stampOf;showTab=options.showTab||showTab;isRoot=options.isRoot||isRoot;changed=id=>{hostChanged(id);childChanged(id);};},
  receive,sync:id=>sync(model(id)),render,activity,childStatus,optimistic,failed,forget,statusText,budgetText,

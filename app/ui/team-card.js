@@ -3,7 +3,7 @@
    edit drafts and sends team_answer exactly as the contract states. Summary, brief, reason and report text from
    the model are inserted with textContent only. */
 (()=>{
-const P=window.interspaceProviders;
+const P=window.glossatorProviders;
 const el=(tag,cls,text,parent)=>{const e=document.createElement(tag);if(cls)e.className=cls;if(text!=null)e.textContent=String(text);if(parent)parent.append(e);return e;};
 const tokens=n=>Number(n||0).toLocaleString('en-US');
 const safeId=s=>String(s).replace(/[^A-Za-z0-9_-]/g,'_');
@@ -71,7 +71,7 @@ function memberEditor(ctx,team,d,m,label,list,locked){
   const access=el('select','',null,al);access.id=base+'-access';access.disabled=locked;
   for(const v of ['read','write']){const o=el('option','',ACCESS[v],access);o.value=v;}
   // A research task has no project to write to (research/tasks.md): its members stay read-only.
-  const research=!!window.interspaceAgent?.isResearch?.(ctx.taskId);
+  const research=!!window.glossatorAgent?.isResearch?.(ctx.taskId);
   const sync=()=>{const w=access.querySelector('option[value=write]');const can=!research&&(!P.get(m.provider)||P.canWrite(m.provider));w.disabled=!can;w.textContent=can?ACCESS.write:research?ACCESS.write+' (not in a research task)':ACCESS.write+' (not available on '+P.title(m.provider)+')';if(!can&&m.access==='write')m.access='read';access.value=m.access==='write'?'write':'read';};
   sync();
   const remark=()=>head.querySelector('.marker').replaceWith(marker(proposed,m));
@@ -196,16 +196,16 @@ function subagentCard(card,ctx){
  if(diff&&Array.isArray(diff.files)){const add=diff.files.reduce((a,f)=>a+(f.additions||0),0),del=diff.files.reduce((a,f)=>a+(f.deletions||0),0);el('p','footnote mono',diff.files.length+' file'+(diff.files.length===1?'':'s')+' changed · +'+add+' −'+del+(diff.branch?' · '+diff.branch:''),card);}
  if(ctx.citation&&ctx.citationCard){const box=el('div','sub-citation',null,card);ctx.citationCard(box,ctx.citation.citation,{state:ctx.citation,bump:ctx.bumpChild});}
  if(s.report_excerpt){const det=el('details','report',null,card);el('summary','','Report',det);ctx.markdown(s.report_excerpt,det);}
- const merged=window.interspaceReview?.merged?.(s.task_id);
+ const merged=window.glossatorReview?.merged?.(s.task_id);
  if(merged)el('p','merged-line',merged.merge_commit?'Merged into '+merged.into+' · '+String(merged.merge_commit).slice(0,8):'Already merged into '+merged.into,card).setAttribute('role','status');
  const actions=el('div','actions',null,card);
  // The compact copy (Running view) has no ids and no expansion: the task view owns those.
  const id=name=>ctx.compact?'':name+ctx.key;
  if(!ctx.compact){const toggle=el('button','',ctx.expanded?'Hide activity':'Show activity',actions);toggle.type='button';toggle.id=id('sub-toggle-');toggle.setAttribute('aria-expanded',String(ctx.expanded));toggle.setAttribute('aria-label',(ctx.expanded?'Hide ':'Show ')+label+' activity');toggle.onclick=ctx.toggle;if(ctx.expanded){toggle.setAttribute('aria-controls',ctx.childBox.id);}}
  const open=el('button','','Open',actions);open.type='button';if(!ctx.compact)open.id=id('sub-open-');open.setAttribute('aria-label','Open '+label+' subagent');open.onclick=ctx.open;
- if((s.access==='write'||diff)&&!window.interspaceAgent?.isResearch?.(s.task_id)){const r=el('button','','Review changes',actions);r.type='button';if(!ctx.compact)r.id=id('review-');r.setAttribute('aria-label','Review '+label+' changes');r.disabled=!window.interspaceReview;r.onclick=()=>window.interspaceReview?.open(s.task_id);}
+ if((s.access==='write'||diff)&&!window.glossatorAgent?.isResearch?.(s.task_id)){const r=el('button','','Review changes',actions);r.type='button';if(!ctx.compact)r.id=id('review-');r.setAttribute('aria-label','Review '+label+' changes');r.disabled=!window.glossatorReview;r.onclick=()=>window.glossatorReview?.open(s.task_id);}
  if(ctx.expanded)card.append(ctx.childBox);
 }
 
-window.interspaceTeam={teamCard,subagentCard};
+window.glossatorTeam={teamCard,subagentCard};
 })();

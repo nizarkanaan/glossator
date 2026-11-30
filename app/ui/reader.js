@@ -3,7 +3,7 @@
    task's corpus. Report text comes from agents and is untrusted: it goes through the text-safe Markdown renderer, and
    everything added here is set with textContent. Matching is exact and local; an unmatched reference says so. */
 (()=>{
-const RC=window.interspaceResearchCards;
+const RC=window.glossatorResearchCards;
 const el=(tag,cls,text,parent)=>{const e=document.createElement(tag);if(cls)e.className=cls;if(text!=null)e.textContent=String(text);if(parent)parent.append(e);return e;};
 const size=b=>!Number.isFinite(b)?'':b<1024?b+' bytes':b<1048576?(b/1024).toFixed(1)+' KB':(b/1048576).toFixed(1)+' MB';
 const HEADING=/^\s*(references|bibliography|works cited|reference list)\s*:?\s*$/i;
@@ -149,5 +149,5 @@ function claimList(container,box,claims){
  }
 }
 
-window.interspaceReader={render,verdictFor};
+window.glossatorReader={render,verdictFor};
 })();

@@ -30,7 +30,7 @@ Final verification:
 - `/usr/bin/python3 -m unittest discover -s tests -q`: **100/100 passed**, Apple Python 3.9.6.
 - One concurrent Apple run failed the existing `test_backend_quit_with_closed_output_stops_active_provider` startup PID-file wait. Its focused rerun and a sequential full Apple suite passed; no timeout was extended and no test was suppressed. The transient failure is retained here rather than treated as a resolved production defect.
 - Final packaged project, team and source UI checks passed. Both light desktop and dark narrow Sources rendering were visually inspected.
-- `python3 scripts/build-macos-app.py`, `codesign --verify --deep --strict dist/Interspace.app`, generated-preview/role checks and `git diff --check` passed. `pilot/runner.py` has no diff from the integrated main baseline.
+- `python3 scripts/build-macos-app.py`, `codesign --verify --deep --strict dist/Glossator.app`, generated-preview/role checks and `git diff --check` passed. `pilot/runner.py` has no diff from the integrated main baseline.
 
 ## Independent review fixes
 

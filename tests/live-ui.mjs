@@ -86,19 +86,19 @@ export default async function check(page,url){
  const errors=[];page.on('pageerror',e=>errors.push(e.message));
  const assert=(v,m)=>{if(!v)throw Error(m);};
  const text=async loc=>(await loc.textContent())||'';
- const root=mkdtempSync(path.join(tmpdir(),'interspace-live-'));
- const child=spawn(process.env.INTERSPACE_PYTHON||'python3',['-c',HARNESS,root],{cwd:process.cwd(),stdio:['pipe','pipe','pipe']});
+ const root=mkdtempSync(path.join(tmpdir(),'glossator-live-'));
+ const child=spawn(process.env.GLOSSATOR_PYTHON||'python3',['-c',HARNESS,root],{cwd:process.cwd(),stdio:['pipe','pipe','pipe']});
  let stderr='';child.stderr.on('data',d=>{stderr+=d;});
  const sent=[],received=[];let drop=null,chain=Promise.resolve(),buffer='';
  child.stdout.on('data',data=>{buffer+=data;let at;while((at=buffer.indexOf('\n'))>=0){const line=buffer.slice(0,at);buffer=buffer.slice(at+1);if(!line.trim())continue;const message=JSON.parse(line);received.push(message);
   if(message.type==='event'&&drop&&drop(message.event))continue;
-  chain=chain.then(()=>page.evaluate(m=>window.interspaceReceive(m),message)).catch(()=>{});}});
+  chain=chain.then(()=>page.evaluate(m=>window.glossatorReceive(m),message)).catch(()=>{});}});
  const until=async(predicate,what,ms=15000)=>{const end=Date.now()+ms;while(Date.now()<end){if(await predicate())return;await page.waitForTimeout(40);}throw Error('Timed out waiting for '+what+(stderr?'\n'+stderr.slice(-2000):''));};
  try{
-  await page.exposeFunction('interspaceLivePost',message=>{sent.push(message);child.stdin.write(JSON.stringify(message)+'\n');});
-  await page.addInitScript(()=>{window.webkit={messageHandlers:{interspace:{postMessage:m=>window.interspaceLivePost(m)}}};});
+  await page.exposeFunction('glossatorLivePost',message=>{sent.push(message);child.stdin.write(JSON.stringify(message)+'\n');});
+  await page.addInitScript(()=>{window.webkit={messageHandlers:{glossator:{postMessage:m=>window.glossatorLivePost(m)}}};});
   await page.goto(url);
-  await page.evaluate(()=>window.interspaceBoot());
+  await page.evaluate(()=>window.glossatorBoot());
   await until(async()=>(await page.locator('#project-picker option').count())===1,'the real state');
   const calls=method=>sent.filter(m=>m.method===method);
   const reply=m=>received.find(r=>r.id===m.id&&!r.type);

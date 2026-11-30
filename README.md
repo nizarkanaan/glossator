@@ -1,10 +1,12 @@
-# Interspace
+# Glossator
 
 A personal observatory for projects, research, knowledge, and specialist AI agents.
 
-**Status: native Mac development app.** Launch `dist/Interspace.app` after [building](app/README.md).
+*Formerly Interspace. On first launch, the app moves your data from `~/Library/Application Support/Interspace` to `~/Library/Application Support/Glossator` and carries over saved research keys.*
+
+**Status: native Mac development app.** Launch `dist/Glossator.app` after [building](app/README.md).
 - **Agents.** Claude Code and Codex run as agents under one Orchestrator; Gemini comes later. Every task is a conversation with the Orchestrator, which can propose a team of subagents on mixed providers. You approve each team before it runs.
-- **Code.** Each writing subagent works in its own copy of the project and commits to its own `interspace/task-…` branch, which you review and merge.
+- **Code.** Each writing subagent works in its own copy of the project and commits to its own `glossator/task-…` branch, which you review and merge.
 - **Research.** Research questions need no project. Agents search scholarly sources with keys you enter yourself, and every saved report can be checked claim by claim against its sources.
 - **Earlier work.** Tasks from the earlier Read-only review and Fix & test modes stay readable but no longer run. The design preview and earlier offline pilot remain separate.
 
@@ -12,7 +14,7 @@ Suggestions and contributions are welcome: open an issue to discuss an idea firs
 
 ## Mac app
 
-Double-click `dist/Interspace.app` and sign in to your providers under **Settings → Providers**. The sidebar switches between **Research** and **Code**:
+Double-click `dist/Glossator.app` and sign in to your providers under **Settings → Providers**. The sidebar switches between **Research** and **Code**:
 - **New research question** or **New code task** starts a task.
 - Your tasks are listed under **Needs you**, **Working** and **Done**, each with its state in words.
 - **Right-click** a task, or press Shift+F10 on it, to open, stop, archive, restore or delete it.
@@ -43,13 +45,13 @@ The preview opens in **Agents → Tasks**. Switch to **Observatory** for the opt
 
 **Role library** contains 23 specialist templates across Discovery, Research, Engineering, Analysis, Review, Writing, and Operations. Read each role playbook, add multiple instances, assign separate sample tasks, or create a custom role. Department filters keep larger teams manageable. The 23 playbooks include 69 seed evaluation scenarios; model evaluations have **not** been run. Custom roles are user-written drafts without reviewed playbooks. This design preview does not execute agents; the separate native app executes only its supported bounded roles.
 
-Earlier conversation previews are preserved in [design/archive](design/archive/README.md). All Interspace project files now live within this repository; the archive is historical. Current sources are the UI in `design/observatory.fragment.html`, the scene in `design/scene/lab-scene.js`, and the role definitions in `design/agents/`.
+Earlier conversation previews are preserved in [design/archive](design/archive/README.md). All Glossator project files now live within this repository; the archive is historical. Current sources are the UI in `design/observatory.fragment.html`, the scene in `design/scene/lab-scene.js`, and the role definitions in `design/agents/`.
 
 ## Intended product
 
 Sample project screens use an illustrative research domain.
 
-Each person installs Interspace on their own machine and uses their own files, projects, and AI connections. Sharing the application does not share a workspace, credentials, or an AI usage allowance.
+Each person installs Glossator on their own machine and uses their own files, projects, and AI connections. Sharing the application does not share a workspace, credentials, or an AI usage allowance.
 
 - Projects connect research questions, papers, hypotheses, experiments, files, and decisions.
 - Configurable specialist agents have explicit tools, context, outputs, and run limits.

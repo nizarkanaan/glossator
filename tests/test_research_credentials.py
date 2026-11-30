@@ -90,7 +90,7 @@ class ValidationTests(unittest.TestCase):
 
 
 class StoredValueTests(unittest.TestCase):
-    """A Keychain item edited outside Interspace (Keychain Access) is checked again when it is read."""
+    """A Keychain item edited outside Glossator (Keychain Access) is checked again when it is read."""
 
     def test_a_stored_key_that_is_no_longer_valid_is_refused_without_repeating_it(self):
         channel = FakeChannel()

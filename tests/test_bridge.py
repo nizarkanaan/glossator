@@ -157,8 +157,8 @@ class SwiftContractTests(unittest.TestCase):
 
     def test_keychain_settings_and_handshake(self):
         swift = (ROOT / 'app/macos/main.swift').read_text()
-        for text in ('"app.interspace.research"', 'kSecAttrAccessibleWhenUnlockedThisDeviceOnly',
-                     'kSecAttrSynchronizable as String: kCFBooleanFalse', '64 * 1024', '"Interspace: \\(title)"',
+        for text in ('"app.glossator.research"', 'kSecAttrAccessibleWhenUnlockedThisDeviceOnly',
+                     'kSecAttrSynchronizable as String: kCFBooleanFalse', '64 * 1024', '"Glossator: \\(title)"',
                      '["type": "bridge_hello", "keychain": 1, "save_panel": 1, "pdf_text": 1]',
                      '"semantic_scholar"', '"openalex"', '"crossref_email"', '"unpaywall_email"',
                      'bridgeTypes.contains(type)', 'appDataFile(path)'):

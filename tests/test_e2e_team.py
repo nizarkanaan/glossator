@@ -7,7 +7,7 @@ provider registry, runtimes, MCP bridge, task workspaces and merge all run as in
 The flow (orchestration.md): New task -> Orchestrator session on Claude (routing.orchestrator) -> `propose_team`
 (a Claude implementer with write access, a Codex reviewer with read access, both the routing defaults) -> the
 user approves -> both children run at once in their own clones -> the implementer's edit lands on its
-`interspace/task-…` branch, the reviewer's write is refused -> `wait_for` returns both reports wrapped as
+`glossator/task-…` branch, the reviewer's write is refused -> `wait_for` returns both reports wrapped as
 untrusted content -> the Orchestrator synthesises -> Review changes merges the implementer's branch into a branch
 that is not checked out.
 """
@@ -52,8 +52,8 @@ def claude_text(text):
 
 
 def bridged(name, arguments, tool_use_id):
-    """The CLI asks permission for an Interspace tool, then calls it over MCP (the real bridge)."""
-    return [{'ask': {'tool_name': 'mcp__interspace__' + name, 'input': arguments, 'tool_use_id': tool_use_id,
+    """The CLI asks permission for an Glossator tool, then calls it over MCP (the real bridge)."""
+    return [{'ask': {'tool_name': 'mcp__glossator__' + name, 'input': arguments, 'tool_use_id': tool_use_id,
                      'no_result': True}},
             {'mcp_call': {'name': name, 'arguments': arguments, 'tool_use_id': tool_use_id}}]
 
@@ -115,14 +115,14 @@ class EndToEndTeamTests(unittest.TestCase):
             {'init': {}},
             {'touch': implementer_started},
             {'wait_file': reviewer_started},  # Both members must be running at once.
-            # Interspace's own edit tool, served by the bridge (Claude Code's Edit is never offered).
-            {'ask': {'tool_name': 'mcp__interspace__edit_file', 'tool_use_id': 'toolu_edit', 'mcp': True,
+            # Glossator's own edit tool, served by the bridge (Claude Code's Edit is never offered).
+            {'ask': {'tool_name': 'mcp__glossator__edit_file', 'tool_use_id': 'toolu_edit', 'mcp': True,
                      'input': {'file_path': 'main.py', 'old_string': 'print(1)', 'new_string': 'print(2)'}}},
             claude_text('Implemented: main.py now prints 2.'),
             claude_result(300, 40)]
         (self.root / 'claude.json').write_text(json.dumps({'by_prompt': [
             {'contains': 'You are the Orchestrator', 'turns': [orchestrator]},
-            {'contains': 'edit them with the Interspace tools', 'turns': [implementer]}]}))
+            {'contains': 'edit them with the Glossator tools', 'turns': [implementer]}]}))
         change = {'path': '$cwd/main.py', 'kind': {'type': 'update', 'move_path': None},
                   'diff': '@@ -1 +1 @@\n-print(1)\n+print(3)\n'}
         reviewer = [
@@ -210,7 +210,7 @@ class EndToEndTeamTests(unittest.TestCase):
         # The reviewer ran Codex in the read-only sandbox, with read-only developer instructions.
         start = next(e['in']['params'] for e in self.logged(self.codex_log)
                      if 'in' in e and e['in'].get('method') == 'thread/start')
-        self.assertEqual(start['permissions'], 'interspace-read')
+        self.assertEqual(start['permissions'], 'glossator-read')
         self.assertIn('read-only', start['developerInstructions'])
         self.assertNotIn('Orchestrator', start['developerInstructions'])
 
@@ -219,7 +219,7 @@ class EndToEndTeamTests(unittest.TestCase):
 
         # The implementer's edit is committed on its own branch; the user's checkout is untouched.
         branch = implementer['agent']['workspaces'][project_id]['target_branch']
-        self.assertEqual(branch, 'interspace/task-' + implementer['id'][:8])
+        self.assertEqual(branch, 'glossator/task-' + implementer['id'][:8])
         self.assertEqual(self.git('show', branch + ':main.py'), 'print(2)\n')
         self.assertEqual((self.repo / 'main.py').read_text(), 'print(1)\n')
         self.assertEqual(self.git('rev-parse', '--abbrev-ref', 'HEAD').strip(), 'main')

@@ -77,7 +77,7 @@ class Source:
             value = compute()
         except (KeyError, IndexError, TypeError, AttributeError, ET.ParseError):
             # Upstream JSON or XML that did not fit the documented shape.
-            raise http.BadResponse('%s sent a reply Interspace could not read.' % self.title) from None
+            raise http.BadResponse('%s sent a reply Glossator could not read.' % self.title) from None
         if self.cache is not None:
             self.cache.put(self.name, method, args, value)
         return value
@@ -147,7 +147,7 @@ class Source:
         except ValueError as error:
             return dict(row, state='error', detail=str(error))
         except (KeyError, IndexError, TypeError, AttributeError, ET.ParseError):
-            return dict(row, state='error', detail='%s sent a reply Interspace could not read.' % self.title)
+            return dict(row, state='error', detail='%s sent a reply Glossator could not read.' % self.title)
         return dict(row, state='ready')
 
     # Hooks a source implements for its capabilities ----------------------

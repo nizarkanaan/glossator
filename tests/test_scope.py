@@ -40,7 +40,7 @@ class Fixture(unittest.TestCase):
         self.addCleanup(temp.cleanup)
         self.base = Path(os.path.realpath(temp.name))
         self.home = self.base / 'home'
-        self.app_data = self.home / 'Library/Application Support/Interspace'
+        self.app_data = self.home / 'Library/Application Support/Glossator'
         self.root = self.app_data / 'workspaces' / TASK / PID
         self.other_task_root = self.app_data / 'workspaces' / ('9' * 32) / PID
         self.tmp = self.base / 'runtime-tmp'
@@ -439,9 +439,9 @@ class NetworkAndSearchTests(Fixture):
 
 class McpDecisionTests(Fixture):
     def test_own_server_and_sharing_tools_are_denied(self):
-        self.assertDecision(self.decide({'category': 'mcp', 'server': 'interspace', 'tool': 'scope_update'}),
+        self.assertDecision(self.decide({'category': 'mcp', 'server': 'glossator', 'tool': 'scope_update'}),
                             'deny', 'always_deny.scope_self_edit')
-        self.assertDecision(self.decide({'category': 'mcp', 'server': 'interspace', 'tool': 'read_page'}),
+        self.assertDecision(self.decide({'category': 'mcp', 'server': 'glossator', 'tool': 'read_page'}),
                             'deny', 'policy.invalid_request')
         self.assertDecision(self.decide({'category': 'mcp', 'server': 'other', 'tool': 'share_doc'}),
                             'deny', 'always_deny.sharing')

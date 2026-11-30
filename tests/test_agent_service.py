@@ -177,7 +177,7 @@ class AgentMethodTests(ApplicationCase):
         self.assertTrue(replay['complete'])
         diff = [e for e in streamed if e['kind'] == 'diff'][0]['data']
         branch = diff['workspace']['branch']
-        self.assertEqual(branch, 'interspace/task-' + task_id[:8])
+        self.assertEqual(branch, 'glossator/task-' + task_id[:8])
         self.assertEqual(subprocess.run(['git', '-C', str(self.repo), 'rev-parse', '--abbrev-ref', 'HEAD'],
                                         capture_output=True, text=True).stdout.strip(), 'main')
         self.assertEqual(subprocess.run(['git', '-C', str(self.repo), 'show-ref', '--verify', '--quiet', 'refs/heads/' + branch]).returncode, 0)

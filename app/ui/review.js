@@ -33,7 +33,7 @@ const STYLE=`#review-view{display:grid;gap:14px;min-width:0;max-width:1280px;col
 
 function style(){if(document.getElementById('review-style'))return;const s=el('style',null,STYLE);s.id='review-style';document.head.append(s);}
 function request(method,params){
- const send=host?.request||window.interspaceRequest;
+ const send=host?.request||window.glossatorRequest;
  if(!send)return Promise.reject(new Error('Review is not connected to the backend.'));
  return send(method,params,{manual:true});
 }
@@ -142,7 +142,7 @@ function render(focusHeading,focusResult){
  else if(focusHeading)h.focus();
 }
 
-window.interspaceReview={init(options){host=options||null;},
+window.glossatorReview={init(options){host=options||null;},
  open(taskId,options){open(taskId,options);host?.show?.();if(!current?.loading)return;root()?.querySelector('h2')?.focus();},
  merged:taskId=>merges.get(taskId)||null};
 })();

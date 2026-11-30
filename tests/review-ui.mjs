@@ -7,18 +7,18 @@ export default async function check(page){
  const errors=[];page.on('pageerror',e=>errors.push(e.message));
  const assert=(v,m)=>{if(!v)throw Error(m);};
  const ui=p=>pathToFileURL(path.resolve('app/ui',p)).href;
- const harness=path.join(mkdtempSync(path.join(tmpdir(),'interspace-review-ui-')),'review.html');
+ const harness=path.join(mkdtempSync(path.join(tmpdir(),'glossator-review-ui-')),'review.html');
  writeFileSync(harness,`<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="${ui('desk.css')}"></head><body><main id="review-view"></main><script src="${ui('review.js')}"></script></body></html>`);
  await page.goto(pathToFileURL(harness).href);
  const HEAD='abc12345'.repeat(5),BASE='0123abcd'.repeat(5);
- const summary={branch:'interspace/task-aaaaaaaa',base_commit:BASE,head_commit:HEAD,truncated:false,files:[
+ const summary={branch:'glossator/task-aaaaaaaa',base_commit:BASE,head_commit:HEAD,truncated:false,files:[
   {path:'src/parser.py',change:'modify',old_path:null,additions:3,deletions:1,binary:false},
   {path:'docs/new.md',change:'rename',old_path:'docs/old.md',additions:0,deletions:0,binary:false},
   {path:'<img src=x onerror="window.pwned=1">.png',change:'add',old_path:null,additions:null,deletions:null,binary:true}],
   patch:'diff --git a/src/parser.py b/src/parser.py\n--- a/src/parser.py\n+++ b/src/parser.py\n@@ -1,2 +1,4 @@\n-old\n+new <script>window.pwned=2</script>\n+two\n+three\n ctx\n'};
  await page.evaluate(({summary})=>{
-  const f=window.reviewFixture={requests:[],hold:{},held:[],answers:{review_summary:()=>summary,review_branches:()=>({branches:['dev','interspace/task-aaaaaaaa','main','release'],current:'main'})}};
-  window.interspaceReview.init({request(method,params,options){
+  const f=window.reviewFixture={requests:[],hold:{},held:[],answers:{review_summary:()=>summary,review_branches:()=>({branches:['dev','glossator/task-aaaaaaaa','main','release'],current:'main'})}};
+  window.glossatorReview.init({request(method,params,options){
    f.requests.push({method,params,options});
    return new Promise((resolve,reject)=>{
     const answer=()=>{try{const r=f.answers[method](params);r instanceof Error?reject(r):resolve(r);}catch(e){reject(e);}};
@@ -32,12 +32,12 @@ export default async function check(page){
  const answer=(method,body)=>page.evaluate(({method,body})=>{window.reviewFixture.answers[method]=()=>body&&body.error?new Error(body.error):body;},{method,body});
 
  // Opening loads the summary and the branches, then shows files, counts and the diff as text.
- await page.evaluate(()=>window.interspaceReview.open('t1',{project_id:'p1'}));
+ await page.evaluate(()=>window.glossatorReview.open('t1',{project_id:'p1'}));
  await page.locator('#review-merge').waitFor();
  assert((await req('review_summary'))[0].params.task_id==='t1','Summary not requested for t1');
  assert((await req('review_branches'))[0].params.project_id==='p1','Branches not requested for p1');
  const shown=await text();
- for(const part of ['Review changes','interspace/task-aaaaaaaa','src/parser.py','+3','−1','docs/old.md → docs/new.md','binary','3 files changed'])assert(shown.includes(part),'Missing '+part+': '+shown);
+ for(const part of ['Review changes','glossator/task-aaaaaaaa','src/parser.py','+3','−1','docs/old.md → docs/new.md','binary','3 files changed'])assert(shown.includes(part),'Missing '+part+': '+shown);
  assert(await page.evaluate(()=>document.activeElement?.tagName)==='H2','Heading not focused on open');
 
  // Backend text is never markup.
@@ -76,7 +76,7 @@ export default async function check(page){
  let out=await runMerge({status:'conflict',merge_commit:null,conflicts:['src/parser.py','<b>x</b>'],detail:'The merge into dev conflicts, so nothing was changed.'});
  assert(out.includes('Conflicts. Nothing was changed.')&&out.includes('src/parser.py')&&out.includes('<b>x</b>'),'Conflict result missing: '+out);
  assert(await view.locator('.review-result li').count()===2&&await view.locator('.review-result b').count()===0,'Conflict paths wrong');
- out=await runMerge({status:'dirty',merge_commit:null,conflicts:[],detail:'main is checked out in your working copy, so Interspace leaves it alone.'});
+ out=await runMerge({status:'dirty',merge_commit:null,conflicts:[],detail:'main is checked out in your working copy, so Glossator leaves it alone.'});
  assert(out.includes('Not merged.')&&out.includes('checked out in your working copy'),'Dirty result missing');
  out=await runMerge({error:'Git failed: something.'});
  assert(out.includes('Git failed: something.')&&await view.locator('[role="alert"]').count()===1,'Error not shown');
@@ -88,27 +88,27 @@ export default async function check(page){
  assert((await req('review_summary')).length===before+1,'Stale reload did not refetch the summary');
 
  // A late reply for an earlier task never overwrites the open one.
- await page.evaluate(()=>{window.reviewFixture.hold.review_summary=true;window.interspaceReview.open('t-old',{project_id:'p1'});});
+ await page.evaluate(()=>{window.reviewFixture.hold.review_summary=true;window.glossatorReview.open('t-old',{project_id:'p1'});});
  await page.evaluate(()=>{window.reviewFixture.hold.review_summary=false;});
- await answer('review_summary',{...summary,branch:'interspace/task-bbbbbbbb',files:[],patch:''});
- await page.evaluate(()=>window.interspaceReview.open('t2',{project_id:'p1'}));
+ await answer('review_summary',{...summary,branch:'glossator/task-bbbbbbbb',files:[],patch:''});
+ await page.evaluate(()=>window.glossatorReview.open('t2',{project_id:'p1'}));
  await page.locator('#review-into').waitFor();
  await answer('review_summary',summary);
  await page.evaluate(()=>window.reviewFixture.held.splice(0).forEach(f=>f()));
  await page.waitForTimeout(50);
  out=await text();
- assert(out.includes('interspace/task-bbbbbbbb')&&out.includes('No changes on this branch.'),'Late reply overwrote the open task: '+out);
+ assert(out.includes('glossator/task-bbbbbbbb')&&out.includes('No changes on this branch.'),'Late reply overwrote the open task: '+out);
  assert(await page.locator('#review-merge').isDisabled(),'Merge enabled with no changes');
 
  // Load failure is shown, never a blank view.
  await answer('review_summary',{error:'This task has not published a branch yet.'});
- await page.evaluate(()=>window.interspaceReview.open('t3',{project_id:'p1'}));
+ await page.evaluate(()=>window.glossatorReview.open('t3',{project_id:'p1'}));
  await page.locator('.review-error').waitFor();
  assert((await text()).includes('This task has not published a branch yet.'),'Load error missing');
 
  // Light and dark, 320 to 1280 wide, without horizontal overflow.
  await answer('review_summary',{...summary,files:[...summary.files,{path:'a/very/long/path/'.repeat(12)+'file.py',change:'modify',old_path:null,additions:1,deletions:1,binary:false}],patch:summary.patch+'+'+'x'.repeat(400)+'\n'});
- await page.evaluate(()=>window.interspaceReview.open('t1',{project_id:'p1'}));
+ await page.evaluate(()=>window.glossatorReview.open('t1',{project_id:'p1'}));
  await page.locator('#review-merge').waitFor();
  await answer('review_merge',{status:'conflict',merge_commit:null,conflicts:['a/very/long/path/'.repeat(12)+'file.py'],detail:'Conflicts.'});
  await page.locator('#review-merge').click();await page.locator('.review-result[data-status="conflict"]').waitFor();

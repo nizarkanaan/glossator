@@ -90,7 +90,7 @@ export default async function check(page,url){
   ['user_u3','Team approved · Claude extractor, Codex extractor, Codex reviewer finished · recorded 12 evidence values · 5 steps']]){
   const t=await text(line(k));assert(t.startsWith(want),'Work line '+k+': '+t);
  }
- assert(await page.evaluate(()=>window.interspaceStream.folded('R'))===16,'Folded steps: '+await page.evaluate(()=>window.interspaceStream.folded('R')));
+ assert(await page.evaluate(()=>window.glossatorStream.folded('R'))===16,'Folded steps: '+await page.evaluate(()=>window.glossatorStream.folded('R')));
  // The note beside the switch says how many steps Simple folded, and the switch group points to it. In the split
  // reader both sit in the top bar; in a narrow window the note moves with the switch, above the stream.
  const note=page.locator('#agent-detail-note');
@@ -292,13 +292,13 @@ export default async function check(page,url){
  // A reply of exactly 600 characters is not long, and a pending or failed message is never cut.
  assert((await whole('msg_1'))?.more===0,'A 600-character reply was cut');
  assert((await whole('msg_1@u4'))?.more===0,'The newest long reply was cut');
- await page.evaluate(t=>window.interspaceStream.optimistic('X',t,'c1'),'y'.repeat(700));
+ await page.evaluate(t=>window.glossatorStream.optimistic('X',t,'c1'),'y'.repeat(700));
  await page.waitForFunction(()=>document.querySelector('#agent-stream>[data-item="client:c1"]'));
  assert((await whole('client:c1'))?.more===0,'A pending message was cut');
  // A message still sending, or not sent, starts no newer turn: the reply just read stays whole until the server takes
  // the next message.
  assert((await whole('msg_1@u4'))?.more===0,'The newest reply was cut while a message was sending');
- await page.evaluate(()=>window.interspaceStream.failed('X','c1','Offline'));
+ await page.evaluate(()=>window.glossatorStream.failed('X','c1','Offline'));
  await page.waitForFunction(()=>/Not sent: Offline/.test(document.querySelector('#agent-stream>[data-item="client:c1"]').textContent));
  assert((await whole('client:c1'))?.more===0,'A failed message was cut');
  assert((await whole('msg_1@u4'))?.more===0,'The newest reply was cut beside a message not sent');
@@ -338,10 +338,10 @@ export default async function check(page,url){
  await page.waitForFunction(()=>document.querySelector('#more-T-msg_t1')?.getAttribute('aria-expanded')==='false');
  assert(same(await tableCut('msg_t1'),T_CUT)&&await active()==='more-T-msg_t1','Table reply after Show less: '+JSON.stringify(await tableCut('msg_t1')));
  const fitsT=await fit(page,'simple-view-table',async()=>{if(await heading()!==T_TITLE)await openTask('T',T_TITLE);await top('msg_t1').locator('.table-wrap').waitFor();},false,[320,390,600]);
- await page.evaluate(()=>window.interspaceDisplay.setDetail('detailed'));
+ await page.evaluate(()=>window.glossatorDisplay.setDetail('detailed'));
  await page.waitForFunction(()=>!document.querySelector('#agent-stream .more'));
  assert(await whole('msg_t1')&&await top('msg_t1').locator('tbody tr').count()===8,'Table reply cut in Detailed: '+JSON.stringify(await tableCut('msg_t1')));
- await page.evaluate(()=>window.interspaceDisplay.setDetail('simple'));
+ await page.evaluate(()=>window.glossatorDisplay.setDetail('simple'));
  await page.waitForFunction(()=>document.querySelector('#more-T-msg_t1'));
  assert(same(await tableCut('msg_t1'),T_CUT),'Table reply not cut again in Simple: '+JSON.stringify(await tableCut('msg_t1')));
 
@@ -350,7 +350,7 @@ export default async function check(page,url){
  await openTask('R',R_TITLE);
  await page.waitForFunction(()=>document.querySelector('#work-R-user_u1')?.getAttribute('aria-expanded')==='true');
  assert(await whole('msg_b')&&await page.locator('#more-R-msg_b').getAttribute('aria-expanded')==='true','Whole reply closed');
- await page.evaluate(()=>window.interspaceDisplay.setDetail('detailed'));
+ await page.evaluate(()=>window.glossatorDisplay.setDetail('detailed'));
  await page.waitForFunction(()=>!document.querySelector('#agent-stream .work-line'));
  assert(await page.locator('#agent-stream .in-work').count()===0,'Stale in-work in Detailed');
  assert(await note.isHidden(),'Note shown in Detailed: '+await text(note));
@@ -358,7 +358,7 @@ export default async function check(page,url){
  {const c=await cite.evaluate(n=>({report:n.classList.contains('citation-report'),pointer:n.classList.contains('citation-pointer'),rows:n.querySelectorAll('.reference').length}));
   assert(c.report&&!c.pointer&&c.rows===3&&await stream.locator('.citation-pointer').count()===0,'Detailed citation report: '+JSON.stringify(c));}
  for(const k of ['user_u1','msg_b','msg_c'])assert((await whole(k))?.more===0,k+' cut in Detailed');
- await page.evaluate(()=>window.interspaceDisplay.setDetail('simple'));
+ await page.evaluate(()=>window.glossatorDisplay.setDetail('simple'));
  await page.waitForFunction(()=>document.querySelector('#agent-stream .work-line'));
  assert(await details.getAttribute('aria-expanded')==='true','Opened line not kept across Detailed');
  assert(await note.isVisible()&&(await text(note))==='16 steps folded','Note back in Simple: '+await text(note));
@@ -389,7 +389,7 @@ export default async function check(page,url){
  // The display switches still decide what is counted: with Thinking hidden, R's reasoning step is not folded or counted.
  const thinking=async value=>{
   await page.locator('[data-view=settings]').click();await page.locator('#display-thinking-'+value).check();
-  await page.waitForFunction(v=>window.rFixture.requests.filter(r=>r.method==='display_update').at(-1)?.params.display.thinking===v&&window.interspaceDisplay.get().thinking===v,value);
+  await page.waitForFunction(v=>window.rFixture.requests.filter(r=>r.method==='display_update').at(-1)?.params.display.thinking===v&&window.glossatorDisplay.get().thinking===v,value);
   await openTask('R',R_TITLE);
  };
  await thinking('hidden');

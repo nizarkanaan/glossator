@@ -215,7 +215,7 @@ class ResearchKeySafetyTests(e2e.EndToEndTeamTests):
         replies = [e['mcp_reply']['content'][0]['text'] for e in self.logged(self.claude_log) if 'mcp_reply' in e]
         self.assertEqual(len(replies), 4)
         self.assertTrue(all(r.startswith('<untrusted-content>') for r in replies[:3]))
-        self.assertIn('"saved": "report.md"', replies[3])  # save_report writes; its reply is Interspace's own.
+        self.assertIn('"saved": "report.md"', replies[3])  # save_report writes; its reply is Glossator's own.
         report = self.events(task_id, 'citation_report')[0]['data']
         self.assertEqual(report['summary'], {'verified': 1, 'mismatch': 0, 'not_found': 1, 'retracted': 0,
                                              'unchecked': 0})

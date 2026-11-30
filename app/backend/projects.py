@@ -102,7 +102,7 @@ def register(state, source, storage):
         raise ValueError('Enter a repository folder path.')
     source = Path(source).expanduser().resolve()
     if not source.is_dir() or storage.is_relative_to(source) or source.is_relative_to(storage):
-        raise ValueError('Choose a Git repository separate from Interspace app data.')
+        raise ValueError('Choose a Git repository separate from Glossator app data.')
     # A nested folder must not accidentally identify a different scope of the same repo.
     root = Path(runner.git(source,'rev-parse','--show-toplevel').decode().strip()).resolve()
     if source != root:

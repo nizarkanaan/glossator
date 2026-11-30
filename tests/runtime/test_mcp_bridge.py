@@ -1,4 +1,4 @@
-"""The Interspace MCP bridge: MCP over the backend socket, routing to RunContext.orchestrate, and the stdio relay.
+"""The Glossator MCP bridge: MCP over the backend socket, routing to RunContext.orchestrate, and the stdio relay.
 
 No provider is started. The relay test starts the bridge script itself as a local process; nothing touches the
 network.
@@ -96,7 +96,7 @@ class ServerConfigTests(BridgeCase):
     def test_server_config_is_provider_neutral_and_private(self):
         bridge = self.start()
         server = bridge.server
-        self.assertEqual(server['name'], 'interspace')
+        self.assertEqual(server['name'], 'glossator')
         self.assertEqual(server['command'], sys.executable)
         self.assertEqual(server['args'], ['-I', str(Path(mcp_bridge.__file__).resolve())])
         self.assertEqual(set(server['env']), {mcp_bridge.SOCKET_ENV, mcp_bridge.TOKEN_ENV})
@@ -214,7 +214,7 @@ class ProtocolTests(BridgeCase):
         init = client.call('initialize', {'protocolVersion': '2025-03-26', 'capabilities': {},
                                           'clientInfo': {'name': 'codex', 'version': '1'}})
         self.assertEqual(init['result']['protocolVersion'], '2025-03-26')
-        self.assertEqual(init['result']['serverInfo']['name'], 'interspace')
+        self.assertEqual(init['result']['serverInfo']['name'], 'glossator')
         self.assertIn('tools', init['result']['capabilities'])
         client.send({'jsonrpc': '2.0', 'method': 'notifications/initialized'})
         self.assertEqual(client.call('ping')['result'], {})

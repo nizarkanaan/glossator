@@ -1,4 +1,4 @@
-# Interspace project guidance
+# Glossator project guidance
 
 This repository contains the design prototype, an offline pilot and a native Mac application in `app/`. The app is becoming a **multi-provider agent workspace**: Claude and Codex (Gemini later) run as agents under one Orchestrator, which proposes teams of subagents on mixed providers that run in parallel. See the multi-provider section below.
 
@@ -10,10 +10,10 @@ The user approved `docs/superpowers/plans/2026-11-15-multi-provider.md`. It repl
 
 - **One task type.** Every new task is a conversation with the Orchestrator agent. The Read-only review and Fix & test (Python) modes, the Observatory, Workspace advice, project conversation and connected apps (Notion, GitHub, Google Drive, Zotero) are removed. Earlier tasks stay readable and never run again.
 - **Teams need approval.** The Orchestrator proposes a team: role, brief, provider, model and read or write access per subagent. The user's per-role routing defaults apply unless the Orchestrator suggests otherwise with a reason. Nothing runs until the user approves the team, edits included. Edits invalidate the proposal.
-- **Workspace access like Codex auto mode.** Each agent works in its own isolated local clone of the project, published to the user's repository only as its own `interspace/task-…` branch. Read roles get no write or writing-command permissions. Claude agents may write inside their own workspace through scope-decided permission prompts, like Codex `workspace-write`; the earlier Claude read-only rule is retired.
+- **Workspace access like Codex auto mode.** Each agent works in its own isolated local clone of the project, published to the user's repository only as its own `glossator/task-…` branch. Read roles get no write or writing-command permissions. Claude agents may write inside their own workspace through scope-decided permission prompts, like Codex `workspace-write`; the earlier Claude read-only rule is retired.
 - **Merge is explicit.** Changes reach the user's branches only through the explicit **Merge** action, which runs in a temporary worktree, never touches the checked-out branch or working files, never forces, and reports conflicts.
-- **One scope approval per task.** Inside the scope agents act without asking; outside it, that task alone pauses and asks (Allow once, Add to scope, Deny). Command network is off by default and asks per host. MCP tools other than Interspace's own always ask.
-- **Always deny:** credential files and the Keychain (the sandbox may not block every read; see the contracts), sandbox or approval bypass modes (never Codex `danger-full-access` or `--dangerously-bypass-approvals-and-sandbox`, never Claude `bypassPermissions`), privilege escalation, writes outside the task workspace, Interspace's own app data, and an agent editing its own scope, budget or team.
+- **One scope approval per task.** Inside the scope agents act without asking; outside it, that task alone pauses and asks (Allow once, Add to scope, Deny). Command network is off by default and asks per host. MCP tools other than Glossator's own always ask.
+- **Always deny:** credential files and the Keychain (the sandbox may not block every read; see the contracts), sandbox or approval bypass modes (never Codex `danger-full-access` or `--dangerously-bypass-approvals-and-sandbox`, never Claude `bypassPermissions`), privilege escalation, writes outside the task workspace, Glossator's own app data, and an agent editing its own scope, budget or team.
 - **Many tasks at once.** Up to 4 agent runs in parallel by default (changeable); subagents each take a run slot. Writes to the user's repository (cloning, branch publishing, merge) are serialised by project locks.
 - **Providers use the user's own sign-ins.** Codex signs in to an app-owned `CODEX_HOME`; Claude uses the user's `claude` sign-in. Gemini waits for the user's choice (`agy` with a Google account for read roles, or a paid API key). Real sign-ins and real model calls during development need the user's explicit approval at the time.
 
@@ -21,10 +21,10 @@ Kept: an approval binds the exact scope and team, enforced at the execution boun
 
 ## Research workspace (approved 2026-11-19, being built)
 
-The user approved `docs/superpowers/plans/2026-11-19-research-workspace.md`: Interspace becomes a research environment that keeps coding. Contracts: `docs/superpowers/specs/research/`.
+The user approved `docs/superpowers/plans/2026-11-19-research-workspace.md`: Glossator becomes a research environment that keeps coding. Contracts: `docs/superpowers/specs/research/`.
 
-- **Research sources with the user's own keys.** Semantic Scholar, OpenAlex, arXiv, Crossref and Unpaywall first; more sources later through the same module shape. Keys and contact emails live only in the macOS Keychain (service `app.interspace.research`) through the Swift bridge. They never reach agents, the UI, logs, audit, events, state, cache files or git.
-- **Only the backend calls research APIs**, over https to each source's fixed hosts. Agents get read-only research tools through Interspace's MCP bridge, every call is decided by the task scope's `research` sources (allow, ask or off) and audited without its query text, and all results are untrusted content rendered as text.
+- **Research sources with the user's own keys.** Semantic Scholar, OpenAlex, arXiv, Crossref and Unpaywall first; more sources later through the same module shape. Keys and contact emails live only in the macOS Keychain (service `app.glossator.research`) through the Swift bridge. They never reach agents, the UI, logs, audit, events, state, cache files or git.
+- **Only the backend calls research APIs**, over https to each source's fixed hosts. Agents get read-only research tools through Glossator's MCP bridge, every call is decided by the task scope's `research` sources (allow, ask or off) and audited without its query text, and all results are untrusted content rendered as text.
 - **Citations are checked, not trusted.** The deterministic citation checker reports each reference as verified, mismatch, not found, retracted or unchecked. Agents must not cite papers they did not retrieve, and must run it before an answer that cites papers. Nothing claims verification the checker did not report.
 - **Tasks without a project** are research-only: read members, no workspace, no file or command tools. Their report and verified BibTeX are saved in app data and leave it only through a user-driven save panel.
 - Routine tests use recorded fixtures and fake HTTP, never the network. Live calls with the user's keys need the user's approval at the time. Research calls cost no tokens; show call counts, never money.
@@ -52,7 +52,7 @@ The design preview under `design/` is a separate throwaway prototype. Its source
 
 ## Engineering conventions
 
-Use `interspace/` for new branch names, following the user's naming preference. No `claude/` branch names and no AI co-author trailers in commits.
+Use `glossator/` for new branch names, following the user's naming preference. No `claude/` branch names and no AI co-author trailers in commits.
 
 Parallel work follows the plan's working rules: one session and git worktree per stream, a declared set of owned files, and one owner per shared file per wave (`service.py`, `scheduler.py`, `index.html`, `app.js`, `main.swift`). A stream that needs a change outside its files, or to a frozen contract, asks the coordinator. Routine tests use fake CLIs and a fake runtime; never the user's real accounts.
 

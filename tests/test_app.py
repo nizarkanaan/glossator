@@ -16,7 +16,7 @@ sys.path.insert(0, str(ROOT / 'tests'))
 from codex_auth import AuthError, CodexAuth
 from service import Application
 
-WARM_ENV = 'INTERSPACE_FAKE_WARM_UP'
+WARM_ENV = 'GLOSSATOR_FAKE_WARM_UP'
 
 
 def fake_header():

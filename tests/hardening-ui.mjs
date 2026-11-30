@@ -21,7 +21,7 @@ export default async function check(page,url){
    // Detailed: these checks need the full team and subagent cards, which the default Simple conversation folds.
    state:()=>({version:4,projects:[project],project_id:'p1',project:'Fixture project',task_id:null,task:null,tasks:f.rows,active:null,error:'',scheduler:f.scheduler,display:{detail:'detailed'}}),
    events(p){const events=(f.history[p.task_id]||[]).filter(e=>e.seq>p.after_seq);return {events,last_seq:events.length?events.at(-1).seq:p.after_seq,complete:true};}};
-  window.webkit={messageHandlers:{interspace:{postMessage(r){
+  window.webkit={messageHandlers:{glossator:{postMessage(r){
    f.requests.push(r);const p=r.params||{};let result={};
    if(r.method==='state')result=f.state();
    else if(r.method==='providers_list')result=providers;
@@ -29,13 +29,13 @@ export default async function check(page,url){
    else if(r.method==='task_events')result=f.events(p);
    else if(r.method==='scope_get')result={scope:{...scope,task_id:p.task_id},scope_digest:'sha256:aa',scope_approval:{v:1,scope_version:1,scope_digest:'sha256:aa',approved_at:'2026-11-15T09:00:00.000Z',by:'user'}};
    else if(r.method==='team_answer')result={status:'approved'};
-   queueMicrotask(()=>window.interspaceReceive({id:r.id,result}));
+   queueMicrotask(()=>window.glossatorReceive({id:r.id,result}));
   }}}};
-  window.interspaceReceive({type:'state',state:f.state()});
-  window.interspaceProviders.load();
+  window.glossatorReceive({type:'state',state:f.state()});
+  window.glossatorProviders.load();
  });
  const ev=(task,seq,kind,data,extra={})=>({v:1,task_id:task,project_id:'p1',seq,at:'2026-11-15T10:00:00.000Z',kind,turn_id:'u1',item_id:null,data,...extra});
- const push=events=>page.evaluate(list=>{for(const event of list)window.interspaceReceive({type:'event',event});},events);
+ const push=events=>page.evaluate(list=>{for(const event of list)window.glossatorReceive({type:'event',event});},events);
  const req=method=>page.evaluate(m=>window.hardFixture.requests.filter(r=>r.method===m).map(r=>r.params),method);
  const status=(task,seq,state)=>ev(task,seq,'status',{state,detail:'',queue_position:null,reason:null},{turn_id:null});
  const dupIds=()=>page.evaluate(()=>{const seen=new Map();for(const e of document.querySelectorAll('[id]'))seen.set(e.id,(seen.get(e.id)||0)+1);return [...seen].filter(([,n])=>n>1).map(([id])=>id);});

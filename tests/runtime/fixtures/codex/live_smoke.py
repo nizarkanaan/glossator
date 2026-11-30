@@ -1,12 +1,12 @@
 """Opt-in live smoke test of the Codex runtime against the real `codex app-server`.
 
 Not part of the routine suite: unittest discovery never imports this file (it is not named test*.py), and it
-refuses to run unless INTERSPACE_LIVE_CODEX=1. Run it only with the user's explicit approval at the time:
+refuses to run unless GLOSSATOR_LIVE_CODEX=1. Run it only with the user's explicit approval at the time:
 
-    INTERSPACE_LIVE_CODEX=1 INTERSPACE_CODEX_HOME=<app-owned home, signed in> \
+    GLOSSATOR_LIVE_CODEX=1 GLOSSATOR_CODEX_HOME=<app-owned home, signed in> \
         python3 tests/runtime/fixtures/codex/live_smoke.py [--handshake-only]
 
-`--handshake-only` starts the session (initialize, account/read, thread/start with the Interspace sandbox
+`--handshake-only` starts the session (initialize, account/read, thread/start with the Glossator sandbox
 profile) and stops: no model call. Without it, one short model turn runs in a throwaway git repository and
 asks for one command; every event is printed. Nothing else is touched.
 """
@@ -31,7 +31,7 @@ class PrintingContext:
         self.workspaces = {'p1': workspace}
         self.primary_workspace = workspace
         self.scope = {'web_search': 'deny'}
-        self.model = os.environ.get('INTERSPACE_CODEX_MODEL') or None
+        self.model = os.environ.get('GLOSSATOR_CODEX_MODEL') or None
         self.cancel = threading.Event()
 
     def tools(self):
@@ -57,14 +57,14 @@ class PrintingContext:
 
 
 def main():
-    if os.environ.get('INTERSPACE_LIVE_CODEX') != '1':
-        print('Refusing to run: set INTERSPACE_LIVE_CODEX=1 (only with the user\'s approval).')
+    if os.environ.get('GLOSSATOR_LIVE_CODEX') != '1':
+        print('Refusing to run: set GLOSSATOR_LIVE_CODEX=1 (only with the user\'s approval).')
         return 2
-    home = os.environ.get('INTERSPACE_CODEX_HOME')
+    home = os.environ.get('GLOSSATOR_CODEX_HOME')
     if not home:
-        print('Set INTERSPACE_CODEX_HOME to the app-owned, signed-in Codex home.')
+        print('Set GLOSSATOR_CODEX_HOME to the app-owned, signed-in Codex home.')
         return 2
-    with tempfile.TemporaryDirectory(prefix='interspace-live-') as temporary:
+    with tempfile.TemporaryDirectory(prefix='glossator-live-') as temporary:
         data = Path(os.path.realpath(temporary))
         repo = data / 'workspaces' / 'live' / 'p1'
         repo.mkdir(parents=True)

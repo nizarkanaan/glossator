@@ -20,7 +20,7 @@ Legacy plans, report history, content-bound acceptance and the one-round legacy 
 - `tests/team-ui.mjs` initially failed because the public search brief was absent. It now passes on source and packaged UI: assignments/dependencies, exact Start references, waiting/running states, shared Observatory, combined/specialist output, retained selection, unresolved questions, excerpt links, reviewed acceptance and partial failures. Light/dark checks pass at widths 320, 390, 760, 1024 and 1280.
 - Existing `tests/project-ui.mjs` passes on source and packaged UI: project/draft isolation, metadata save races, history and delayed responses.
 - Packaged Observatory artwork was loaded and visually inspected; its canvas was painted at 964×605 with fixed Web scouts, Research and Review figures. No animation loop or simulated work was added. The synthetic screenshot is local ignored development data at `workspace-data/team-observatory-light.png`.
-- `python3 scripts/build-macos-app.py`: native arm64 bundle built. `codesign --verify --deep --strict dist/Interspace.app`: passed after the final rebuild.
+- `python3 scripts/build-macos-app.py`: native arm64 bundle built. `codesign --verify --deep --strict dist/Glossator.app`: passed after the final rebuild.
 - Generated preview/role checks and `git diff --check`: passed. The 23 catalog role contracts and 69 seed scenarios are structurally validated, not model-accuracy evaluations.
 
 ## Live provider evidence and limits

@@ -96,7 +96,7 @@ def summary(repo_path, branch, base_commit):
 
 def _message(title):
     words = ' '.join(str(title or '').split())[:MAX_TITLE_CHARS]
-    return 'Merge interspace task ' + (words or 'changes')  # One line, so git never reads a trailer from it.
+    return 'Merge glossator task ' + (words or 'changes')  # One line, so git never reads a trailer from it.
 
 
 def _result(status, detail, merge_commit=None, conflicts=()):
@@ -109,9 +109,9 @@ def merge(repo_path, branch, into, *, expected_head, title=None):
     if not isinstance(expected_head, str) or head != expected_head:
         return _result('stale', 'The task branch changed since you reviewed it. Review the new changes first.')
     if _checked_out(repo_path, into):
-        return _result('dirty', '%s is checked out in your working copy, so Interspace leaves it alone. '
+        return _result('dirty', '%s is checked out in your working copy, so Glossator leaves it alone. '
                                 'Merge it yourself there, or pick another branch.' % into)
-    folder = Path(tempfile.mkdtemp(prefix='interspace-merge-'))
+    folder = Path(tempfile.mkdtemp(prefix='glossator-merge-'))
     work = folder / 'worktree'
     added = False
     try:

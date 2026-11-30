@@ -62,7 +62,7 @@ export default async function check(page,url){
  assert(!(await text(tab)).includes('Asked the Orchestrator'),'Note cleared once a cell has a value: '+await text(tab));
 
  // Short paper labels.
- const labels=await page.evaluate(()=>{const L=window.interspaceEvidence.paperLabel;return [
+ const labels=await page.evaluate(()=>{const L=window.glossatorEvidence.paperLabel;return [
   L({authors:['Han Zhang'],year:2022}),L({authors:['Han Zhang','Hao Zhou'],year:2022}),L({authors:['Han Zhang','Hao Zhou','Melike Erol-Kantarci'],year:2022}),
   L({authors:['Zhang, Han','Zhou, Hao','X Y'],year:2022}),L({authors:'Han Zhang',title:'T'}),L({authors:['',''],title:'T',year:null})];});
  const want=[{label:'Zhang 2022',clamp:false},{label:'Zhang & Zhou 2022',clamp:false},{label:'Zhang et al. 2022',clamp:false},{label:'Zhang et al. 2022',clamp:false},{label:'T',clamp:true},{label:'T',clamp:true}];

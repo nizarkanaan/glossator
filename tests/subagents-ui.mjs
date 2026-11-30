@@ -19,14 +19,14 @@ export default async function check(page,url){
    {name:'codex',title:'Codex',models:[],default_model:null,capabilities:{write:true,web_search:true,approvals:true}}],
    status:[],routing:{v:1,orchestrator:{provider:'claude',model:null},roles:{researcher:{provider:'codex',model:null},implementer:{provider:'claude',model:null},reviewer:{provider:'codex',model:null},tester:{provider:'claude',model:null},writer:{provider:'claude',model:null}}}};
   const scope={v:1,task_id:'T',version:1,projects:[{project_id:'p1',access:'write',read:['**'],write:['**'],deny:[]}],commands:{workspace:'allow',allow:[],deny:[]},network:{default:'deny',allow_hosts:[],deny_hosts:[]},apps:[],web_search:'deny',limits:{token_budget:250000,time_limit_s:3600}};
-  const summary={branch:'interspace/task-c2c2c2c2',base_commit:'1111111111',head_commit:'2222222222',files:[{path:'src/parser.py',change:'modify',old_path:null,additions:2,deletions:1,binary:false}],
+  const summary={branch:'glossator/task-c2c2c2c2',base_commit:'1111111111',head_commit:'2222222222',files:[{path:'src/parser.py',change:'modify',old_path:null,additions:2,deletions:1,binary:false}],
    patch:'diff --git a/src/parser.py b/src/parser.py\n--- a/src/parser.py\n+++ b/src/parser.py\n@@ -1,2 +1,3 @@\n def parse(x):\n-    return x\n+    if x is None: raise ValueError("<b>no</b>")\n+    return x\n',truncated:false};
   // No saved display at first, so the conversation starts Simple; the header toggle saves Detailed through display_update.
   const f=window.subFixture={requests:[],history:{},hold:{},held:[],rows,scheduler,display:undefined,
    state:()=>({version:4,projects:[project],project_id:'p1',project:'Fixture project',task_id:null,task:null,tasks:f.rows,active:null,error:'',scheduler:f.scheduler,display:f.display}),
-   respond(r,result){window.interspaceReceive({id:r.id,result});},fail(r,error){window.interspaceReceive({id:r.id,error});},
+   respond(r,result){window.glossatorReceive({id:r.id,result});},fail(r,error){window.glossatorReceive({id:r.id,error});},
    events(p){const events=(f.history[p.task_id]||[]).filter(e=>e.seq>p.after_seq);return {events,last_seq:events.length?events.at(-1).seq:p.after_seq,complete:true};}};
-  window.webkit={messageHandlers:{interspace:{postMessage(r){
+  window.webkit={messageHandlers:{glossator:{postMessage(r){
    f.requests.push(r);const p=r.params||{};if(f.hold[r.method]){f.held.push(r);return;}
    let result={};
    if(r.method==='state')result=f.state();
@@ -35,16 +35,16 @@ export default async function check(page,url){
    else if(r.method==='scope_get')result={scope:{...scope,task_id:p.task_id},scope_digest:'sha256:aa',scope_approval:{v:1,scope_version:1,scope_digest:'sha256:aa',approved_at:'2026-11-15T09:00:00.000Z',by:'user'}};
    else if(r.method==='team_answer')result={status:'approved'};
    else if(r.method==='review_summary')result=summary;
-   else if(r.method==='review_branches')result={branches:['feature/other','interspace/task-c2c2c2c2','main'],current:'feature/other'};
+   else if(r.method==='review_branches')result={branches:['feature/other','glossator/task-c2c2c2c2','main'],current:'feature/other'};
    else if(r.method==='review_merge')result={status:'merged',merge_commit:'abcdef1234567890',conflicts:[],detail:'Merged.'};
    else if(r.method==='display_update'){f.display=p.display;result=p.display;}
    queueMicrotask(()=>f.respond(r,result));
   }}}};
-  window.interspaceReceive({type:'state',state:f.state()});
-  window.interspaceProviders.load();
+  window.glossatorReceive({type:'state',state:f.state()});
+  window.glossatorProviders.load();
  });
  const ev=(task,seq,kind,data,extra={})=>({v:1,task_id:task,project_id:'p1',seq,at:'2026-11-15T10:00:00.000Z',kind,turn_id:'u1',item_id:null,data,...extra});
- const push=events=>page.evaluate(list=>{for(const event of list)window.interspaceReceive({type:'event',event});},events);
+ const push=events=>page.evaluate(list=>{for(const event of list)window.glossatorReceive({type:'event',event});},events);
  const req=method=>page.evaluate(m=>window.subFixture.requests.filter(r=>r.method===m).map(r=>r.params),method);
  const history=(task,list)=>page.evaluate(([t,l])=>{window.subFixture.history[t]=l;},[task,list]);
  const status=(task,seq,state)=>ev(task,seq,'status',{state,detail:'',queue_position:null,reason:null},{turn_id:null});
@@ -165,7 +165,7 @@ export default async function check(page,url){
  assert((await text(nested)).includes('Some earlier events could not be loaded.'),'Unfillable gap not noted');
 
  // A write child finishes with a diff: Review changes → Merge by keyboard, then the merged state on its card.
- await push([status('C2',5,'completed'),ev('T',11,'subagent_finished',{team_id:'team1',member_id:'m2',task_id:'C2',state:'completed',report_excerpt:'Added validation.',diff_summary:{branch:'interspace/task-c2c2c2c2',files:[{path:'src/parser.py',change:'modify',additions:2,deletions:1}]}},{item_id:'sub_C2'})]);
+ await push([status('C2',5,'completed'),ev('T',11,'subagent_finished',{team_id:'team1',member_id:'m2',task_id:'C2',state:'completed',report_excerpt:'Added validation.',diff_summary:{branch:'glossator/task-c2c2c2c2',files:[{path:'src/parser.py',change:'modify',additions:2,deletions:1}]}},{item_id:'sub_C2'})]);
  assert((await text(c2)).includes('Completed')&&(await text(c2)).includes('1 file changed · +2 −1'),'Finished child card: '+await text(c2));
  await c2.getByRole('button',{name:'Review Implementer changes',exact:true}).focus();
  await page.keyboard.press('Enter');
@@ -214,7 +214,7 @@ export default async function check(page,url){
  await page.evaluate(()=>{const f=window.subFixture;
   f.rows.push({id:'R',mode:'agent',title:'Restarted task',status:'interrupted',provider:'claude',model:null},
    {id:'RC',mode:'agent',title:'Tester',status:'interrupted',provider:'claude',model:null,parent_task_id:'R',role:'tester'});
-  f.scheduler={max_running:4,running:[],queued:[]};window.interspaceReceive({type:'state',state:f.state()});});
+  f.scheduler={max_running:4,running:[],queued:[]};window.glossatorReceive({type:'state',state:f.state()});});
  await history('R',[status('R',1,'running'),
   ev('R',2,'team_proposed',{team_id:'tA',summary:'Test it',budget:{used:10,budget:250000},members:[{member_id:'t1',role:'tester',brief:'Run tests',provider:'claude',model:null,access:'write',default:true}]}),
   ev('R',3,'team_answered',{team_id:'tA',decision:'approve',members:[],note:null}),

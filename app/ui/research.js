@@ -48,7 +48,7 @@ function needText(s){
 function privacyText(s){
  if(s.credential_kind==='email')return 'Your email goes to '+s.title+' with each request, as the contact address the service asks API users for. It is kept in this Mac’s Keychain, and never shown again or given to agents.'+(s.required?'':' Optional: without it, '+s.title+' still works with a smaller allowance.');
  if(s.credential_kind==='api_key')return 'Your key goes only to '+s.title+'. It is kept in this Mac’s Keychain, and never shown again or given to agents.'+(s.required?'':' Optional: without a key, '+s.title+' works on a smaller shared allowance.');
- return 'No key or email needed. Interspace calls it for you at a polite rate.';
+ return 'No key or email needed. Glossator calls it for you at a polite rate.';
 }
 function act(name,method,params,done){
  busy.add(name);notes.delete(name);touch();
@@ -109,7 +109,7 @@ function renderSettings(container){
  for(const input of inputs.values())input.remove();
  container.replaceChildren();
  el('h2','','Research sources',container);
- el('p','footnote','Agents search these scholarly services through Interspace: only Interspace calls them, and agents never see your keys or email. Keys and emails stay in this Mac’s Keychain. Research calls use no tokens; each task counts the requests it sends to each source, and the answers that came from the cache.',container);
+ el('p','footnote','Agents search these scholarly services through Glossator: only Glossator calls them, and agents never see your keys or email. Keys and emails stay in this Mac’s Keychain. Research calls use no tokens; each task counts the requests it sends to each source, and the answers that came from the cache.',container);
  if(loadError)el('p','error-text',loadError,container).setAttribute('role','alert');
  if(!sources.length&&!loadError)el('p','muted',loading||!loaded?'Loading research sources…':'No research sources.',container);
  const list=el('ul','provider-list research-sources',null,container);
@@ -119,7 +119,7 @@ function renderSettings(container){
 // Usable means configured, or works without its credential (tasks.md): used to hint in the scope editor.
 const usable=name=>{const s=get(name);return !s||!!s.configured||!s.required;};
 
-window.interspaceResearch={
+window.glossatorResearch={
  init(options){request=options.request;changed=options.changed||changed;},
  load,loaded:()=>loaded,list:()=>sources.slice(),get,title,names,usable,secureUrl,link,renderSettings,KNOWN
 };

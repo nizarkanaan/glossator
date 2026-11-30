@@ -256,7 +256,7 @@ export default async function check(page,url){
  await page.evaluate(()=>new Promise(r=>setTimeout(r,50)));
  const columns=await page.evaluate(()=>[...document.querySelectorAll('#running-grid [data-task]')].map(c=>c.dataset.task));
  assert(JSON.stringify(columns)===JSON.stringify(['K']),'Running after delete: '+JSON.stringify(columns));
- assert(!(await page.evaluate(()=>window.interspaceStream.ids())).some(id=>id==='D'||id==='DC'),'Deleted conversations kept: '+JSON.stringify(await page.evaluate(()=>window.interspaceStream.ids())));
+ assert(!(await page.evaluate(()=>window.glossatorStream.ids())).some(id=>id==='D'||id==='DC'),'Deleted conversations kept: '+JSON.stringify(await page.evaluate(()=>window.glossatorStream.ids())));
  const runningText=await text(page.locator('#running-view'));
  assert(!runningText.includes('Agent task')&&!runningText.includes('Deleted question')&&!runningText.includes('Citation checker'),'Deleted task left in Running: '+runningText);
  assert(!(await page.evaluate(()=>window.pwned)),'Script ran');

@@ -68,7 +68,7 @@ CREDENTIAL_SUFFIXES = ('.key', '.pem', '.p12', '.pfx')
 # Relative to the user's home. Entries ending in '/' are directories.
 CREDENTIAL_HOME_PATHS = ('.ssh/', '.aws/', '.config/gh/', '.codex/auth.json', '.claude/.credentials.json', '.netrc',
                          '.git-credentials', 'Library/Keychains/')
-APP_DATA_RELATIVE = 'Library/Application Support/Interspace'
+APP_DATA_RELATIVE = 'Library/Application Support/Glossator'
 BYPASS_MARKERS = ('--dangerously-bypass-approvals-and-sandbox', '--yolo', 'danger-full-access',
                   '--dangerously-skip-permissions', 'bypassPermissions', 'approval_policy=never',
                   'approval-policy=never', 'sandbox_mode=', '--ask-for-approval=never')
@@ -80,7 +80,7 @@ SHARING_WORDS = frozenset(('share', 'shares', 'sharing', 'unshare', 'permission'
                            'invitation', 'collaborator', 'collaborators', 'member', 'members', 'membership', 'owner',
                            'ownership', 'impersonate', 'impersonation'))
 SELF_EDIT_WORDS = frozenset(('scope', 'scopes', 'approval', 'approve', 'budget', 'limit', 'limits'))
-OWN_SERVER = 'interspace'
+OWN_SERVER = 'glossator'
 
 SHELL_OPERATORS = (';', '&&', '||', '|', '&', '`', '$(', '<', '>', '\n')
 SHELLS = frozenset(('sh', 'bash', 'zsh', 'dash', 'fish'))
@@ -815,7 +815,7 @@ def decide(scope, approval, request, *, workspace_roots, now, home=None, app_dat
 
     `scope` and `approval` must be the live ones from the task record. `workspace_roots` maps the
     task's project IDs to their workspace clones. `home`, `app_data` and `temp_roots` default to
-    the user's home, Interspace's Application Support folder and none.
+    the user's home, Glossator's Application Support folder and none.
     """
     document = scope
     paths = _Paths(workspace_roots, home, app_data, temp_roots)
@@ -884,7 +884,7 @@ def _decide_read(document, request, paths):
     if paths.is_credential(request['path'], resolved):
         return _deny(document, DENY_CREDENTIALS, 'Credential files are never available to agents.')
     if paths.is_app_data(resolved):
-        return _deny(document, DENY_APP_DATA, "Interspace's own data is never available to agents.")
+        return _deny(document, DENY_APP_DATA, "Glossator's own data is never available to agents.")
     project_id, relative = paths.project_of(resolved) if resolved else (None, None)
     index, entry = _project_entry(document, project_id)
     if entry is None:
@@ -922,7 +922,7 @@ def _decide_write(document, request, paths):
         return _deny(document, DENY_OUTSIDE_WRITE, 'Agents write only inside their own task workspace.')
     for given, resolved, lexical in targets:
         if paths.is_app_data(resolved):
-            return _deny(document, DENY_APP_DATA, "Interspace's own data is never available to agents.")
+            return _deny(document, DENY_APP_DATA, "Glossator's own data is never available to agents.")
     # 3. Scope deny, for every path first.
     located = []
     for given, resolved, lexical in targets:
@@ -992,7 +992,7 @@ def _always_deny_command(document, request, normalized, paths, cwd):
             if paths.is_credential(candidate, resolved):
                 return _deny(document, DENY_CREDENTIALS, 'Credential files are never available to agents.')
             if paths.is_app_data(resolved):
-                return _deny(document, DENY_APP_DATA, "Interspace's own data is never available to agents.")
+                return _deny(document, DENY_APP_DATA, "Glossator's own data is never available to agents.")
     return None
 
 
@@ -1104,7 +1104,7 @@ def _decide_mcp(document, request, paths):
     if server == OWN_SERVER:
         if _words(tool) & SELF_EDIT_WORDS:
             return _deny(document, DENY_SCOPE_SELF_EDIT, 'Agents never change their own scope or limits.')
-        return _deny(document, RULE_INVALID, "Interspace's own tools are not MCP requests.")
+        return _deny(document, RULE_INVALID, "Glossator's own tools are not MCP requests.")
     if _changes_sharing(tool):
         return _deny(document, DENY_SHARING, 'Agents never change sharing, permissions or ownership.')
     return _ask(document, request, ASK_MCP, 'mcp_tool', 'Run MCP tool %s/%s?' % (_clip(server, 60), _clip(tool, 60)),

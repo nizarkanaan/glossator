@@ -1,13 +1,13 @@
-# Codex app-server as the Interspace agent runtime (Wave 0B spike)
+# Codex app-server as the Glossator agent runtime (Wave 0B spike)
 
 Date: 2026-11-11. Roadmap: `docs/superpowers/plans/2026-11-11-agentic-spaces-roadmap.md`, stream 0B.
 
-**Verdict: proven, with conditions.** `codex app-server` lets Interspace answer every command, file-write, network and MCP-tool approval itself. No bypass flag is needed and MCP tool calls are not cancelled headlessly. Use it as the Wave 2 runtime with the conditions in [Recommendation](#recommendation).
+**Verdict: proven, with conditions.** `codex app-server` lets Glossator answer every command, file-write, network and MCP-tool approval itself. No bypass flag is needed and MCP tool calls are not cancelled headlessly. Use it as the Wave 2 runtime with the conditions in [Recommendation](#recommendation).
 
 ## Evidence base
 
 - **Installed CLI:** `codex-cli 0.167.0-alpha.4.1`, bundled at `/Applications/ChatGPT.app/Contents/Resources/codex-cli/bin/codex`. That is a shell wrapper around `../CodexCLI.app/Contents/MacOS/codex`. No `codex` is on `PATH`. `app-server` is labelled `[experimental]` in `codex --help`.
-- **Protocol schema:** generated from this exact binary with `codex app-server generate-json-schema --out …` and `generate-ts --out …`, plus `--experimental` variants. The copies are in ignored `workspace-data/spikes/app-server/{schema,schema-exp,ts,ts-exp}/`. The official docs say the generated bundle matches each Codex version exactly. Interspace should regenerate it at build time and pin against it.
+- **Protocol schema:** generated from this exact binary with `codex app-server generate-json-schema --out …` and `generate-ts --out …`, plus `--experimental` variants. The copies are in ignored `workspace-data/spikes/app-server/{schema,schema-exp,ts,ts-exp}/`. The official docs say the generated bundle matches each Codex version exactly. Glossator should regenerate it at build time and pin against it.
 - **Official docs:**
   - [App Server](https://learn.chatgpt.com/docs/app-server) (formerly developers.openai.com/codex/app-server). It says to use the app server "when you want a deep integration inside your own product: authentication, conversation history, approvals, and streamed agent events."
   - [Permissions](https://learn.chatgpt.com/docs/permissions.md). Permission profiles are labelled beta there.
@@ -28,16 +28,16 @@ Date: 2026-11-11. Roadmap: `docs/superpowers/plans/2026-11-11-agentic-spaces-roa
 - Handshake: send one `initialize` per connection, then the `initialized` notification. Requests sent before it fail with `Not initialized` (docs).
 
 ```json
-{"id":1,"method":"initialize","params":{"clientInfo":{"name":"interspace","title":"Interspace","version":"0.x"},"capabilities":{"experimentalApi":true,"requestAttestation":false}}}
+{"id":1,"method":"initialize","params":{"clientInfo":{"name":"glossator","title":"Glossator","version":"0.x"},"capabilities":{"experimentalApi":true,"requestAttestation":false}}}
 {"method":"initialized"}
 ```
 
-- Response, observed in about 380 ms on a cold process: `{"userAgent":"interspace_spike/0.167.0-alpha.4.1 (Mac OS 26.6.0; arm64) …","codexHome":"…","platformFamily":"unix","platformOs":"macos"}`.
-- `experimentalApi: true` is required for the fields Interspace needs: `permissions` (named profile), `dynamicTools`, and `runtimeWorkspaceRoots` on `thread/start`.
+- Response, observed in about 380 ms on a cold process: `{"userAgent":"glossator_spike/0.167.0-alpha.4.1 (Mac OS 26.6.0; arm64) …","codexHome":"…","platformFamily":"unix","platformOs":"macos"}`.
+- `experimentalApi: true` is required for the fields Glossator needs: `permissions` (named profile), `dynamicTools`, and `runtimeWorkspaceRoots` on `thread/start`.
 
 ### App-owned session, user config and project instructions ignored
 
-- `app-server` has **no `--ignore-user-config`** flag; only `codex exec` has one. The supported isolation is an **app-owned `CODEX_HOME`**: Interspace creates the directory and writes its own `config.toml` there, and the user signs in once into that home.
+- `app-server` has **no `--ignore-user-config`** flag; only `codex exec` has one. The supported isolation is an **app-owned `CODEX_HOME`**: Glossator creates the directory and writes its own `config.toml` there, and the user signs in once into that home.
   - `CODEX_HOME=<app dir> codex login --device-auth` is already the shape of `CodexProvider.sign_in`.
   - With an empty home, `initialize` reports the new `codexHome`, and `account/read` returns `{"account":null,"requiresOpenaiAuth":true}`.
   - After device auth it returns `account.type == "chatgpt"`.
@@ -46,7 +46,7 @@ Date: 2026-11-11. Roadmap: `docs/superpowers/plans/2026-11-11-agentic-spaces-roa
 - Project instructions:
   - `thread/start` returns `instructionSources`. In the test repo it was `[".../testrepo/AGENTS.md"]` by default.
   - With `config: {"project_doc_max_bytes": 0}` it was `[]`. Both were verified live.
-- **Side effect:** `thread/start` appended `[projects."<cwd>"] trust_level = "trusted"` to the app-owned `config.toml`. Interspace must treat that file as Codex-managed state, not as hand-written config.
+- **Side effect:** `thread/start` appended `[projects."<cwd>"] trust_level = "trusted"` to the app-owned `config.toml`. Glossator must treat that file as Codex-managed state, not as hand-written config.
 - `thread/start` and `turn/start` latency was 4–29 ms. Neither makes a model call.
 
 ### Starting a thread (exact request used live)
@@ -54,22 +54,22 @@ Date: 2026-11-11. Roadmap: `docs/superpowers/plans/2026-11-11-agentic-spaces-roa
 ```json
 {"id":3,"method":"thread/start","params":{
   "cwd":"/…/testrepo",
-  "permissions":"interspace-task",
+  "permissions":"glossator-task",
   "approvalPolicy":"untrusted",
   "approvalsReviewer":"user",
   "ephemeral":true,
-  "serviceName":"interspace",
+  "serviceName":"glossator",
   "developerInstructions":"…",
   "config":{"project_doc_max_bytes":0,"model_reasoning_effort":"low",
-            "mcp_servers":{"interspace":{"command":"/usr/bin/python3","args":["-I","…/mcp_server.py"],
+            "mcp_servers":{"glossator":{"command":"/usr/bin/python3","args":["-I","…/mcp_server.py"],
                                          "env":{"…":"…"},"default_tools_approval_mode":"prompt"}}},
-  "dynamicTools":[{"type":"function","name":"interspace_scope","description":"…",
+  "dynamicTools":[{"type":"function","name":"glossator_scope","description":"…",
                    "inputSchema":{"type":"object","properties":{},"additionalProperties":false}}]}}
 ```
 
-- The response has `thread.id`, `model`, `cwd`, `instructionSources`, `approvalPolicy`, `approvalsReviewer`, a legacy `sandbox` echo and `activePermissionProfile`. Live, this was `{"id":"interspace-task","extends":":workspace"}`.
-- `approvalsReviewer` must be `"user"`. The `"auto_review"` and `"guardian_subagent"` options hand decisions to a Codex subagent instead of Interspace.
-- `approvalPolicy` values are `"untrusted" | "on-request" | "never" | {granular:{…}}`. With `"untrusted"`, every non-trivial command asked, including `ls -a` and `cat`. That suits "Interspace decides everything". The scope engine can answer known-safe reads at once.
+- The response has `thread.id`, `model`, `cwd`, `instructionSources`, `approvalPolicy`, `approvalsReviewer`, a legacy `sandbox` echo and `activePermissionProfile`. Live, this was `{"id":"glossator-task","extends":":workspace"}`.
+- `approvalsReviewer` must be `"user"`. The `"auto_review"` and `"guardian_subagent"` options hand decisions to a Codex subagent instead of Glossator.
+- `approvalPolicy` values are `"untrusted" | "on-request" | "never" | {granular:{…}}`. With `"untrusted"`, every non-trivial command asked, including `ls -a` and `cat`. That suits "Glossator decides everything". The scope engine can answer known-safe reads at once.
 
 ### Turns and streamed events
 
@@ -104,7 +104,7 @@ Notifications seen in the live run, from 266 transcript lines:
 
 ### Approvals: requests and responses
 
-All arrive as JSON-RPC requests from the server. Interspace replies with `{"id":<same>,"result":…}`. Approval requests block only the thread that sent them: the thread shows `waitingOnApproval`, and other threads keep running.
+All arrive as JSON-RPC requests from the server. Glossator replies with `{"id":<same>,"result":…}`. Approval requests block only the thread that sent them: the thread shows `waitingOnApproval`, and other threads keep running.
 
 **Commands:** `item/commandExecution/requestApproval`, observed live:
 
@@ -119,12 +119,12 @@ All arrive as JSON-RPC requests from the server. Interspace replies with `{"id":
 - Response: `{"decision": "accept" | "acceptForSession" | {"acceptWithExecpolicyAmendment":{…}} | {"applyNetworkPolicyAmendment":{…}} | "decline" | "cancel"}`.
 - Live, `"decline"` was accepted even though `availableDecisions` did not list it. The `curl` item completed with `status:"declined"`, the turn continued, and the model reported the step as refused.
 - `kind` can be `"command"`, `"humanCommand"` or `"writeStdin"`.
-- Interspace should never answer with `acceptForSession` or an execpolicy amendment. Those widen Codex-side state behind the scope engine. Answer each request with `accept` or `decline`, and keep "add to scope" in Interspace.
+- Glossator should never answer with `acceptForSession` or an execpolicy amendment. Those widen Codex-side state behind the scope engine. Answer each request with `accept` or `decline`, and keep "add to scope" in Glossator.
 
 **Network:** the same method, but with `networkApprovalContext: {host, protocol}` and optional `proposedNetworkPolicyAmendments`.
 
 - The docs say to show a network-specific prompt, and that concurrent requests for the same host are grouped.
-- With network off in the profile, the agent's `curl` was answered `decline` by Interspace. Offline, curl inside the sandbox failed DNS (`Could not resolve host`).
+- With network off in the profile, the agent's `curl` was answered `decline` by Glossator. Offline, curl inside the sandbox failed DNS (`Could not resolve host`).
 - A request carrying `networkApprovalContext` was **not** observed live. It needs the managed network proxy (`features.network_proxy`) and was out of scope here.
 
 **File writes:** `item/fileChange/requestApproval`, observed live:
@@ -140,32 +140,32 @@ All arrive as JSON-RPC requests from the server. Interspace replies with `{"id":
 **MCP tools:** `mcpServer/elicitation/request`, with `_meta.codex_approval_kind == "mcp_tool_call"`. Observed live:
 
 ```json
-{"threadId":"…","turnId":"…","serverName":"interspace","mode":"form",
+{"threadId":"…","turnId":"…","serverName":"glossator","mode":"form",
  "_meta":{"codex_approval_kind":"mcp_tool_call","tool_name":"note_write",
           "tool_annotations":{"readOnlyHint":false,"destructiveHint":false},
           "tool_description":"Append a line to the spike note store.",
           "tool_params":{"text":"spike"},
           "tool_params_display":[{"name":"text","value":"spike","display_name":"text"}]},
- "message":"Allow the interspace MCP server to run tool \"note_write\"?",
+ "message":"Allow the glossator MCP server to run tool \"note_write\"?",
  "requestedSchema":{"type":"object","properties":{}}}
 ```
 
 - Response: `{"action":"accept"|"decline"|"cancel","content":{}|null,"_meta":null}`.
 - `accept` ran `note_read`: the server log shows one `tools/call`.
 - `decline` gave `mcpToolCall` `status:"failed"`, `error.message:"user rejected MCP tool call"`, and the MCP server never received the call.
-- The request carries the exact arguments (`tool_params`), so Interspace can bind the approval to them.
+- The request carries the exact arguments (`tool_params`), so Glossator can bind the approval to them.
 - This only happens because the server config has `default_tools_approval_mode = "prompt"`. The values are `"auto" | "prompt" | "writes" | "approve"` (`AppToolApproval`). Per-tool `tools.<name>.approval_mode` also exists.
-- Interspace must set `"prompt"` on every MCP server it attaches, so that each call reaches the scope engine.
+- Glossator must set `"prompt"` on every MCP server it attaches, so that each call reaches the scope engine.
 - Elicitations that are not approvals (no `codex_approval_kind`) are real MCP forms and should be routed to the user.
 
-**Dynamic tools (experimental):** `item/tool/call`, observed live. These tools are hosted by Interspace itself, with no MCP process.
+**Dynamic tools (experimental):** `item/tool/call`, observed live. These tools are hosted by Glossator itself, with no MCP process.
 
 ```json
-{"threadId":"…","turnId":"…","callId":"exec-…","namespace":null,"tool":"interspace_scope","arguments":{}}
+{"threadId":"…","turnId":"…","callId":"exec-…","namespace":null,"tool":"glossator_scope","arguments":{}}
 ```
 
 - Response: `{"contentItems":[{"type":"inputText","text":"…"}],"success":true}`. The item completed as `dynamicToolCall`.
-- Interspace executes the tool, so this route has no approval step. Scope is enforced in Interspace's own handler.
+- Glossator executes the tool, so this route has no approval step. Scope is enforced in Glossator's own handler.
 
 **Other server requests** in the schema:
 
@@ -184,45 +184,45 @@ Use **permission profiles**, not the legacy `sandbox`/`sandboxPolicy`.
 - Profile defined in the app-owned `config.toml`, verified:
 
 ```toml
-default_permissions = "interspace-task"
+default_permissions = "glossator-task"
 
-[permissions.interspace-task]
-description = "Interspace task: write the task worktree only, no network."
+[permissions.glossator-task]
+description = "Glossator task: write the task worktree only, no network."
 extends = ":workspace"
 
-[permissions.interspace-task.filesystem]
+[permissions.glossator-task.filesystem]
 "/absolute/secret/dir" = "deny"     # deny wins over read/write
 
-[permissions.interspace-task.network]
+[permissions.glossator-task.network]
 enabled = false
 ```
 
-- `permissionProfile/list` showed `:read-only`, `:workspace`, `:danger-full-access` and `interspace-task`. `thread/start {"permissions":"interspace-task"}` reported it as active.
+- `permissionProfile/list` showed `:read-only`, `:workspace`, `:danger-full-access` and `glossator-task`. `thread/start {"permissions":"glossator-task"}` reported it as active.
 - Results through `command/exec` and live turns:
 
 | Action | Outcome |
 | --- | --- |
 | Write inside the worktree | ok |
 | Write outside, via the agent's patch tool | declined by the scope engine |
-| Write outside, via shell after Interspace said `accept` | blocked by Seatbelt (`Operation not permitted`), no file |
+| Write outside, via shell after Glossator said `accept` | blocked by Seatbelt (`Operation not permitted`), no file |
 | Write to `.git/` | `Operation not permitted` |
 | Network | `curl: (6) Could not resolve host` |
 | Read a denied path | `Operation not permitted` |
 
 - **Reads are wide by default.** `:workspace` and legacy `workspaceWrite` allow reading the whole disk, `~/.codex` included. The profile must add `deny` entries for credential and private locations: `~/.codex`, `~/.ssh`, Keychains, the user's other projects, Sample Project, and the app's own Application Support data except the task worktree. The docs list globs and `:minimal` for building an allow-list read set. Wave 1E should design this as allow-list reads, not a deny-list.
-- **Pitfall 1:** an explicit legacy `sandboxPolicy` (on `command/exec` or `turn/start`) **overrides the profile**. With it, the denied decoy file was readable again. The docs confirm that profiles and legacy `sandbox_mode` do not combine. Never send `sandbox`/`sandboxPolicy` from Interspace.
+- **Pitfall 1:** an explicit legacy `sandboxPolicy` (on `command/exec` or `turn/start`) **overrides the profile**. With it, the denied decoy file was readable again. The docs confirm that profiles and legacy `sandbox_mode` do not combine. Never send `sandbox`/`sandboxPolicy` from Glossator.
 - **Pitfall 2:** with legacy `workspaceWrite`, `command/exec` made the **app-server process's own working directory** writable as well as `writableRoots`. A sibling directory was writable only while it was the server's cwd; this was reproduced by changing the launch cwd. Launch each app-server with cwd set to the task worktree or an empty app-owned directory.
 - **Never call `thread/shellCommand`.** Its schema says it "runs unsandboxed with full access".
 - Seatbelt nests correctly inside another sandboxed process. The probes ran under the Claude Code sandbox and still showed denials.
 
-### Attaching an Interspace-owned MCP server
+### Attaching an Glossator-owned MCP server
 
 - Pass it per thread in `thread/start.config.mcp_servers.<name>` (`command`, `args`, `env`, `default_tools_approval_mode`), or in the app-owned `config.toml`.
 - Codex starts one MCP process per thread, and the startup is reported in `mcpServer/startupStatus/updated`.
 - `mcpServerStatus/list {threadId}` returned `runtimeStatus:"connected"` and our tools.
 - The docs say a *required* MCP server that fails to initialize makes `thread/start` fail.
 - Calls go through the elicitation approval above, so every connector write passes the scope engine with its exact arguments.
-- **Dynamic tools are a simpler alternative** for connector tools that live inside the Interspace backend: there is no extra process, and the call reaches Interspace directly.
+- **Dynamic tools are a simpler alternative** for connector tools that live inside the Glossator backend: there is no extra process, and the call reaches Glossator directly.
   - Prefer them for Spaces connectors.
   - Keep MCP for tools that already ship as MCP servers, such as hosted Notion MCP.
   - Dynamic tools are `experimental`, so pin the CLI version.
@@ -298,13 +298,13 @@ enabled = false
 
 Adopt `codex app-server` for Wave 2A with these rules:
 
-1. **App-owned `CODEX_HOME`** under Application Support, with Interspace's own `config.toml` and a one-time device-auth sign-in. Keep the generated JSON schema for the pinned CLI version in the test fixtures, and fail closed on an unknown version.
+1. **App-owned `CODEX_HOME`** under Application Support, with Glossator's own `config.toml` and a one-time device-auth sign-in. Keep the generated JSON schema for the pinned CLI version in the test fixtures, and fail closed on an unknown version.
 2. **One process per task.** Launch with `start_new_session=True`, cwd set to the task worktree, `initialize` with `experimentalApi:true`, and `thread/start` with:
    - `permissions:"<task profile>"`, `approvalPolicy:"untrusted"` and `approvalsReviewer:"user"`;
    - `project_doc_max_bytes:0`, unless the scope opts in to project instructions;
    - `ephemeral:true`;
    - attached MCP servers with `default_tools_approval_mode:"prompt"`;
-   - Interspace connector tools as `dynamicTools`.
+   - Glossator connector tools as `dynamicTools`.
 3. **Per-task permission profile** generated from the scope: worktree writable; network per scope; allow-list reads with deny entries for credentials, other projects, Sample Project and app data. Never send legacy `sandbox`/`sandboxPolicy`. Never call `thread/shellCommand`. Never answer with `acceptForSession` or policy amendments.
 4. **Approval bridge.** Map every server request to the scope engine (allow, ask or deny). Correlate file paths through `itemId`, bind MCP approvals to `_meta.tool_params`, and answer unknown request methods with an error. "Ask" leaves the JSON-RPC request pending while the task is paused.
 5. **Event mapping into the 0A contract:** turn and item lifecycle, deltas, `turn/diff/updated`, and approvals with `serverRequest/resolved`. Synthesize completion for items still open at `turn/completed`.
@@ -330,17 +330,17 @@ Adopt `codex app-server` for Wave 2A with these rules:
 
 ## Fallback if app-server becomes unsuitable
 
-Use `codex exec` with an **Interspace-side tool loop**. Keep Codex's own shell and MCP tools disabled; Codex only proposes actions, and Interspace executes them after the scope engine approves.
+Use `codex exec` with an **Glossator-side tool loop**. Keep Codex's own shell and MCP tools disabled; Codex only proposes actions, and Glossator executes them after the scope engine approves.
 
 - Run each step as `codex exec --ignore-user-config --ignore-rules --sandbox read-only -c features.shell_tool=false --json --output-schema <action schema>`. This is today's `provider.py` invocation.
 - The model returns either a typed action (`run_command`, `write_file`, `connector_call` with exact arguments) or `final`.
-- Interspace evaluates each action against the scope. It runs commands itself under `codex sandbox -P <profile> -C <worktree> -- …`; that Seatbelt confinement was verified in this spike. It applies writes itself, and calls connectors directly.
-- Interspace feeds the observations back with `codex exec resume <session>`, or a fresh call with a running transcript.
+- Glossator evaluates each action against the scope. It runs commands itself under `codex sandbox -P <profile> -C <worktree> -- …`; that Seatbelt confinement was verified in this spike. It applies writes itself, and calls connectors directly.
+- Glossator feeds the observations back with `codex exec resume <session>`, or a fresh call with a running transcript.
 
 Costs:
 
 - One process start per step, so no long-lived session and no streaming tool events.
 - More tokens per step.
-- Interspace must maintain its own tool prompt.
+- Glossator must maintain its own tool prompt.
 
 It avoids issue #24135 because Codex never makes an MCP call, and it never needs the bypass flag.

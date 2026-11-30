@@ -1,7 +1,7 @@
 """The Orchestrator: team proposals, user approval, child runs and their results.
 
 Contract: docs/superpowers/specs/multi-provider/orchestration.md. Every new task is an Orchestrator task. Its
-runtime session gets the four orchestration tools through the Interspace MCP bridge; each call reaches
+runtime session gets the four orchestration tools through the Glossator MCP bridge; each call reaches
 `RunContext.orchestrate`, which the scheduler routes to `Orchestrator.call`. A proposed team pauses the parent
 (`paused_team`) until the user answers with `team_answer`. Approved members become child tasks that run through
 the ordinary `Scheduler.submit` path, each with its own run slot, workspace clone and event stream.
@@ -138,7 +138,7 @@ def system_prompt(routing, providers, *, research=False, project_less=False):
     `research`: the task's scope enables a research source, so the research workflow and citation rule apply.
     `project_less`: a research task without a project, whose team members only read.
     """
-    lines = ['You are the Orchestrator of an Interspace task. Answer directly when you can. For work that needs '
+    lines = ['You are the Orchestrator of an Glossator task. Answer directly when you can. For work that needs '
              'subagents, call propose_team; nothing runs until the user approves the team.',
              '', 'Roles (write roles may edit files in their own workspace; the others only read):']
     for role in tasks.TEAM_ROLES:
@@ -268,7 +268,7 @@ def _digest(value):
 def child_scope(parent_scope, child_id, access):
     """A child's scope from the parent's approved scope; read access drops every file write and allowed prefix.
 
-    A read child's runtime starts read-only (Codex `interspace-read` sandbox; Claude refuses edits and every
+    A read child's runtime starts read-only (Codex `glossator-read` sandbox; Claude refuses edits and every
     command outside its read-only allowlist before `authorize`), so the parent's `commands.workspace` setting is
     kept: its sandboxed read-only commands run without asking (orchestration.md "Shape").
     """

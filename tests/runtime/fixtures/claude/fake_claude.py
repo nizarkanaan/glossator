@@ -23,11 +23,11 @@ Steps:
   {"mcp_call": {"name", "arguments", "tool_use_id"}}
                            call the bridge socket named in the --mcp-config file (with its token), then emit a
                            tool_result. A server with FAKE_TOOLS in its env is the tests' fake bridge (one JSON
-                           line each way); otherwise it is the real Interspace bridge, spoken to as MCP.
+                           line each way); otherwise it is the real Glossator bridge, spoken to as MCP.
                            "$team_id" in arguments is replaced by the last team_id a call returned.
   {"ask": {..., "apply": {"path", "text"}}}  on allow, also write that file (relative to the working folder),
                            as the real CLI's Edit/Write would
-  {"ask": {..., "mcp": true}}  an Interspace bridge tool (tool_name mcp__interspace__<name>): on allow, call it
+  {"ask": {..., "mcp": true}}  an Glossator bridge tool (tool_name mcp__glossator__<name>): on allow, call it
                            on the bridge with the allowed input, as the real CLI does, and emit its result
   {"spawn": [argv...]}     start a background child process (a command left running)
   {"kill_spawned": true}   stop the children started with spawn
@@ -119,14 +119,14 @@ def mcp_servers():
 
 
 def mcp_rpc(server, requests):
-    """Speak MCP to the real Interspace bridge: hello with the token, then each request; returns the results."""
+    """Speak MCP to the real Glossator bridge: hello with the token, then each request; returns the results."""
     client = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-    client.connect(server['env']['INTERSPACE_MCP_SOCKET'])
+    client.connect(server['env']['GLOSSATOR_MCP_SOCKET'])
     reader = client.makefile('rb')
 
     def send(message):
         client.sendall((json.dumps(message) + '\n').encode())
-    send({'token': server['env']['INTERSPACE_MCP_TOKEN']})
+    send({'token': server['env']['GLOSSATOR_MCP_TOKEN']})
     send({'jsonrpc': '2.0', 'id': 0, 'method': 'initialize', 'params': {'protocolVersion': '2025-06-18'}})
     send({'jsonrpc': '2.0', 'method': 'notifications/initialized'})
     results = {}
@@ -196,8 +196,8 @@ def mcp_call(step, literal=False):
         tool_result(step['tool_use_id'], text, bool(result.get('isError')))
         return
     client = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-    client.connect(server['env']['INTERSPACE_MCP_SOCKET'])
-    client.sendall((json.dumps({'token': server['env']['INTERSPACE_MCP_TOKEN'], 'name': step['name'],
+    client.connect(server['env']['GLOSSATOR_MCP_SOCKET'])
+    client.sendall((json.dumps({'token': server['env']['GLOSSATOR_MCP_TOKEN'], 'name': step['name'],
                                 'arguments': step['arguments']}) + '\n').encode())
     data = b''
     while not data.endswith(b'\n'):

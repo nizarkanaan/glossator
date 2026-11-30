@@ -1,10 +1,10 @@
-# Interspace Orchestrator
+# Glossator Orchestrator
 
 Status: broader proposed contract with a bounded Mac implementation in `app/`. The app implements persistent Workspace/project conversation and read-only Researcher/Reviewer dispatch through Codex. Additional roles, general project mutations and external-action approvals remain future work. See `app/README.md` and the Mac app specification for the implemented scope.
 
 ## Purpose
 
-The Orchestrator is the user's conversational control point for Interspace. The user describes an outcome, asks about progress or changes priorities. It inspects the selected scope, proposes or carries out authorized internal project operations, delegates bounded tasks to specialists, reconciles their results and brings unresolved decisions back to the user.
+The Orchestrator is the user's conversational control point for Glossator. The user describes an outcome, asks about progress or changes priorities. It inspects the selected scope, proposes or carries out authorized internal project operations, delegates bounded tasks to specialists, reconciles their results and brings unresolved decisions back to the user.
 
 User requirements: manage the whole workspace or a specific project through conversation; choose and deploy appropriate specialist roles; preserve exact approval for consequential external changes. This design adds an Orchestrator role alongside the existing Project coordinator. The coordinator maintains plans and dependency ledgers; the Orchestrator owns the conversation and requests dispatch.
 
@@ -20,7 +20,7 @@ The proposed choice is one orchestration role, with separate workspace and proje
 
 ## Conversation and interface
 
-- Add **Orchestrator** to primary navigation. The page title is **Talk to Interspace**.
+- Add **Orchestrator** to primary navigation. The page title is **Talk to Glossator**.
 - A persistent scope selector reads **Workspace** or a named project. A project page offers **Talk about this project**, opening that project's thread. Scope is visible beside the composer and on every plan.
 - Workspace scope can summarize authorized project metadata, compare priorities and propose project creation or updates. It does not automatically expose every file. Project scope retrieves only that project's authorized context.
 - Each scope retains its own thread. Changing the selector restores the other thread; it never relabels previous messages, grants access or moves existing tasks between projects. Starting a new topic may create a new thread within the same scope.

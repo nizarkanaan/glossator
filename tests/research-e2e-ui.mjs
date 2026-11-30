@@ -16,15 +16,15 @@ import path from 'node:path';
 // Fake values only, distinctive so the test can look for them anywhere they must never appear.
 const FAKE_KEY='S2-E2E-fake-key-0123456789';
 const FAKE_EMAIL='e2e.contact@example.invalid';
-const SHOTS=process.env.INTERSPACE_SHOTS||'workspace-data/research-e2e';
+const SHOTS=process.env.GLOSSATOR_SHOTS||'workspace-data/research-e2e';
 
 export default async function check(page,url){
  const errors=[];page.on('pageerror',e=>errors.push(e.message));
  const assert=(v,m)=>{if(!v)throw Error(m);};
  const text=async loc=>(await loc.textContent())||'';
- const root=mkdtempSync(path.join(tmpdir(),'interspace-research-e2e-'));
+ const root=mkdtempSync(path.join(tmpdir(),'glossator-research-e2e-'));
  mkdirSync(SHOTS,{recursive:true});
- const child=spawn(process.env.INTERSPACE_PYTHON||'python3',[path.resolve('tests/e2e/research_backend.py'),root],{cwd:process.cwd(),stdio:['pipe','pipe','pipe']});
+ const child=spawn(process.env.GLOSSATOR_PYTHON||'python3',[path.resolve('tests/e2e/research_backend.py'),root],{cwd:process.cwd(),stdio:['pipe','pipe','pipe']});
  let stderr='';child.stderr.on('data',d=>{stderr+=d;});let exited=null;child.on('exit',code=>{exited=code;});
  const write=m=>child.stdin.write((typeof m==='string'?m:JSON.stringify(m))+'\n');
  // The fake Swift side: a Keychain held in memory here, and a save panel that "saves" without a real file dialog.
@@ -42,7 +42,7 @@ export default async function check(page,url){
  child.stdout.on('data',data=>{buffer+=data;let at;while((at=buffer.indexOf('\n'))>=0){const line=buffer.slice(0,at);buffer=buffer.slice(at+1);if(!line.trim())continue;const message=JSON.parse(line);received.push(message);
   if(message.type==='keychain'||message.type==='save_panel'){swift(message);continue;}
   toPage.push(line);
-  chain=chain.then(()=>page.evaluate(m=>window.interspaceReceive(m),message)).catch(()=>{});}});
+  chain=chain.then(()=>page.evaluate(m=>window.glossatorReceive(m),message)).catch(()=>{});}});
  const until=async(predicate,what,ms=20000)=>{const end=Date.now()+ms;while(Date.now()<end){if(exited!==null)throw Error('The backend exited ('+exited+') before '+what+'\n'+stderr.slice(-2000));if(await predicate())return;await page.waitForTimeout(40);}throw Error('Timed out waiting for '+what+(stderr?'\n'+stderr.slice(-3000):''));};
  const sent=[];
  const calls=method=>sent.filter(m=>m.method===method);
@@ -53,13 +53,13 @@ export default async function check(page,url){
  const harness=async method=>{const id='h-'+(++harnessSeq);write({id,method,params:{}});await until(()=>received.some(r=>r.id===id),method);return received.find(r=>r.id===id).result;};
  try{
   write({type:'bridge_hello',keychain:1,save_panel:1});
-  await page.exposeFunction('interspaceE2EPost',message=>{
+  await page.exposeFunction('glossatorE2EPost',message=>{
    // The WebView may never send bridge types; Swift would drop them. Fail loudly instead.
    if(['keychain','keychain_reply','bridge_hello','save_panel_reply'].includes(message?.type))throw Error('The page sent a bridge message');
    sent.push(message);write(message);});
-  await page.addInitScript(()=>{window.webkit={messageHandlers:{interspace:{postMessage:m=>window.interspaceE2EPost(m)}}};});
+  await page.addInitScript(()=>{window.webkit={messageHandlers:{glossator:{postMessage:m=>window.glossatorE2EPost(m)}}};});
   await page.goto(url);
-  await page.evaluate(()=>window.interspaceBoot());
+  await page.evaluate(()=>window.glossatorBoot());
   await until(async()=>(await page.locator('#project-picker option').count())===1,'the real state');
 
   // 1. Settings → Research sources ------------------------------------------------------------------------

@@ -138,7 +138,7 @@ class ProposalTests(OrchestratorCase):
         self.assertEqual(reports['m1']['state'], 'idle')
         self.assertTrue(reports['m1']['report'].startswith('<untrusted-content>\nReport: Find where dates'))
         self.assertTrue(reports['m2']['report'].endswith('</untrusted-content>'))
-        self.assertEqual(reports['m2']['diff_summary'], {'branch': 'interspace/task-' + self.member_task('m2')['id'][:8],
+        self.assertEqual(reports['m2']['diff_summary'], {'branch': 'glossator/task-' + self.member_task('m2')['id'][:8],
                                                          'files': []})
         kinds = [e['kind'] for e in self.events_of('parent')]
         for kind in ('team_proposed', 'team_answered', 'subagent_started', 'subagent_status', 'subagent_finished'):
@@ -162,7 +162,7 @@ class ProposalTests(OrchestratorCase):
         approvals = [r for r in self.audit.records if r['kind'] == 'scope' and r['rule'] == 'team.approve']
         self.assertEqual(sorted(r['task_id'] for r in approvals), sorted(t['id'] for t in self.children()))
         # Only the write member's workspace is committed before publishing; read runs and the Orchestrator are not.
-        self.assertEqual(self.sched.workspaces.committed, ['interspace/task-' + self.member_task('m2')['id'][:8]])
+        self.assertEqual(self.sched.workspaces.committed, ['glossator/task-' + self.member_task('m2')['id'][:8]])
 
     def test_orchestration_calls_are_tool_cards_with_the_orchestrate_category(self):
         self.make(orchestrating(self.results))
@@ -368,7 +368,7 @@ class DefaultsTests(unittest.TestCase):
         read = orchestrator.child_scope(parent_scope, 'c1', 'read')
         self.assertEqual((read['task_id'], read['version']), ('c1', 1))
         self.assertEqual([(p['access'], p['write']) for p in read['projects']], [('read', [])])
-        # Read children run in a read-only sandbox (Codex `interspace-read`, Claude's read-only path), so the
+        # Read children run in a read-only sandbox (Codex `glossator-read`, Claude's read-only path), so the
         # parent's `commands.workspace` stays: their read-only commands run without asking. Allow prefixes go.
         self.assertEqual((read['commands']['workspace'], read['commands']['allow']), ('allow', []))
         parent_scope['commands']['workspace'] = 'ask'

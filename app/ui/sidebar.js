@@ -88,7 +88,7 @@ function renderUsage(container,readings){
 }
 
 // Collapse to a thin rail. The choice is remembered; Focus mode passes {persist:false} to hide it without saving.
-const SIDEBAR_KEY='interspace.sidebarCollapsed';
+const SIDEBAR_KEY='glossator.sidebarCollapsed';
 const read=()=>{try{return localStorage.getItem(SIDEBAR_KEY)==='1';}catch{return false;}};
 function collapsed(){return document.body.classList.contains('sidebar-collapsed');}
 function set(value,{persist=true}={}){
@@ -117,5 +117,5 @@ function renderRail(button,{rows,stateOf}){
  button.textContent='☰'+(n?' '+n:'');
  button.setAttribute('aria-label','Show sidebar'+(n?', '+n+(n===1?' task needs':' tasks need')+' you':''));
 }
-window.interspaceSidebar={render,place,renderUsage,renderRail,collapsed,set,needs};
+window.glossatorSidebar={render,place,renderUsage,renderRail,collapsed,set,needs};
 })();

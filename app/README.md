@@ -1,10 +1,10 @@
-# Interspace Mac app
+# Glossator Mac app
 
-Launch `dist/Interspace.app` with a double-click. It opens its own native window; no HTML file, browser tab or local web server is required. The backend starts and stops with the application.
+Launch `dist/Glossator.app` with a double-click. It opens its own native window; no HTML file, browser tab or local web server is required. The backend starts and stops with the application.
 
 **Status (2026-11-20): a multi-provider agent workspace with a research reader.** Claude Code and Codex run as agents under one Orchestrator; Gemini comes later.
 - **Every task** is a conversation with the Orchestrator. It answers directly, or proposes a team of subagents on Claude and Codex that you approve before anything runs.
-- **Review and merge:** each writing subagent commits to its own `interspace/task-…` branch. **Review changes** shows the diff; **Merge** merges it into a branch you pick.
+- **Review and merge:** each writing subagent commits to its own `glossator/task-…` branch. **Review changes** shows the diff; **Merge** merges it into a branch you pick.
 - **Research:** research questions without a project, scholarly sources with your own keys, a corpus of found papers, a citation checker, a report reader, a claim check and a two-agent evidence table. See [Research](#research).
 - **Removed:** the Read-only review and Fix & test (Python) modes, project sources, Workspace advice, the Observatory, project conversation and connected apps. Earlier tasks still open read-only, labelled "Earlier task (read-only)".
 - **Verification:** the team flow and the research screens are tested with fake command-line tools, recorded fixtures and fake replies, never the network. Live runs with real sign-ins have started, but the claim check, full text and evidence table have not yet been tried live.
@@ -14,7 +14,7 @@ Launch `dist/Interspace.app` with a double-click. It opens its own native window
 **Sidebar.** A **Research | Code** switch follows the page you are on.
 - **New research question** or **New code task** starts a task of that kind.
 - In Code mode, the **Project** picker and **Add project folder** sit under the button.
-- **◀** collapses the sidebar to a narrow **☰** rail, and **☰** opens it again. **⌘\** does the same on a Mac (Ctrl+\ elsewhere) unless you are typing in a field. Interspace remembers the choice. While it is collapsed, **☰** shows how many tasks need you (a question, a scope change or a team to approve), for example **☰ 2**.
+- **◀** collapses the sidebar to a narrow **☰** rail, and **☰** opens it again. **⌘\** does the same on a Mac (Ctrl+\ elsewhere) unless you are typing in a field. Glossator remembers the choice. While it is collapsed, **☰** shows how many tasks need you (a question, a scope change or a team to approve), for example **☰ 2**.
 - The mode's tasks are grouped under **Needs you**, **Working** and **Done**, each with its state in words: Approve the team, Answer a question, Working, Report ready, Stopped after an error. Subagents are listed under their task, not here.
 - **Running now** lists every running task across both modes.
 - **Usage** shows each provider's usage limits as the provider reported them during its latest run (percent used, status, reset time), with the time of the reading. It updates only while an agent of that provider runs.
@@ -38,13 +38,13 @@ Launch `dist/Interspace.app` with a double-click. It opens its own native window
 
 **Subagents.** Approved members run in parallel. Each works in its own copy of the project, and its card on the task shows its state, tokens and latest activity. **Show activity** opens its full stream. Subagents never appear as separate tasks on the desk; **Running** groups them under their task. Inside a subagent opened from its card, **Back** names its task and returns to it where you left it, with focus on the button that opened the subagent.
 
-**Review changes → Merge.** A writing subagent's changes are committed to its own `interspace/task-…` branch. **Review changes** lists the changed files and the diff. **Merge** merges the branch into the branch you pick, in a temporary worktree, and only if the branch is still the one you reviewed. Interspace never changes your checked-out branch or working files: to merge into the branch you have checked out, run `git merge` there yourself. Conflicts are reported, and nothing is forced.
+**Review changes → Merge.** A writing subagent's changes are committed to its own `glossator/task-…` branch. **Review changes** lists the changed files and the diff. **Merge** merges the branch into the branch you pick, in a temporary worktree, and only if the branch is still the one you reviewed. Glossator never changes your checked-out branch or working files: to merge into the branch you have checked out, run `git merge` there yourself. Conflicts are reported, and nothing is forced.
 
 Inside the scope an agent acts without asking. Outside it, that task alone pauses and asks: Allow once, Add to scope, or Deny. Read-only members and the Orchestrator can never write. Up to 4 agent runs work at once, subagents included; further runs queue.
 
 ## Research
 
-Interspace is a research environment that still codes. A **research question** needs no project: agents search scholarly sources, follow citations, and write a report. The app keeps track of every paper they found, lets you check every cited claim, and fills an evidence table with two independent models.
+Glossator is a research environment that still codes. A **research question** needs no project: agents search scholarly sources, follow citations, and write a report. The app keeps track of every paper they found, lets you check every cited claim, and fills an evidence table with two independent models.
 
 **Sources.** Semantic Scholar, OpenAlex, arXiv, Crossref and Unpaywall. **Settings → Research sources** lists each one with what it needs, its status, **Test**, **Remove** and a link to get a free key:
 - Semantic Scholar and OpenAlex: an optional API key, which raises your allowance.
@@ -98,11 +98,11 @@ In a narrower window the same parts are tabs: **Conversation**, **Report**, **Co
 
 **What is shown.** Research text is always shown as plain text, links appear only for https addresses, and a link's real host is shown after its text.
 
-**Browser end-to-end.** `tests/research-e2e-ui.mjs` drives the real backend (`tests/e2e/research_backend.py`) over JSON lines with fake agent runtimes, research HTTP answered from `tests/research/fixtures/`, and a fake Swift side (an in-memory Keychain and save panel). Run it with `node tests/run-ui.cjs research-e2e-ui`. Screenshots go to `workspace-data/research-e2e/`, or `INTERSPACE_SHOTS`.
+**Browser end-to-end.** `tests/research-e2e-ui.mjs` drives the real backend (`tests/e2e/research_backend.py`) over JSON lines with fake agent runtimes, research HTTP answered from `tests/research/fixtures/`, and a fake Swift side (an in-memory Keychain and save panel). Run it with `node tests/run-ui.cjs research-e2e-ui`. Screenshots go to `workspace-data/research-e2e/`, or `GLOSSATOR_SHOTS`.
 
 ## Connection
 
-The app finds `codex` on PATH or inside the official ChatGPT/Codex Mac app, and checks its sign-in. Claude Code uses your own `claude` sign-in. Credentials stay in each provider's own store; Interspace never reads or copies them.
+The app finds `codex` on PATH or inside the official ChatGPT/Codex Mac app, and checks its sign-in. Claude Code uses your own `claude` sign-in. Credentials stay in each provider's own store; Glossator never reads or copies them.
 
 Model use counts against your own accounts. Returned token counts are displayed. Usage limits are shown only as each provider reports them; money is never shown, and no limit is ever estimated.
 
@@ -117,13 +117,13 @@ Tasks saved by earlier versions keep the limit they were created with: a turn th
 
 ## Data and project protection
 
-Tasks, events, usage records, audit logs, research outputs (`report.md`, `references.bib`, `evidence.csv`), each research task's corpus, claim check, evidence table and full-text cache, and the research response cache live in `~/Library/Application Support/Interspace`. Research keys and emails live only in the macOS Keychain.
+Tasks, events, usage records, audit logs, research outputs (`report.md`, `references.bib`, `evidence.csv`), each research task's corpus, claim check, evidence table and full-text cache, and the research response cache live in `~/Library/Application Support/Glossator`. Research keys and emails live only in the macOS Keychain.
 
 Always refused:
 - credential files;
 - bypass modes;
 - writes outside the task's own copy;
-- Interspace's own data.
+- Glossator's own data.
 
 On restart, unfinished runs become interrupted rather than silently resuming. Existing saved state from earlier versions migrates automatically, with backups beside `state.json`. Unknown future schema versions fail without overwriting the state.
 
@@ -135,7 +135,7 @@ Requires Apple Silicon macOS 13+, Xcode command-line tools and Python 3.9+, plus
 python3 scripts/build-macos-app.py
 ```
 
-This creates `dist/Interspace.app` from source. No personal state, credentials or prior reports are bundled.
+This creates `dist/Glossator.app` from source. No personal state, credentials or prior reports are bundled.
 
 The app icon is `app/macos/AppIcon.icns`: the sidebar's orbit mark on an accent-green tile. To change it, edit `scripts/make-app-icon.swift`, then run `scripts/make-app-icon.sh` to rebuild the `.icns`.
 

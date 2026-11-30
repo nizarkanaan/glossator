@@ -90,5 +90,5 @@ function confirmDelete(id){
  }).catch(e=>{body.replaceChildren();el('p','error-text',e.message,body).setAttribute('role','alert');});
 }
 
-window.interspaceTaskMenu={init(options){host=options;},open,close,confirmDelete};
+window.glossatorTaskMenu={init(options){host=options;},open,close,confirmDelete};
 })();

@@ -1,6 +1,6 @@
 """Research API keys and contact emails in the macOS Keychain (docs/superpowers/specs/research/credentials.md).
 
-Secrets travel only through the Swift bridge (`bridge.Bridge`, service `app.interspace.research`). They are held
+Secrets travel only through the Swift bridge (`bridge.Bridge`, service `app.glossator.research`). They are held
 in memory for at most ten minutes and are never logged, audited, persisted, returned to the UI or put in an error
 message. Only the source clients read them, with `get`.
 """
@@ -49,9 +49,9 @@ class Credentials:
         reply = self._call('read', account)
         secret = reply.get('secret') if reply is not None else None
         if reply is not None and not isinstance(secret, str):
-            raise CredentialStoreUnavailable('The Keychain sent an answer Interspace does not understand. Try again.')
+            raise CredentialStoreUnavailable('The Keychain sent an answer Glossator does not understand. Try again.')
         if secret is not None:
-            # The item may have been edited outside Interspace (Keychain Access). An invalid value is never sent:
+            # The item may have been edited outside Glossator (Keychain Access). An invalid value is never sent:
             # a line break in a header would make http.client quote the key in its error.
             try:
                 secret = _validated(kind, secret)
@@ -87,7 +87,7 @@ class Credentials:
     def _call(self, op, account, secret=None):
         """The `ok` reply, None for `not_found`, or CredentialStoreUnavailable."""
         if not self._channel.ready:
-            raise CredentialStoreUnavailable('Interspace cannot reach the Keychain. Restart the app and try again.')
+            raise CredentialStoreUnavailable('Glossator cannot reach the Keychain. Restart the app and try again.')
         reply = self._channel.keychain(op, account, secret, timeout_s=self._timeout_s)
         if not isinstance(reply, dict):
             raise CredentialStoreUnavailable('The Keychain did not answer. Try again.')
@@ -97,7 +97,7 @@ class Credentials:
         if error == 'not_found':
             return None
         if error == 'denied':
-            raise CredentialStoreUnavailable('Interspace was not allowed to use the Keychain. Allow access and try again.')
+            raise CredentialStoreUnavailable('Glossator was not allowed to use the Keychain. Allow access and try again.')
         raise CredentialStoreUnavailable('The Keychain is unavailable. Try again.')
 
 

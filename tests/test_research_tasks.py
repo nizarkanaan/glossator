@@ -412,7 +412,7 @@ class OutputTests(ResearchCase):
         self.sched.research_dispatch = dispatch
         self.run_task()
         bib = (self.outputs() / 'references.bib').read_text()
-        self.assertIn('% Built by Interspace from the verified record', bib)
+        self.assertIn('% Built by Glossator from the verified record', bib)
         self.assertIn('title = {Deep learning}', bib)
         self.assertIn('doi = {10.1038/nature14539}', bib)
 

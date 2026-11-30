@@ -62,7 +62,7 @@ function renderSettings(container){
  if(keep){const again=document.getElementById(keep);if(again&&!again.disabled)again.focus();}
 }
 
-window.interspaceDisplay={
+window.glossatorDisplay={
  init(options){request=options.request;onChange=options.changed||onChange;},
  get:()=>current,set,setDetail(value){if(DETAIL.some(([v])=>v===value))save({detail:value},document.getElementById('display-settings'));},renderSettings,DEFAULT
 };

@@ -192,7 +192,7 @@ function signInBox(name,parent){
  if(s.kind==='device'){
   // A verification address is offered only when it is https; anything else (another scheme, a malformed or
   // credential-bearing URL) is refused, with its code, so the user is never steered to an unexpected page.
-  if(!secureUrl(s.url)){el('p','error-text','The sign-in address the provider returned is not a secure https address, so Interspace does not show it. Sign in with the provider’s own command-line tool instead.',box);return;}
+  if(!secureUrl(s.url)){el('p','error-text','The sign-in address the provider returned is not a secure https address, so Glossator does not show it. Sign in with the provider’s own command-line tool instead.',box);return;}
   el('p','','Open this address in your browser and sign in:',box);el('p','mono select-all',s.url,box);
   if(s.code){el('p','','Then enter this code:',box);el('p','device-code mono select-all',s.code,box);}
   if(s.detail)el('p','footnote',s.detail,box);el('p','footnote','When you are done, choose Check status.',box);return;
@@ -249,7 +249,7 @@ function renderSettings(container){
  const keep=document.activeElement&&container.contains(document.activeElement)?document.activeElement.id:null;
  container.replaceChildren();
  el('h2','','Providers',container);
- el('p','footnote','Each provider uses your own sign-in on this Mac. Interspace never sees or stores your password; tokens are counted per task, never money.',container);
+ el('p','footnote','Each provider uses your own sign-in on this Mac. Glossator never sees or stores your password; tokens are counted per task, never money.',container);
  if(loadError){el('p','error-text',loadError,container).setAttribute('role','alert');}
  if(!providers.length&&!loadError){el('p','muted',loading?'Loading providers…':'No providers yet.',container);}
  const list=el('ul','provider-list',null,container);
@@ -287,7 +287,7 @@ function renderSettings(container){
  if(keep){const again=document.getElementById(keep);if(again&&container.contains(again))again.focus();}
 }
 
-window.interspaceProviders={
+window.glossatorProviders={
  init(options){request=options.request;changed=options.changed||changed;},
  load,fromState,loaded:()=>!!providers.length,list:()=>providers.slice(),get,title,canWrite,badge,checkModel,models,modelInput,effortSelect,providerSelect,providerOptions,
  routing:()=>routing,routeFor:role=>role==='orchestrator'?routing?.orchestrator||null:routing?.roles?.[role]||null,

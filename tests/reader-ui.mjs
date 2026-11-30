@@ -82,7 +82,7 @@ export default async function check(page,url){
  assert(await page.locator('#agent-tabs #agent-focus').count()===1&&await focusButton.isVisible()&&(await text(focusButton))==='Focus'&&await focusButton.getAttribute('aria-pressed')===null&&await focusButton.getAttribute('type')==='button','Focus button on the results tab row');
  const open=await store();
  await focusButton.click();
- assert(await focused()&&await page.evaluate(()=>window.interspaceAgent.isFocused())&&(await text(focusButton))==='Exit focus'&&await focusButton.getAttribute('aria-pressed')===null,'Focus on: the changing text says it, no aria-pressed');
+ assert(await focused()&&await page.evaluate(()=>window.glossatorAgent.isFocused())&&(await text(focusButton))==='Exit focus'&&await focusButton.getAttribute('aria-pressed')===null,'Focus on: the changing text says it, no aria-pressed');
  assert(await chat.isHidden()&&await aside.isHidden()&&await reader.isVisible()&&await banner.isHidden(),'Focus hides the conversation and the sidebar');
  {const share=await page.evaluate(()=>document.getElementById('agent-results').getBoundingClientRect().width/innerWidth);assert(share>=0.9,'Results pane share in Focus: '+share);}
  assert(!(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth)),'No sideways scroll in Focus');
@@ -91,12 +91,12 @@ export default async function check(page,url){
  assert(await focused()&&await page.locator('#agent-corpus').isVisible(),'Corpus in Focus');
  await page.locator('[data-agent-tab=report]').click();
  await page.keyboard.press('Escape');
- assert(!(await focused())&&!(await page.evaluate(()=>window.interspaceAgent.isFocused()))&&await chat.isVisible()&&await aside.isVisible()&&(await text(focusButton))==='Focus'&&await focusButton.getAttribute('aria-pressed')===null,'Esc exits Focus');
+ assert(!(await focused())&&!(await page.evaluate(()=>window.glossatorAgent.isFocused()))&&await chat.isVisible()&&await aside.isVisible()&&(await text(focusButton))==='Focus'&&await focusButton.getAttribute('aria-pressed')===null,'Esc exits Focus');
  assert(!(await collapsed())&&await store()===open,'Focus leaves an open sidebar open and saves nothing');
  // A collapsed sidebar stays collapsed after Focus, and Focus saves nothing.
  await page.locator('#sidebar-collapse').click();
  const shut=await store();
- assert(await collapsed()&&shut.includes('["interspace.sidebarCollapsed","1"]'),'Sidebar collapsed and saved');
+ assert(await collapsed()&&shut.includes('["glossator.sidebarCollapsed","1"]'),'Sidebar collapsed and saved');
  await focusButton.click();
  assert(await focused()&&await aside.isHidden(),'Focus over a collapsed sidebar');
  // The sidebar shortcut is ignored in Focus: it would change the saved choice with nothing to see.
@@ -107,16 +107,16 @@ export default async function check(page,url){
  await page.locator('#sidebar-expand').click();
  // Showing or hiding the sidebar fits the saved conversation width to the window again, but never saves what it fitted.
  {
-  const before=await page.evaluate(()=>localStorage.getItem('interspace.splitWidth'));
+  const before=await page.evaluate(()=>localStorage.getItem('glossator.splitWidth'));
   const width=()=>page.evaluate(()=>parseInt(document.getElementById('agent-view').style.getPropertyValue('--chat-width')));
-  await page.evaluate(()=>{localStorage.setItem('interspace.splitWidth','900');dispatchEvent(new Event('resize'));});
+  await page.evaluate(()=>{localStorage.setItem('glossator.splitWidth','900');dispatchEvent(new Event('resize'));});
   const wide=await width();
   await page.locator('#sidebar-collapse').click();
   const wider=await width();
   await page.locator('#sidebar-expand').click();
-  const r={wide,wider,back:await width(),saved:await page.evaluate(()=>localStorage.getItem('interspace.splitWidth'))};
+  const r={wide,wider,back:await width(),saved:await page.evaluate(()=>localStorage.getItem('glossator.splitWidth'))};
   assert(r.saved==='900'&&r.wide<900&&r.wider>r.wide&&r.back===r.wide,'Sidebar toggle saved a fitted split width: '+JSON.stringify(r));
-  await page.evaluate(b=>{if(b==null)localStorage.removeItem('interspace.splitWidth');else localStorage.setItem('interspace.splitWidth',b);dispatchEvent(new Event('resize'));},before);
+  await page.evaluate(b=>{if(b==null)localStorage.removeItem('glossator.splitWidth');else localStorage.setItem('glossator.splitWidth',b);dispatchEvent(new Event('resize'));},before);
  }
  // Something that needs you while in Focus: Focus stays on, a banner names it, Go to conversation exits and shows it.
  const said=(tag,n)=>Array.from({length:n},(_,i)=>ev('r1','message',{role:'assistant',text:'Progress note '+tag+i+'. '+'Searching more sources about outage fallback. '.repeat(4),final:false},tag+i));
@@ -169,7 +169,7 @@ export default async function check(page,url){
  // Leaving the task (to Settings, from the app menu while the sidebar is hidden) exits Focus and restores the sidebar.
  await page.evaluate(()=>document.querySelector('aside [data-view=settings]').click());
  await page.waitForFunction(()=>document.getElementById('agent-view').hidden);
- assert(!(await focused())&&!(await page.evaluate(()=>window.interspaceAgent.isFocused()))&&!(await collapsed())&&await aside.isVisible(),'Leaving the task exits Focus');
+ assert(!(await focused())&&!(await page.evaluate(()=>window.glossatorAgent.isFocused()))&&!(await collapsed())&&await aside.isVisible(),'Leaving the task exits Focus');
  await page.locator('[data-view=research]').click();await page.locator('[data-open-task=r1]').click();
  await page.waitForFunction(()=>document.querySelector('#agent-view.split'));
  assert(!(await focused())&&(await text(focusButton))==='Focus','Back in the task without Focus');

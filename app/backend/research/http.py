@@ -2,7 +2,7 @@
 
 https only, to each source's fixed hosts; no proxies; same-host redirects only; a 10 MiB response cap; a
 generic User-Agent; one token bucket and one connection limit per source; bounded 429 handling. Upstream
-error bodies never leave this module: every error carries only its code and a fixed Interspace message.
+error bodies never leave this module: every error carries only its code and a fixed Glossator message.
 The HTTP client and error types are restored from the deleted `spaces/base.py` (fe65e32^).
 """
 import contextvars
@@ -16,7 +16,7 @@ import urllib.parse
 import urllib.request
 
 VERSION = '0.1.0'  # CFBundleShortVersionString in scripts/build-macos-app.py
-USER_AGENT = 'Interspace/%s (research)' % VERSION
+USER_AGENT = 'Glossator/%s (research)' % VERSION
 MAX_RESPONSE_BYTES = 10 * 1024 * 1024
 TIMEOUT_S = 30              # per socket operation
 MAX_REQUEST_S = 60          # a whole reply, so one that trickles in cannot hold a source's connection slot
@@ -77,7 +77,7 @@ def note(kind, source):
 # Errors ---------------------------------------------------------------------
 
 class ResearchError(ValueError):
-    """A source call failed. The message is fixed Interspace text, safe for agents and the UI."""
+    """A source call failed. The message is fixed Glossator text, safe for agents and the UI."""
     code = 'research_error'
 
     def __init__(self, message, *, retry_after_s=None):
@@ -106,7 +106,7 @@ class NotFound(ResearchError):
 
 
 class BadRequest(ResearchError):
-    code = 'bad_request'        # Interspace refused to send the request (address outside the allowlist)
+    code = 'bad_request'        # Glossator refused to send the request (address outside the allowlist)
 
 
 ERRORS = {cls.code: cls for cls in (NotConfigured, RateLimited, Unavailable, BadResponse, NotFound, BadRequest)}
@@ -134,7 +134,7 @@ class Response:
         try:
             return json.loads(self.body.decode('utf-8'))
         except (UnicodeDecodeError, ValueError):
-            raise BadResponse('%s sent a reply Interspace could not read.' % _title(self.source)) from None
+            raise BadResponse('%s sent a reply Glossator could not read.' % _title(self.source)) from None
 
     def text(self):
         return self.body.decode('utf-8', errors='replace')
@@ -166,7 +166,7 @@ def _read_capped(stream, deadline=None, clock=time.monotonic):
         chunks.append(chunk)
         size += len(chunk)
         if size > MAX_RESPONSE_BYTES:
-            raise BadResponse('The research source sent a reply larger than Interspace accepts.')
+            raise BadResponse('The research source sent a reply larger than Glossator accepts.')
         if deadline is not None and clock() > deadline:
             raise Unavailable('The research source took too long to answer. Try again later.')
 
@@ -238,7 +238,7 @@ class Http:
         parts = urllib.parse.urlsplit(url) if isinstance(url, str) else None
         if (source not in HOSTS or parts is None or parts.scheme != 'https' or parts.hostname not in HOSTS[source]
                 or parts.port not in (None, 443) or parts.username or parts.password):
-            raise BadRequest('Interspace does not send research requests to that address.')
+            raise BadRequest('Glossator does not send research requests to that address.')
         return parts
 
     def get(self, source, url, *, params=None, headers=None, pool=None, timeout_s=TIMEOUT_S):
@@ -284,7 +284,7 @@ class Http:
                 raise Unavailable('Could not reach %s. Check the connection and try again.' % _title(source)) from None
             except ValueError:
                 # http.client refuses a bad header or URL with a ValueError that quotes it, key included.
-                raise BadRequest('Interspace could not send that request to %s.' % _title(source)) from None
+                raise BadRequest('Glossator could not send that request to %s.' % _title(source)) from None
 
     def _check_status(self, response):
         status, title = response.status, _title(response.source)
@@ -296,7 +296,7 @@ class Http:
             raise NotConfigured('%s refused the request. Check the key or email in Settings → Research sources.'
                                 % title)
         if 300 <= status < 400:
-            raise BadResponse('%s redirected to an address Interspace does not follow.' % title)
+            raise BadResponse('%s redirected to an address Glossator does not follow.' % title)
         if status >= 500:
             raise Unavailable('%s is not responding. Try again later.' % title)
         raise BadResponse('%s could not answer that request.' % title)

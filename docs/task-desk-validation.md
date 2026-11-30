@@ -18,13 +18,13 @@ The original scene file is unchanged. The UI passes distinct assignment numbers 
 
 | Check | Actual result |
 | --- | --- |
-| `python3 -m unittest discover -s tests -v` with Python 3.14.6 | 147 tests passed, 85.446 seconds on the final-review fix tree. Log `/tmp/interspace-final-fix-python314.log`. |
-| `/usr/bin/python3 -m unittest discover -s tests -v` with Apple Python 3.9.6, after the 3.14 run completed | 147 tests passed, 62.473 seconds on the same tree. Log `/tmp/interspace-final-fix-python39.log`. |
-| `INTERSPACE_UI=dist/Interspace.app/Contents/Resources/app/ui/index.html node tests/run-ui.cjs` | All four browser suites passed: task desk, projects, sources and teams, including final-review regressions. Log `/tmp/interspace-final-fix-packaged-ui.log`. |
+| `python3 -m unittest discover -s tests -v` with Python 3.14.6 | 147 tests passed, 85.446 seconds on the final-review fix tree. Log `/tmp/glossator-final-fix-python314.log`. |
+| `/usr/bin/python3 -m unittest discover -s tests -v` with Apple Python 3.9.6, after the 3.14 run completed | 147 tests passed, 62.473 seconds on the same tree. Log `/tmp/glossator-final-fix-python39.log`. |
+| `GLOSSATOR_UI=dist/Glossator.app/Contents/Resources/app/ui/index.html node tests/run-ui.cjs` | All four browser suites passed: task desk, projects, sources and teams, including final-review regressions. Log `/tmp/glossator-final-fix-packaged-ui.log`. |
 | Task desk responsive journeys | 80 surface/appearance/width checks: eight surfaces at 320, 390, 760, 1024 and 1280px, in light and dark. No horizontal overflow or page errors. Existing suites retain their additional fit checks. |
 | Keyboard and untrusted text | Enter activates New task and exact Start; normal labelled forms/buttons remain keyboard operable. Artifact markup appears literally and creates no image element. |
-| `python3 scripts/build-macos-app.py` | Passed, rebuilding only the sole `dist/Interspace.app`. Log `/tmp/interspace-final-fix-build.log`. |
-| `codesign --verify --deep --strict --verbose=2 dist/Interspace.app` | Passed: valid on disk and satisfies Designated Requirement. Log `/tmp/interspace-final-fix-signature.log`. |
+| `python3 scripts/build-macos-app.py` | Passed, rebuilding only the sole `dist/Glossator.app`. Log `/tmp/glossator-final-fix-build.log`. |
+| `codesign --verify --deep --strict --verbose=2 dist/Glossator.app` | Passed: valid on disk and satisfies Designated Requirement. Log `/tmp/glossator-final-fix-signature.log`. |
 | Packaged resource comparison | All 20 source resources under backend/UI/pilot and the design scene/catalog/contracts, plus the original scene copied into packaged UI, match source byte-for-byte. No saved application state is bundled. |
 | JavaScript syntax checks | `node --check` passed for `app.js`, `team.js` and `workspace.js`. |
 | Generated checks | Preview matches source; 23 role contracts and 69 seed scenarios pass structural validation. No model evaluation was run. |
@@ -42,7 +42,7 @@ The final-review regressions first failed on 15 malformed saved-field cases, the
 
 ## Review completion and implementation decisions
 
-The three scoped implementation reviews and final whole-branch review are complete. The final review identified malformed task presentation fields and general-project Observatory navigation; both were fixed with failing-then-passing regressions and accepted in the scoped re-review at implementation head `2428e4b`. No actionable findings remain open or deferred. The implementation stays on `interspace/task-desk`; no remote publication is included.
+The three scoped implementation reviews and final whole-branch review are complete. The final review identified malformed task presentation fields and general-project Observatory navigation; both were fixed with failing-then-passing regressions and accepted in the scoped re-review at implementation head `2428e4b`. No actionable findings remain open or deferred. The implementation stays on `glossator/task-desk`; no remote publication is included.
 
 Decisions made during implementation, retained here after temporary review-workspace cleanup:
 

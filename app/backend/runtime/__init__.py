@@ -25,7 +25,7 @@ MAX_RUN_DIR_CHARS = 104 - len('/isb-XXXXXXXX/s') - 1
 def run_dir(app_data):
     """`<app data>/run` (mode 0700) for the MCP bridge's socket and the Claude CLI's MCP configuration, or None.
 
-    The folder is part of Interspace's data, which `deny_paths` keeps away from sandboxed commands; the shared
+    The folder is part of Glossator's data, which `deny_paths` keeps away from sandboxed commands; the shared
     temporary folder is readable by every command. None (no app data, or a path too long for a socket) means the
     caller falls back to the temporary folder.
     """
@@ -63,7 +63,7 @@ def _within(path, root):
 def deny_paths(workspaces, *, home, app_data=None, credential_paths=CREDENTIAL_PATHS, extra=()):
     """Paths a task's sandboxed commands must not read (scope.md, known limit 0B-8).
 
-    Credential locations under `home`, `extra` paths, and all of Interspace's data (`app_data`) except the task's
+    Credential locations under `home`, `extra` paths, and all of Glossator's data (`app_data`) except the task's
     own workspaces and the folders that lead to them: other tasks' clones, events, audit, state, the Codex home.
     Folders are listed when the session starts. Nothing returned contains or equals one of `workspaces`.
     """

@@ -1,4 +1,4 @@
-"""Interspace's own file-change tools for Claude sessions: every path step opened without following links."""
+"""Glossator's own file-change tools for Claude sessions: every path step opened without following links."""
 import json
 import os
 from pathlib import Path

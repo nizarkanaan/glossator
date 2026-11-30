@@ -46,5 +46,5 @@ function attach({input,menu,form,commands,mentions,onSend,onInput}){
  form.addEventListener('submit',e=>{e.preventDefault();const raw=input.value;if(!raw.trim())return;if(raw.trim().startsWith('/')){const name=raw.trim().slice(1).split(/\s/)[0],c=commands().find(c=>c.name===name);if(c){input.value='';onInput('');close();c.run();return;}}onSend(raw);});
  return {close};
 }
-window.interspaceComposer={attach};
+window.glossatorComposer={attach};
 })();

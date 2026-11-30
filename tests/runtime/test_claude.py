@@ -21,7 +21,7 @@ if str(ROOT / 'app' / 'backend') not in sys.path:
 def _load_adapter():
     # Under `discover -s tests` the name `runtime` is this test package, so load the adapter by path.
     path = ROOT / 'app' / 'backend' / 'runtime' / 'claude.py'
-    spec = importlib.util.spec_from_file_location('interspace_runtime_claude', str(path))
+    spec = importlib.util.spec_from_file_location('glossator_runtime_claude', str(path))
     module = importlib.util.module_from_spec(spec)
     sys.modules[spec.name] = module
     spec.loader.exec_module(module)
@@ -128,8 +128,8 @@ class FakeBridge:
         self.ctx = None
         self.bound = []
         self.stopped = False
-        self.server = {'name': 'interspace', 'command': sys.executable, 'args': ['-I', '/fake/mcp_bridge.py'],
-                       'env': {'INTERSPACE_MCP_SOCKET': self.path, 'INTERSPACE_MCP_TOKEN': self.TOKEN,
+        self.server = {'name': 'glossator', 'command': sys.executable, 'args': ['-I', '/fake/mcp_bridge.py'],
+                       'env': {'GLOSSATOR_MCP_SOCKET': self.path, 'GLOSSATOR_MCP_TOKEN': self.TOKEN,
                                'FAKE_TOOLS': ','.join(t['name'] for t in tools)}}
         self.listener = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
         self.listener.bind(self.path)
@@ -254,7 +254,7 @@ class LaunchTests(ClaudeCase):
         for bad in ('dangerously', 'bypassPermissions', '--bare', 'dontAsk', '--resume', '--continue',
                     '--fallback-model', 'setup-token'):
             self.assertNotIn(bad, joined)
-        for tool in ('Edit', 'Write', 'NotebookEdit'):  # Never offered: Interspace's file tools replace them.
+        for tool in ('Edit', 'Write', 'NotebookEdit'):  # Never offered: Glossator's file tools replace them.
             self.assertNotIn(tool, pairs['--tools'].split(','))
             self.assertNotIn(tool, settings['permissions']['ask'])
         self.assertIn('--mcp-config', args)  # Write sessions always get the bridge, for the file tools.
@@ -272,14 +272,14 @@ class LaunchTests(ClaudeCase):
         ctx = FakeContext(self.root)
         os.makedirs(os.path.join(ctx.primary_workspace, '.git', 'info'))
         self.turn({'turns': [simple_turn()]}, ctx=ctx)
-        tmp = os.path.join(ctx.primary_workspace, '.interspace', 'tmp')
+        tmp = os.path.join(ctx.primary_workspace, '.glossator', 'tmp')
         self.assertEqual(self.main_launches()[0]['env']['TMPDIR'], tmp)
         self.assertTrue(os.path.isdir(tmp))
         exclude = Path(ctx.primary_workspace, '.git', 'info', 'exclude').read_text().splitlines()
-        self.assertEqual(exclude.count('/.interspace/'), 1)
+        self.assertEqual(exclude.count('/.glossator/'), 1)
         self.turn({'turns': [simple_turn()]}, ctx=ctx)  # A second launch does not repeat the line.
         exclude = Path(ctx.primary_workspace, '.git', 'info', 'exclude').read_text().splitlines()
-        self.assertEqual(exclude.count('/.interspace/'), 1)
+        self.assertEqual(exclude.count('/.glossator/'), 1)
         # `claude auth status` keeps the user's own TMPDIR.
         auth = [e for e in self.launches() if e['launch'][:2] == ['auth', 'status']][0]
         self.assertNotEqual(auth['env'].get('TMPDIR'), tmp)
@@ -354,12 +354,12 @@ class LaunchTests(ClaudeCase):
         (workspace / '.git' / 'commondir').write_text(str(outside) + '\n')
         cases['.git has a commondir'] = workspace
         workspace = clone('scratch-link')
-        (workspace / '.interspace').symlink_to(outside, target_is_directory=True)
-        cases['.interspace is a symlink'] = workspace
+        (workspace / '.glossator').symlink_to(outside, target_is_directory=True)
+        cases['.glossator is a symlink'] = workspace
         workspace = clone('tmp-link')
-        (workspace / '.interspace').mkdir()
-        (workspace / '.interspace' / 'tmp').symlink_to(outside, target_is_directory=True)
-        cases['.interspace/tmp is a symlink'] = workspace
+        (workspace / '.glossator').mkdir()
+        (workspace / '.glossator' / 'tmp').symlink_to(outside, target_is_directory=True)
+        cases['.glossator/tmp is a symlink'] = workspace
         workspace = clone('exclude-fifo')
         os.mkfifo(str(workspace / '.git' / 'info' / 'exclude'))  # Opening it must not hang the backend.
         cases['exclude is a FIFO'] = workspace
@@ -374,7 +374,7 @@ class LaunchTests(ClaudeCase):
         ctx = FakeContext(self.root)
         outside = self.root / 'outside'
         outside.mkdir()
-        os.symlink(str(outside), os.path.join(ctx.primary_workspace, '.interspace'))
+        os.symlink(str(outside), os.path.join(ctx.primary_workspace, '.glossator'))
         _, _, outcome = self.turn({'turns': [simple_turn()]}, ctx=ctx)
         self.assertEqual(outcome['status'], 'failed')
         self.assertEqual(outcome['error']['code'], 'workspace_failed')
@@ -445,11 +445,11 @@ class LaunchTests(ClaudeCase):
         self.assertNotIn(FakeBridge.TOKEN, ' '.join(args))  # The token stays out of argv.
         logged = [e for e in self.entries() if 'mcp_config' in e][0]
         self.assertEqual(logged['mode'], '0o600')
-        server = logged['mcp_config']['mcpServers']['interspace']
-        self.assertEqual(list(logged['mcp_config']['mcpServers']), ['interspace'])
+        server = logged['mcp_config']['mcpServers']['glossator']
+        self.assertEqual(list(logged['mcp_config']['mcpServers']), ['glossator'])
         self.assertEqual(server['type'], 'stdio')
         self.assertEqual(server['args'], ['-I', '/fake/mcp_bridge.py'])
-        self.assertEqual(server['env']['INTERSPACE_MCP_TOKEN'], FakeBridge.TOKEN)
+        self.assertEqual(server['env']['GLOSSATOR_MCP_TOKEN'], FakeBridge.TOKEN)
         self.assertEqual(self.bridges[0].tools, list(claude.FILE_TOOLS) + ctx.tool_list)
         self.assertEqual([target.ctx for target in self.bridges[0].bound], [ctx])
         self.assertIsNone(self.bridges[0].ctx)  # Unbound after the turn.
@@ -487,7 +487,7 @@ class LaunchTests(ClaudeCase):
         self.assertEqual([t['name'] for t in self.bridges[0].tools], ['example_get'])
 
     def test_research_session_without_a_project_has_no_builtin_or_file_tools(self):
-        # research/tasks.md: a task without a project starts in its empty scratch folder with Interspace's tools only.
+        # research/tasks.md: a task without a project starts in its empty scratch folder with Glossator's tools only.
         data = self.root / 'data'
         scratch = data / 'research-runs' / 'task1'
         for path in (scratch, data / 'tasks', data / 'research-runs' / 'task2'):
@@ -506,7 +506,7 @@ class LaunchTests(ClaudeCase):
         pairs = {args[i]: args[i + 1] for i in range(len(args) - 1)}
         self.assertEqual(pairs['--tools'], '')
         settings = json.loads(pairs['--settings'])
-        self.assertEqual(settings['permissions']['ask'], ['mcp__interspace'])
+        self.assertEqual(settings['permissions']['ask'], ['mcp__glossator'])
         self.assertEqual([t['name'] for t in self.bridges[0].tools], ['research_search'])
         self.assertEqual(launch['cwd'], str(scratch))
         self.assertIn('This research task has no project', pairs['--system-prompt'])
@@ -836,7 +836,7 @@ class PermissionTests(ClaudeCase):
         self.assertIn('read-only', prompt)
 
     def file_tool(self, name, tool_input, tool_use_id='toolu_1', **extra):
-        return self.ask('mcp__interspace__' + name, tool_input, tool_use_id, mcp=True, **extra)
+        return self.ask('mcp__glossator__' + name, tool_input, tool_use_id, mcp=True, **extra)
 
     def test_write_mode_is_the_default(self):
         ctx = FakeContext(self.root)
@@ -923,7 +923,7 @@ class PermissionTests(ClaudeCase):
         self.assertEqual(Path(ws1, 'b.txt').read_text(), 'ok')
 
     def test_a_folder_swapped_for_a_link_between_check_and_write_is_refused(self):
-        # The race Claude Code's own Write had: the path is checked when Interspace answers, and a running
+        # The race Claude Code's own Write had: the path is checked when Glossator answers, and a running
         # command turns a checked folder into a link before the write. Here the swap happens inside authorize.
         ctx = FakeContext(self.root)
         ws1 = ctx.workspaces['p1']
@@ -992,11 +992,11 @@ class PermissionTests(ClaudeCase):
 
     def test_role_instructions_are_added_to_the_system_prompt(self):
         ctx = FakeContext(self.root)
-        ctx.instructions = 'You are the Orchestrator of an Interspace task.\nRoles: researcher (read)'
+        ctx.instructions = 'You are the Orchestrator of an Glossator task.\nRoles: researcher (read)'
         _, ctx, outcome = self.turn({'turns': [[INIT, result()]]}, ctx=ctx)
         self.assertEqual(outcome['status'], 'completed', outcome)
         prompt = dict(zip(self.main_launches()[0]['launch'], self.main_launches()[0]['launch'][1:]))['--system-prompt']
-        self.assertTrue(prompt.startswith('You are an agent working inside Interspace'))
+        self.assertTrue(prompt.startswith('You are an agent working inside Glossator'))
         self.assertTrue(prompt.endswith('\n\n' + ctx.instructions))
 
     def test_read_access_from_the_context_keeps_the_session_read_only(self):
@@ -1072,7 +1072,7 @@ class PermissionTests(ClaudeCase):
         self.assertEqual(ctx.authorized, [])
 
     def test_bridge_tool_runs_through_orchestrate(self):
-        steps = [INIT, self.ask('mcp__interspace__example_get', {'ref': 'item-1'}, 'toolu_7', no_result=True),
+        steps = [INIT, self.ask('mcp__glossator__example_get', {'ref': 'item-1'}, 'toolu_7', no_result=True),
                  {'mcp_call': {'name': 'example_get', 'arguments': {'ref': 'item-1'}, 'tool_use_id': 'toolu_7'}},
                  assistant_text('ok'), result()]
         _, ctx, outcome = self.turn({'turns': [steps]}, bridge=True)
@@ -1127,7 +1127,7 @@ class ProtocolTests(ClaudeCase):
         self.assertProtocol([assistant_text('x'), result()])
 
     def test_bridge_server_must_connect(self):
-        self.assertProtocol([{'init': {'mcp_servers': [{'name': 'interspace', 'status': 'failed'}]}}, result()], bridge=True)
+        self.assertProtocol([{'init': {'mcp_servers': [{'name': 'glossator', 'status': 'failed'}]}}, result()], bridge=True)
 
     def test_subagent_and_unexpected_tool_use(self):
         sub = assistant_text('x')

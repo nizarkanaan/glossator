@@ -20,8 +20,8 @@ export default async function check(page,url){
   const models={claude:[{id:'claude-sonnet-5-5',is_default:true,default_effort:'low',efforts:eff},{id:'claude-opus-5-5',is_default:false,default_effort:'low',efforts:eff},{id:'claude-haiku-5-5',is_default:false,default_effort:'low',efforts:eff}],
    codex:[{id:'codex-fixture-1',is_default:true,default_effort:'medium',efforts:['low','medium','high','xhigh']},{id:'codex-fixture-2',is_default:false,default_effort:'low',efforts:['low','medium','high']}],gemini:[]};
   const f=window.provFixture={requests:[],hold:{},held:[],failNext:{},modelError:{},
-   respond(r,result){window.interspaceReceive({id:r.id,result});},fail(r,error){window.interspaceReceive({id:r.id,error});}};
-  window.webkit={messageHandlers:{interspace:{postMessage(r){
+   respond(r,result){window.glossatorReceive({id:r.id,result});},fail(r,error){window.glossatorReceive({id:r.id,error});}};
+  window.webkit={messageHandlers:{glossator:{postMessage(r){
    f.requests.push(r);const p=r.params||{};if(f.hold[r.method]){f.held.push(r);return;}
    if(f.failNext[r.method]){const e=f.failNext[r.method];delete f.failNext[r.method];queueMicrotask(()=>f.fail(r,e));return;}
    let result={};
@@ -33,13 +33,13 @@ export default async function check(page,url){
    else if(r.method==='provider_models')result=f.modelError[p.provider]?{provider:p.provider,models:[],error:f.modelError[p.provider]}:{provider:p.provider,models:models[p.provider]||[],error:''};
    else if(r.method==='routing_update'){list.routing=p.routing;result=p.routing;}
    else if(r.method==='scope_default')result={scope};
-   else if(r.method==='agent_create'){rows.push({id:'N'+rows.length,mode:'agent',title:p.title,status:'idle',provider:p.provider||list.routing.orchestrator.provider,model:'provider' in p?p.model:list.routing.orchestrator.model});result={task_id:'N'+(rows.length-1)};queueMicrotask(()=>window.interspaceReceive({type:'state',state:state()}));}
+   else if(r.method==='agent_create'){rows.push({id:'N'+rows.length,mode:'agent',title:p.title,status:'idle',provider:p.provider||list.routing.orchestrator.provider,model:'provider' in p?p.model:list.routing.orchestrator.model});result={task_id:'N'+(rows.length-1)};queueMicrotask(()=>window.glossatorReceive({type:'state',state:state()}));}
    else if(r.method==='task_events')result={events:[],last_seq:0,complete:true};
    else if(r.method==='scope_get')result={scope:{...scope,task_id:p.task_id},scope_digest:'sha256:aa',scope_approval:null};
    queueMicrotask(()=>f.respond(r,result));
   }}}};
   f.state=state;
-  window.interspaceReceive({type:'state',state:state()});
+  window.glossatorReceive({type:'state',state:state()});
  });
  const req=method=>page.evaluate(m=>window.provFixture.requests.filter(r=>r.method===m).map(r=>r.params),method);
  const settings=page.locator('#providers-settings');
@@ -91,7 +91,7 @@ export default async function check(page,url){
  const statusCalls=(await req('provider_status')).length,listCalls=(await req('providers_list')).length;
  await page.waitForTimeout(400);
  assert((await req('provider_status')).length===statusCalls&&(await req('providers_list')).length===listCalls,'Sign-in still polls');
- await page.evaluate(()=>{const f=window.provFixture;window.interspaceReceive({type:'state',state:{...f.state(),provider_status:{codex:{provider:'codex',state:'signed_in',account:'Grace <i>H</i>',detail:''},bogus:{provider:'other',state:'signed_in'}}}});});
+ await page.evaluate(()=>{const f=window.provFixture;window.glossatorReceive({type:'state',state:{...f.state(),provider_status:{codex:{provider:'codex',state:'signed_in',account:'Grace <i>H</i>',detail:''},bogus:{provider:'other',state:'signed_in'}}}});});
  await page.waitForFunction(()=>document.querySelector('#providers-settings .provider-item[data-provider=codex]').textContent.includes('Signed in as Grace <i>H</i>'));
  assert(await item('codex').locator('.device-code,i').count()===0,'Sign-in steps kept after state reported signed in');
  assert(await settings.locator('.provider-item[data-provider=other]').count()===0,'Mismatched status entry applied');

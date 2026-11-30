@@ -44,7 +44,7 @@ def reopened_states(storage, malformed):
 
 
 if __name__ == '__main__':
-    with tempfile.TemporaryDirectory(prefix='interspace-saved-task-') as folder:
+    with tempfile.TemporaryDirectory(prefix='glossator-saved-task-') as folder:
         base = Path(folder)
         print(json.dumps([reopened_states(base/'status', {'error':'Saved failure','error_status':7}),
                           reopened_states(base/'message', {'thread':[None]})]))

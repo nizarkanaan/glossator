@@ -22,9 +22,9 @@ export default async function check(page,url){
    status:[],routing:{v:1,orchestrator:{provider:'claude',model:null},roles:{researcher:{provider:'codex',model:null},implementer:{provider:'claude',model:null},reviewer:{provider:'codex',model:null},tester:{provider:'claude',model:null},writer:{provider:'claude',model:null}}}};
   const scope={v:1,task_id:'T',version:1,projects:[{project_id:'p1',access:'write',read:['**'],write:['**'],deny:[]}],commands:{workspace:'allow',allow:[],deny:[]},network:{default:'deny',allow_hosts:[],deny_hosts:[]},apps:[],web_search:'deny',limits:{token_budget:250000,time_limit_s:3600}};
   const f=window.teamFixture={requests:[],history:{},hold:{},held:[],reviewOpened:[],display:undefined,
-   respond(r,result){window.interspaceReceive({id:r.id,result});},fail(r,error){window.interspaceReceive({id:r.id,error});}};
-  window.interspaceReview={open(id){f.reviewOpened.push(id);}};
-  window.webkit={messageHandlers:{interspace:{postMessage(r){
+   respond(r,result){window.glossatorReceive({id:r.id,result});},fail(r,error){window.glossatorReceive({id:r.id,error});}};
+  window.glossatorReview={open(id){f.reviewOpened.push(id);}};
+  window.webkit={messageHandlers:{glossator:{postMessage(r){
    f.requests.push(r);const p=r.params||{};if(f.hold[r.method]){f.held.push(r);return;}
    let result={};
    if(r.method==='state')result=state();
@@ -36,11 +36,11 @@ export default async function check(page,url){
    else if(r.method==='display_update'){f.display=p.display;result=p.display;}
    queueMicrotask(()=>f.respond(r,result));
   }}}};
-  window.interspaceReceive({type:'state',state:state()});
-  window.interspaceProviders.load();
+  window.glossatorReceive({type:'state',state:state()});
+  window.glossatorProviders.load();
  });
  const ev=(task,seq,kind,data,extra={})=>({v:1,task_id:task,project_id:'p1',seq,at:'2026-11-15T10:00:00.000Z',kind,turn_id:'u1',item_id:null,data,...extra});
- const push=events=>page.evaluate(list=>{for(const event of list)window.interspaceReceive({type:'event',event});},events);
+ const push=events=>page.evaluate(list=>{for(const event of list)window.glossatorReceive({type:'event',event});},events);
  const req=method=>page.evaluate(m=>window.teamFixture.requests.filter(r=>r.method===m).map(r=>r.params),method);
  const stream=page.locator('#agent-view #agent-stream');
 
@@ -219,9 +219,9 @@ export default async function check(page,url){
  assert(!(await text(page.locator('#agent-view #agent-stream > .message'))).includes('Child live update'),'Child event leaked into the parent stream');
 
  // A finished writer child: diff summary, report and Review changes.
- await push([ev('T',12,'subagent_finished',{team_id:'team1',member_id:'m2',task_id:'C2',state:'completed',report_excerpt:'Added **validation**.\nLiteral <script>window.pwned=2</script>',diff_summary:{branch:'interspace/task-c2c2c2c2',files:[{path:'src/parser.py',change:'modified',additions:12,deletions:3},{path:'tests/test_parser.py',change:'added',additions:20,deletions:0}]}})]);
+ await push([ev('T',12,'subagent_finished',{team_id:'team1',member_id:'m2',task_id:'C2',state:'completed',report_excerpt:'Added **validation**.\nLiteral <script>window.pwned=2</script>',diff_summary:{branch:'glossator/task-c2c2c2c2',files:[{path:'src/parser.py',change:'modified',additions:12,deletions:3},{path:'tests/test_parser.py',change:'added',additions:20,deletions:0}]}})]);
  const c2Text=await text(c2);
- assert(c2Text.includes('Completed')&&c2Text.includes('2 files changed · +32 −3 · interspace/task-c2c2c2c2'),'Finished card incomplete: '+c2Text);
+ assert(c2Text.includes('Completed')&&c2Text.includes('2 files changed · +32 −3 · glossator/task-c2c2c2c2'),'Finished card incomplete: '+c2Text);
  assert(c2Text.includes('Literal <script>window.pwned=2</script>')&&!(await page.evaluate(()=>window.pwned)),'Report not literal');
  await c2.getByRole('button',{name:'Review Implementer changes',exact:true}).click();
  assert(JSON.stringify(await page.evaluate(()=>window.teamFixture.reviewOpened))==='["C2"]','Review changes did not open the child');

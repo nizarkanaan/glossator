@@ -23,7 +23,7 @@ class ArchiveDeleteTests(ApplicationCase):
     def git(self, *args):
         return subprocess.run(GIT + ['-C', str(self.repo)] + list(args), check=True, capture_output=True, text=True).stdout
 
-    def published(self, task_id, name='interspace/task-x', commits=1):
+    def published(self, task_id, name='glossator/task-x', commits=1):
         """A branch the task published, with `commits` commits not in main."""
         self.git('checkout', '-q', '-b', name)
         for i in range(commits):

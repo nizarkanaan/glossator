@@ -30,14 +30,16 @@ let bridgeTypes: Set<String> = ["bridge_hello", "keychain", "keychain_reply", "s
                                   "pdf_text", "pdf_text_reply"]
 
 /// Research API keys and contact emails in the login keychain (research/credentials.md). Only this type calls
-/// Keychain APIs. One generic-password item per account: service `app.interspace.research`, this device only.
+/// Keychain APIs. One generic-password item per account: service `app.glossator.research`, this device only.
+/// The app was called Interspace until 2026-11-30; an item saved under its service is moved here the first time it is read.
 enum ResearchKeychain {
-    static let service = "app.interspace.research"
+    static let service = "app.glossator.research"
+    static let legacyService = "app.interspace.research"
     static let accounts: [String: String] = ["semantic_scholar": "Semantic Scholar", "openalex": "OpenAlex",
                                              "crossref_email": "Crossref email", "unpaywall_email": "Unpaywall email"]
     static let maxSecretBytes = 64 * 1024
 
-    static func query(_ account: String) -> [String: Any] {
+    static func query(_ account: String, service: String = service) -> [String: Any] {
         [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service, kSecAttrAccount as String: account,
          kSecAttrSynchronizable as String: kCFBooleanFalse!]
     }
@@ -57,6 +59,23 @@ enum ResearchKeychain {
         return message
     }
 
+    static func copy(_ account: String, service: String) -> (OSStatus, Data?) {
+        var item = query(account, service: service)
+        item[kSecReturnData as String] = kCFBooleanTrue
+        item[kSecMatchLimit as String] = kSecMatchLimitOne
+        var result: CFTypeRef?
+        let status = SecItemCopyMatching(item as CFDictionary, &result)
+        return (status, result as? Data)
+    }
+
+    static func add(_ account: String, title: String, data: Data) -> OSStatus {
+        var item = query(account)
+        item[kSecValueData as String] = data
+        item[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
+        item[kSecAttrLabel as String] = "Glossator: \(title)"
+        return SecItemAdd(item as CFDictionary, nil)
+    }
+
     /// Handles one `keychain` line and returns the reply. Secrets never leave this function except in the reply.
     static func handle(_ message: [String: Any]) -> [String: Any]? {
         guard let id = message["id"] as? String, id.hasPrefix("kc-"), id.count <= 64 else { return nil }
@@ -65,12 +84,15 @@ enum ResearchKeychain {
         }
         switch op {
         case "read":
-            var item = query(account)
-            item[kSecReturnData as String] = kCFBooleanTrue
-            item[kSecMatchLimit as String] = kSecMatchLimitOne
-            var result: CFTypeRef?
-            let status = SecItemCopyMatching(item as CFDictionary, &result)
-            guard status == errSecSuccess, let data = result as? Data, let secret = String(data: data, encoding: .utf8) else {
+            var (status, data) = copy(account, service: service)
+            if status == errSecItemNotFound {
+                // Saved before the rename: keep it under the new service, then remove the old item.
+                (status, data) = copy(account, service: legacyService)
+                if status == errSecSuccess, let data, add(account, title: title, data: data) == errSecSuccess {
+                    SecItemDelete(query(account, service: legacyService) as CFDictionary)
+                }
+            }
+            guard status == errSecSuccess, let data, let secret = String(data: data, encoding: .utf8) else {
                 return reply(id, false, error: status == errSecSuccess ? "unavailable" : failure(status))
             }
             return reply(id, true, secret: secret)
@@ -80,17 +102,14 @@ enum ResearchKeychain {
             }
             // Update first, so a replaced key is never briefly missing; add the item when there is none.
             var status = SecItemUpdate(query(account) as CFDictionary, [kSecValueData as String: data] as CFDictionary)
-            if status == errSecItemNotFound {
-                var item = query(account)
-                item[kSecValueData as String] = data
-                item[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
-                item[kSecAttrLabel as String] = "Interspace: \(title)"
-                status = SecItemAdd(item as CFDictionary, nil)
-            }
+            if status == errSecItemNotFound { status = add(account, title: title, data: data) }
+            // A new key replaces one saved before the rename, so the old item never comes back.
+            if status == errSecSuccess { SecItemDelete(query(account, service: legacyService) as CFDictionary) }
             return status == errSecSuccess ? reply(id, true) : reply(id, false, error: failure(status))
         case "delete":
             let status = SecItemDelete(query(account) as CFDictionary)
-            return status == errSecSuccess ? reply(id, true) : reply(id, false, error: failure(status))
+            let legacy = SecItemDelete(query(account, service: legacyService) as CFDictionary)
+            return status == errSecSuccess || legacy == errSecSuccess ? reply(id, true) : reply(id, false, error: failure(status))
         default:
             return reply(id, false, error: "unavailable")
         }
@@ -104,9 +123,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
     var input: FileHandle?
     var output: Pipe?
     var pending = Data()
-    let readQueue = DispatchQueue(label: "interspace.backend.read")
+    let readQueue = DispatchQueue(label: "glossator.backend.read")
     let writeLock = NSLock()
-    let keychainQueue = DispatchQueue(label: "interspace.keychain")
+    let keychainQueue = DispatchQueue(label: "glossator.keychain")
     var ready = false
     var queued: [[String: Any]] = []
     var resourceRoot: URL { Bundle.main.resourceURL! }
@@ -114,17 +133,32 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
         if let index = CommandLine.arguments.firstIndex(of: "--data-root"), CommandLine.arguments.count > index + 1 {
             return URL(fileURLWithPath: CommandLine.arguments[index + 1], isDirectory: true)
         }
-        return FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("Interspace", isDirectory: true)
+        return FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("Glossator", isDirectory: true)
+    }
+
+    /// The app was called Interspace until 2026-11-30. On the first launch under the new name its data folder is renamed
+    /// (one move on the same volume). Nothing moves with --data-root, when the new folder exists, or when either is a link.
+    func moveLegacyDataRoot() {
+        guard !CommandLine.arguments.contains("--data-root") else { return }
+        let fm = FileManager.default
+        let base = fm.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        let legacy = base.appendingPathComponent("Interspace", isDirectory: true)
+        let isLink = { (url: URL) in (try? fm.attributesOfItem(atPath: url.path)[.type] as? FileAttributeType) == .typeSymbolicLink }
+        var isDirectory: ObjCBool = false
+        guard fm.fileExists(atPath: legacy.path, isDirectory: &isDirectory), isDirectory.boolValue, !isLink(legacy),
+              !fm.fileExists(atPath: dataRoot.path), !isLink(dataRoot) else { return }
+        try? fm.moveItem(at: legacy, to: dataRoot)
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        moveLegacyDataRoot()
         let configuration = WKWebViewConfiguration()
-        configuration.userContentController.add(self, name: "interspace")
+        configuration.userContentController.add(self, name: "glossator")
         configuration.preferences.javaScriptCanOpenWindowsAutomatically = false
         web = WKWebView(frame: .zero, configuration: configuration)
         web.navigationDelegate = self
         window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1180, height: 820), styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
-        window.title = "Interspace"
+        window.title = "Glossator"
         window.minSize = NSSize(width: 760, height: 580)
         window.delegate = self
         window.contentView = web
@@ -133,9 +167,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
         let appItem = NSMenuItem()
         menu.addItem(appItem)
         let appMenu = NSMenu()
-        appMenu.addItem(withTitle: "About Interspace", action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), keyEquivalent: "")
+        appMenu.addItem(withTitle: "About Glossator", action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), keyEquivalent: "")
         appMenu.addItem(NSMenuItem.separator())
-        appMenu.addItem(withTitle: "Quit Interspace", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        appMenu.addItem(withTitle: "Quit Glossator", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         appItem.submenu = appMenu
         let editItem = NSMenuItem()
         menu.addItem(editItem)
@@ -153,7 +187,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
 
     func startBackend() {
         let python = ["/opt/homebrew/bin/python3", "/usr/local/bin/python3", "/usr/bin/python3"].first { FileManager.default.isExecutableFile(atPath: $0) }
-        guard let python else { deliver(["type": "fatal", "error": "Python 3.9 or newer is required. Install Python and reopen Interspace."]); return }
+        guard let python else { deliver(["type": "fatal", "error": "Python 3.9 or newer is required. Install Python and reopen Glossator."]); return }
         let process = Process()
         process.executableURL = URL(fileURLWithPath: python)
         process.arguments = ["-B", "-u", resourceRoot.appendingPathComponent("app/backend/service.py").path, "--data-root", dataRoot.path]
@@ -171,14 +205,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
         stderr.fileHandleForReading.readabilityHandler = { handle in _ = handle.availableData }
         process.terminationHandler = { [weak self] process in
             DispatchQueue.main.async {
-                self?.deliver(["type": "fatal", "error": "Local backend stopped (\(process.terminationStatus)). Reopen Interspace to restore saved work."])
+                self?.deliver(["type": "fatal", "error": "Local backend stopped (\(process.terminationStatus)). Reopen Glossator to restore saved work."])
             }
         }
         do {
             try process.run(); backend = process
             // The handshake is the first stdin line: the backend sends Keychain and save-panel lines only after it.
             writeLine(["type": "bridge_hello", "keychain": 1, "save_panel": 1, "pdf_text": 1])
-        } catch { deliver(["type": "fatal", "error": "Could not start the local backend. Check Python installation and reopen Interspace."]) }
+        } catch { deliver(["type": "fatal", "error": "Could not start the local backend. Check Python installation and reopen Glossator."]) }
     }
 
     func receive(_ bytes: Data) {
@@ -278,12 +312,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
     func deliver(_ message: [String: Any]) {
         guard ready else { queued.append(message); return }
         guard let bytes = try? JSONSerialization.data(withJSONObject: message), let json = String(data: bytes, encoding: .utf8) else { return }
-        web.evaluateJavaScript("window.interspaceReceive(\(json));", completionHandler: nil)
+        web.evaluateJavaScript("window.glossatorReceive(\(json));", completionHandler: nil)
     }
 
     func send(_ message: [String: Any]) {
         guard let backend, backend.isRunning, input != nil else {
-            deliver(["id": message["id"] ?? NSNull(), "error": "Local backend is unavailable. Reopen Interspace."]); return
+            deliver(["id": message["id"] ?? NSNull(), "error": "Local backend is unavailable. Reopen Glossator."]); return
         }
         if !writeLine(message) { deliver(["id": message["id"] ?? NSNull(), "error": "Connection to local backend closed."]) }
     }
@@ -297,7 +331,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
         if method == "choose_project" {
             let alert = NSAlert()
             alert.messageText = "Add a project folder"
-            alert.informativeText = "Agent tasks work in their own copy of the project. Interspace never edits your checked-out files."
+            alert.informativeText = "Agent tasks work in their own copy of the project. Glossator never edits your checked-out files."
             let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 480, height: 26))
             field.placeholderString = "Full repository folder path"
             field.stringValue = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Documents/Projects").path
@@ -340,7 +374,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
         ready = true
         let messages = queued; queued.removeAll()
         for message in messages { deliver(message) }
-        web.evaluateJavaScript("window.interspaceBoot();", completionHandler: nil)
+        web.evaluateJavaScript("window.glossatorBoot();", completionHandler: nil)
     }
 
     func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {

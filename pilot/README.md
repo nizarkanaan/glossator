@@ -1,6 +1,6 @@
 # Read-only Sample Project pilot
 
-This is the first executed Interspace workflow, isolated on `feature/readonly-pilot`. It uses the **current Codex session as an artifact bridge**, not a standalone background provider service. The controlling assistant chooses two roles and dispatches the real Researcher and Reviewer sequentially. The Python runner validates submitted artifacts and persists the state; it does not itself call a model or automatically dispatch workers.
+This is the first executed Glossator workflow, isolated on `feature/readonly-pilot`. It uses the **current Codex session as an artifact bridge**, not a standalone background provider service. The controlling assistant chooses two roles and dispatches the real Researcher and Reviewer sequentially. The Python runner validates submitted artifacts and persists the state; it does not itself call a model or automatically dispatch workers.
 
 ## Run it
 

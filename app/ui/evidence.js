@@ -191,5 +191,5 @@ function render(container,data,ui,{busy,canFill,error,note,onFill,onResolve,onEx
  }
 }
 
-window.interspaceEvidence={render,paperLabel,closeDrawer};
+window.glossatorEvidence={render,paperLabel,closeDrawer};
 })();

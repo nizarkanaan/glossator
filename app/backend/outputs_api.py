@@ -62,7 +62,7 @@ def task_output_save(app, params):
     name, real, title = _output_path(app, params)
     save = getattr(getattr(app, 'bridge', None), 'save_panel', None)
     if not callable(save):
-        raise ValueError('Saving needs the Interspace app window.')
+        raise ValueError('Saving needs the Glossator app window.')
     result = save(real, suggested_name(title, name))
     saved = result.get('ok') if isinstance(result, dict) else result
     return {'saved': saved is True}

@@ -1,7 +1,7 @@
-// Original procedural artwork for the Interspace design study. No external assets.
+// Original procedural artwork for the Glossator design study. No external assets.
 (() => {
   const root = document.getElementById('ispace');
-  const catalog = root.interspaceRoles;
+  const catalog = root.glossatorRoles;
   let active = null;
   const appearance = matchMedia('(prefers-color-scheme: dark)');
 
@@ -121,7 +121,7 @@
     for(let x=14;x<786;x+=32)rect(x,14,1,height-28,p.tile);
     for(let y=14;y<height-14;y+=32)rect(14,y,772,1,p.tile);
     rect(14,14,772,38,p.wall);rect(14,49,772,7,p.wallSide);
-    label('INTERSPACE / DEPARTMENTS',32,40,18);
+    label('GLOSSATOR / DEPARTMENTS',32,40,18);
     state.positions=[];
     for(const room of layout.rooms){
       rect(room.x,room.y,room.width,room.height,p.wallSide);rect(room.x+5,room.y+5,room.width-10,room.height-10,p.floor);
@@ -168,5 +168,5 @@
     }
     appearance.addEventListener('change',state.redraw);active=state;state.redraw();
   }
-  root.interspaceLab={mount,unmount,refreshPortraits};
+  root.glossatorLab={mount,unmount,refreshPortraits};
 })();

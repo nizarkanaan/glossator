@@ -36,11 +36,11 @@ export async function install(page,url,opts={}){
   let projectId=projects[0]?.id||null;
   const state=()=>({provider_limits:f.limits||{},display:f.display,version:4,projects,project_id:projectId,project:projects.find(p=>p.id===projectId)?.name||null,task_id:null,task:null,tasks:rows.filter(r=>r.project_id===projectId),research:{tasks:research},active:null,error:'',scheduler:{max_running:4,running:[],queued:[]}});
   const f=window.rFixture={display:o.display||undefined,requests:[],hold:{},held:[],failNext:{},history:o.history||{},scopes:o.scopes||{},outputs:o.outputs||{},saved:o.saved??true,rows,research,sources,
-   respond(r,result){window.interspaceReceive({id:r.id,result});},fail(r,error){window.interspaceReceive({id:r.id,error});},
-   push(events){for(const event of events)window.interspaceReceive({type:'event',event});},
-   setState(){window.interspaceReceive({type:'state',state:state()});}};
+   respond(r,result){window.glossatorReceive({id:r.id,result});},fail(r,error){window.glossatorReceive({id:r.id,error});},
+   push(events){for(const event of events)window.glossatorReceive({type:'event',event});},
+   setState(){window.glossatorReceive({type:'state',state:state()});}};
   const row=name=>sources.find(s=>s.source===name);
-  window.webkit={messageHandlers:{interspace:{postMessage(r){
+  window.webkit={messageHandlers:{glossator:{postMessage(r){
    f.requests.push(JSON.parse(JSON.stringify(r)));const p=r.params||{};
    if(f.hold[r.method]){f.held.push(r);return;}
    if(f.failNext[r.method]){const e=f.failNext[r.method];delete f.failNext[r.method];queueMicrotask(()=>f.fail(r,e));return;}

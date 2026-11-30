@@ -12,7 +12,7 @@ const SUITES=['task-desk-ui','project-ui','agent-ui','team-card-ui','subagents-u
    const page=await browser.newPage({viewport:{width:1280,height:1000},colorScheme:'light'});
    await page.route(/^https?:/,route=>route.abort());
    const check=(await import(pathToFileURL(path.resolve('tests/'+name+'.mjs')))).default;
-   console.log(JSON.stringify({suite:name,...await check(page,pathToFileURL(path.resolve(process.env.INTERSPACE_UI||'app/ui/index.html')).href)}));
+   console.log(JSON.stringify({suite:name,...await check(page,pathToFileURL(path.resolve(process.env.GLOSSATOR_UI||'app/ui/index.html')).href)}));
    await page.close();
   }
  }finally{await browser.close();}

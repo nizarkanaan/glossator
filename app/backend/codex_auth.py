@@ -33,7 +33,7 @@ SIGNED_OUT_MODELS = 'Sign in to Codex to see its models.'
 
 
 CREDENTIAL_OVERRIDES = (('cli_auth_credentials_store', 'file'), ('forced_login_method', 'chatgpt'))
-CLIENT_INFO = {'name': 'interspace', 'title': 'Interspace', 'version': '1'}
+CLIENT_INFO = {'name': 'glossator', 'title': 'Glossator', 'version': '1'}
 REQUEST_TIMEOUT_S = 15
 MODELS_TIMEOUT_S = 10  # Total deadline for `list_models`, all pages and the account check included.
 MAX_MODEL_PAGES = 10
@@ -341,7 +341,7 @@ class CodexAuth:
 
     def _server(self, timeout=REQUEST_TIMEOUT_S):
         if self.codex_home is None:
-            raise AuthError('Interspace has no data folder for Codex.')
+            raise AuthError('Glossator has no data folder for Codex.')
         self.codex_home.mkdir(parents=True, exist_ok=True)
         server = AppServer(self.command + ['app-server'] + config_args(), self._env(), str(self.codex_home))
         try:
@@ -357,7 +357,7 @@ class CodexAuth:
         if account is None:
             return None
         if not isinstance(account, dict):
-            raise AuthError('Codex sent an account Interspace does not understand.')
+            raise AuthError('Codex sent an account Glossator does not understand.')
         return account_name(account)
 
     def account_status(self):
@@ -411,7 +411,7 @@ class CodexAuth:
                 result = server.request('model/list', {'cursor': cursor} if cursor else {}, left())
                 page = result.get('data', result.get('models'))
                 if not isinstance(page, list):
-                    raise AuthError('Codex sent a model list Interspace does not understand.')
+                    raise AuthError('Codex sent a model list Glossator does not understand.')
                 found += [m for m in map(_model, page) if m]
                 cursor = result.get('nextCursor')
                 if not isinstance(cursor, str) or not cursor:
@@ -426,7 +426,7 @@ class CodexAuth:
         result = server.request('account/read', {'refreshToken': False}, timeout)
         account = result.get('account')
         if account is not None and not isinstance(account, dict):
-            raise AuthError('Codex sent an account Interspace does not understand.')
+            raise AuthError('Codex sent an account Glossator does not understand.')
         return account
 
     def begin_device_sign_in(self, on_finish=None):
@@ -451,7 +451,7 @@ class CodexAuth:
             if started.get('type') != 'chatgptDeviceCode' or not isinstance(url, str) or not URL_RE.match(url) \
                     or len(url) > 300 or not isinstance(code, str) or not CODE_RE.match(code) \
                     or not isinstance(login_id, str) or not ID_RE.match(login_id):
-                raise AuthError('Codex sent a sign-in code Interspace does not understand.')
+                raise AuthError('Codex sent a sign-in code Glossator does not understand.')
         except AuthError:
             server.close()
             raise

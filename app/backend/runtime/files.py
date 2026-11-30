@@ -1,4 +1,4 @@
-"""Interspace's own file-change tools for Claude sessions (multi-provider/providers.md, "Claude file tools").
+"""Glossator's own file-change tools for Claude sessions (multi-provider/providers.md, "Claude file tools").
 
 Claude Code's Edit, Write and NotebookEdit resolve a path when they ask and write it later, following links,
 so a sandboxed background command could swap a checked folder for a link in between. These replacements open
@@ -30,7 +30,7 @@ class FileToolError(ValueError):
 def locate(path, workspaces, primary):
     """(project_id, workspace folder, path parts) for a file inside a task workspace, else None.
 
-    Relative paths are in the primary workspace. The workspace folder is resolved (it is Interspace's own);
+    Relative paths are in the primary workspace. The workspace folder is resolved (it is Glossator's own);
     nothing below it is: the parts are opened step by step without following links when the file is changed.
     """
     if not isinstance(path, str) or not path or len(path) > MAX_PATH_CHARS or '\x00' in path:
@@ -120,7 +120,7 @@ def _read(folder, name, shown):
 
 def _replace(folder, name, text, mode, shown):
     data = text.encode('utf-8')
-    temporary = '.interspace-%s.tmp' % secrets.token_hex(8)
+    temporary = '.glossator-%s.tmp' % secrets.token_hex(8)
     fd = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600, dir_fd=folder)
     try:
         try:

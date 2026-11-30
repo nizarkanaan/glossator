@@ -1,7 +1,7 @@
 // Presentation-only role templates. Declaring a tool never grants access to it.
 (() => {
   const root = document.getElementById('ispace');
-  const contracts = root.interspaceContracts;
+  const contracts = root.glossatorContracts;
   const departments = [
     {id:'discovery',name:'Discovery',look:'Scout'},
     {id:'research',name:'Research',look:'Researcher'},
@@ -53,7 +53,7 @@
     templates.set(id,role);
     return role;
   }
-  root.interspaceRoles = {
+  root.glossatorRoles = {
     departments,equipment,contracts,
     list:()=>[...templates.values()],
     get:id=>templates.get(id),

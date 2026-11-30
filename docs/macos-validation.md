@@ -4,7 +4,7 @@ Checked 2026-11-10 on feature/readonly-pilot. No merge into main.
 
 ## Observed target behavior
 
-The built Interspace.app opened as its own native Mac window. It started the local Python backend without a web server, recognized Codex authentication and answered a real Workspace-scope question. After quitting and reopening, that conversation was restored. The native path-confirmation sheet selected Sample Project and switched to its separate project thread.
+The built Glossator.app opened as its own native Mac window. It started the local Python backend without a web server, recognized Codex authentication and answered a real Workspace-scope question. After quitting and reopening, that conversation was restored. The native path-confirmation sheet selected Sample Project and switched to its separate project thread.
 
 A real project request produced a revision-bound plan. Starting it dispatched Researcher then Reviewer automatically through Codex CLI; the controlling chat did not create those worker sessions. The report, source citations, task states, reviewer outcome and usage remained in the app. The Reviewer returned `needs_revision` with specific corrections to the proposed experiment. The app retained that outcome. No experiment or source-project code ran. The final integrity check matched the sample project's source HEAD, Git status and tracked-file hashes.
 

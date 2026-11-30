@@ -212,7 +212,7 @@ class FakeWorkspaces:
         if self.fail:
             raise OSError('clone failed')
         self.prepared.append((task_id, project_id))
-        return {'path': str(self.root / task_id / project_id), 'branch': 'interspace/task-' + task_id[:8],
+        return {'path': str(self.root / task_id / project_id), 'branch': 'glossator/task-' + task_id[:8],
                 'base_commit': 'b6bd066', 'target_branch': None}
 
     def commit(self, info, message):

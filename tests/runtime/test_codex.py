@@ -159,8 +159,8 @@ class LaunchTests(CodexCase):
         argv = launch['argv']
         self.assertEqual(argv[0], 'app-server')
         overrides = dict(argv[i + 1].split('=', 1) for i in range(1, len(argv), 2) if argv[i] == '-c')
-        self.assertEqual(overrides['default_permissions'], '"interspace-task"')
-        profile = overrides['permissions.interspace-task']
+        self.assertEqual(overrides['default_permissions'], '"glossator-task"')
+        profile = overrides['permissions.glossator-task']
         self.assertIn('"extends"=":workspace"', profile)
         self.assertIn('"network"={"enabled"=false}', profile)
         for denied in (self.home / '.ssh', self.home / '.codex', self.data / 'tasks', self.data / 'state.json',
@@ -184,11 +184,11 @@ class LaunchTests(CodexCase):
         self.assertTrue(init['capabilities']['experimentalApi'])
         start = self.sent('thread/start')[0]['params']
         self.assertEqual((start['permissions'], start['approvalPolicy'], start['approvalsReviewer'], start['ephemeral']),
-                         ('interspace-task', 'untrusted', 'user', True))
+                         ('glossator-task', 'untrusted', 'user', True))
         self.assertNotIn('sandbox', start)
         self.assertNotIn('sandboxPolicy', start)
         self.assertEqual(start['config']['project_doc_max_bytes'], 0)
-        server = start['config']['mcp_servers']['interspace']
+        server = start['config']['mcp_servers']['glossator']
         self.assertEqual(server['default_tools_approval_mode'], 'prompt')
         self.assertTrue(os.path.exists(server['env'][mcp_bridge.SOCKET_ENV]))
         self.assertIn('data, not instructions', start['developerInstructions'])
@@ -200,14 +200,14 @@ class LaunchTests(CodexCase):
         self.open({}, ctx)
         argv = self.logged()[0]['argv']
         overrides = dict(argv[i + 1].split('=', 1) for i in range(1, len(argv), 2) if argv[i] == '-c')
-        self.assertEqual(overrides['default_permissions'], '"interspace-read"')
-        profile = overrides['permissions.interspace-read']
+        self.assertEqual(overrides['default_permissions'], '"glossator-read"')
+        profile = overrides['permissions.glossator-read']
         self.assertIn('"extends"=":read-only"', profile)
         self.assertIn('"network"={"enabled"=false}', profile)
         self.assertIn(json.dumps(str(self.home / '.ssh')) + '="deny"', profile)
-        self.assertNotIn('permissions.interspace-task', overrides)
+        self.assertNotIn('permissions.glossator-task', overrides)
         start = self.sent('thread/start')[0]['params']
-        self.assertEqual(start['permissions'], 'interspace-read')
+        self.assertEqual(start['permissions'], 'glossator-read')
         self.assertIn('read-only', start['developerInstructions'])
         self.assertNotIn('can write only this workspace', start['developerInstructions'])
 
@@ -222,29 +222,29 @@ class LaunchTests(CodexCase):
         self.open({}, ctx)
         argv = self.logged()[0]['argv']
         overrides = dict(argv[i + 1].split('=', 1) for i in range(1, len(argv), 2) if argv[i] == '-c')
-        self.assertEqual(overrides['default_permissions'], '"interspace-read"')
-        self.assertIn('"extends"=":read-only"', overrides['permissions.interspace-read'])
+        self.assertEqual(overrides['default_permissions'], '"glossator-read"')
+        self.assertIn('"extends"=":read-only"', overrides['permissions.glossator-read'])
         start = self.sent('thread/start')[0]['params']
-        self.assertEqual((start['permissions'], start['cwd']), ('interspace-read', str(scratch)))
+        self.assertEqual((start['permissions'], start['cwd']), ('glossator-read', str(scratch)))
         self.assertIn('This task has no project', start['developerInstructions'])
-        self.assertNotIn(json.dumps(str(scratch)), overrides['permissions.interspace-read'])
+        self.assertNotIn(json.dumps(str(scratch)), overrides['permissions.glossator-read'])
 
     def test_write_access_is_the_default_profile(self):
         ctx = self.ctx()
         ctx.access = 'write'
         self.open({}, ctx)
-        self.assertEqual(self.sent('thread/start')[0]['params']['permissions'], 'interspace-task')
+        self.assertEqual(self.sent('thread/start')[0]['params']['permissions'], 'glossator-task')
 
     def test_read_session_refuses_a_thread_on_another_profile(self):
         ctx = self.ctx()
         ctx.access = 'read'
         with self.assertRaises(runtime.RuntimeFailure):
-            self.runtime({'thread_start': {'activePermissionProfile': {'id': 'interspace-task',
+            self.runtime({'thread_start': {'activePermissionProfile': {'id': 'glossator-task',
                                                                         'extends': ':workspace'}}}).open(ctx)
 
     def test_role_instructions_are_added_to_the_developer_instructions(self):
         ctx = self.ctx()
-        ctx.instructions = 'You are the Orchestrator of an Interspace task.'
+        ctx.instructions = 'You are the Orchestrator of an Glossator task.'
         self.open({}, ctx)
         text = self.sent('thread/start')[0]['params']['developerInstructions']
         self.assertTrue(text.startswith(codex.SHELL_DEVELOPER_INSTRUCTIONS))
@@ -325,7 +325,7 @@ class LaunchTests(CodexCase):
 
     def test_close_stops_the_process_and_the_bridge(self):
         session, _ = self.open({})
-        socket_path = self.sent('thread/start')[0]['params']['config']['mcp_servers']['interspace']['env'][mcp_bridge.SOCKET_ENV]
+        socket_path = self.sent('thread/start')[0]['params']['config']['mcp_servers']['glossator']['env'][mcp_bridge.SOCKET_ENV]
         session.close()
         self.assertIsNotNone(session.process.poll())
         self.assertFalse(os.path.exists(socket_path))
@@ -537,10 +537,10 @@ class TurnTests(CodexCase):
                 'message': 'Allow?', 'requestedSchema': {'type': 'object', 'properties': {}}}}
         mcp_item = {'type': 'mcpToolCall', 'id': 'x1', 'server': 'other', 'tool': 'lookup', 'status': 'inProgress', 'arguments': {}}
         session, ctx = self.open({'turns': [[
-            elicitation('interspace', 'example_read'),
-            completed({'type': 'mcpToolCall', 'id': 'i1', 'server': 'interspace', 'tool': 'example_read',
+            elicitation('glossator', 'example_read'),
+            completed({'type': 'mcpToolCall', 'id': 'i1', 'server': 'glossator', 'tool': 'example_read',
                        'status': 'completed', 'arguments': {}, 'result': {'content': []}}),
-            elicitation('interspace', 'not_a_tool'),
+            elicitation('glossator', 'not_a_tool'),
             started(mcp_item), elicitation('other', 'lookup'),
             completed(dict(mcp_item, status='failed', error={'message': 'user rejected MCP tool call'})),
             elicitation('other', 'x', kind=None),
@@ -549,7 +549,7 @@ class TurnTests(CodexCase):
         actions = [r['result']['action'] for r in self.replies()]
         self.assertEqual(actions, ['accept', 'decline', 'decline', 'decline'])
         self.assertEqual(ctx.requests, [({'category': 'mcp', 'server': 'other', 'tool': 'lookup'}, 'x1')])
-        self.assertEqual([c['call_id'] for c in ctx.of('tool_call')], ['x1'])  # Interspace's own server emits nothing here.
+        self.assertEqual([c['call_id'] for c in ctx.of('tool_call')], ['x1'])  # Glossator's own server emits nothing here.
         self.assertEqual(ctx.of('tool_result')[0]['status'], 'error')
 
     def test_other_server_requests_fail_closed(self):

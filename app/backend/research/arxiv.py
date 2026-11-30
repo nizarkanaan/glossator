@@ -17,7 +17,7 @@ MAX_BIBTEX = 20000
 
 def _parse(text):
     if '<!DOCTYPE' in text or '<!ENTITY' in text:   # never expand entities from upstream XML
-        raise http.BadResponse('arXiv sent a reply Interspace could not read.')
+        raise http.BadResponse('arXiv sent a reply Glossator could not read.')
     return ET.fromstring(text)
 
 
@@ -89,7 +89,7 @@ class Source(base.Source):
         """arXiv's BibTeX, with the year replaced by the v1 year (arXiv reports the latest version's)."""
         text = self.get(BIBTEX + value).text().strip()
         if not text.startswith('@') or len(text) > MAX_BIBTEX:
-            raise http.BadResponse('arXiv sent BibTeX Interspace could not read.')
+            raise http.BadResponse('arXiv sent BibTeX Glossator could not read.')
         paper = self.paper((kind, value))
         if paper is None:
             return None

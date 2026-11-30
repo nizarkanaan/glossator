@@ -1,7 +1,7 @@
 /* Agent task view and running-tasks view. Dispatches only the enumerated agent_* and scope_* intentions
    (scheduler.md, scope.md); every scope digest it sends was displayed from a backend reply. */
 (()=>{
-const S=window.interspaceStream,Scope=window.interspaceScope,P=window.interspaceProviders;
+const S=window.glossatorStream,Scope=window.glossatorScope,P=window.glossatorProviders;
 const scopes=new Map(),drafts=new Map();
 let host=null,state=null,view='tasks',current=null,shownDraftFor=null,clientCount=0;
 const $=id=>document.getElementById(id);
@@ -71,7 +71,7 @@ function head(container,id,compact){
  // After a restart nothing resumes by itself: say so plainly, and offer no resume action.
  if(st?.state==='interrupted'&&!compact)el('p','interrupted-note','The app closed while this '+(parentOf(id)?'subagent':'task')+' was working. Nothing resumed, and nothing will on its own. Its branch and changes are kept'+(parentOf(id)?'.':'; send a message to start a new turn.'),container);
  const b=S.budget(id),q=scheduled(id);el('p','agent-budget footnote',b?S.budgetText(b):q?.tokens?'Tokens '+tokens(q.tokens.used)+(q.tokens.budget==null?' used':' / '+tokens(q.tokens.budget)):'',container);
- const usage=window.interspaceResearchCards.usageText(S.usage(id));if(usage)el('p','research-usage footnote',usage,container);
+ const usage=window.glossatorResearchCards.usageText(S.usage(id));if(usage)el('p','research-usage footnote',usage,container);
  const provider=providerOf(id),parent=parentOf(id),model=row(id)?.model||subOf(id)?.model||null;
  const line=el('p','footnote runtime-line',null,container);
  line.append((parent?P.roleTitle(roleOf(id))+' subagent':'Orchestrator')+' on ');
@@ -80,7 +80,7 @@ function head(container,id,compact){
  if(isResearch(id))line.append(' · Research task: no project, so no files, commands or branch');
  const home=backTo(id);if(home&&!compact){const up=el('button','link-button','Part of “'+title(home)+'”',container);up.type='button';up.onclick=()=>host.openAgent(home);}
  const w=S.workspace(id);if(w)el('p','footnote mono','Branch '+w.branch+' · base '+w.base_commit,container);
- if(w&&!compact&&window.interspaceReview&&!isResearch(id)){const r=el('button','','Review changes',container);r.type='button';r.id='review-head-'+String(id).replace(/[^A-Za-z0-9_-]/g,'_');r.onclick=()=>window.interspaceReview.open(id);}
+ if(w&&!compact&&window.glossatorReview&&!isResearch(id)){const r=el('button','','Review changes',container);r.type='button';r.id='review-head-'+String(id).replace(/[^A-Za-z0-9_-]/g,'_');r.onclick=()=>window.glossatorReview.open(id);}
 }
 function scopeArea(id){
  const info=scopeInfo(id),box=$('agent-scope');if(box.dataset.rev===id+':'+info.rev)return;box.dataset.rev=id+':'+info.rev;
@@ -154,7 +154,7 @@ function outputsArea(id){
  const box=$('agent-outputs'),data=S.outputs(id),key=id+':'+JSON.stringify(data)+':'+outputsRev;
  if(box.dataset.key===key)return;box.dataset.key=key;
  const keep=document.activeElement&&box.contains(document.activeElement)?document.activeElement.id:null;
- window.interspaceResearchCards.outputsPanel(box,id,data,{request:host.request,refresh:()=>{outputsRev++;refresh();},openReport:isResearch(id)&&!parentOf(id)?()=>{tabs.set(id,'report');refresh();const t=$('agent-tabs');if(t)scrollTo(0,0);requestAnimationFrame(()=>{const f=$('agent-report');if(f)f.focus();});}:null});
+ window.glossatorResearchCards.outputsPanel(box,id,data,{request:host.request,refresh:()=>{outputsRev++;refresh();},openReport:isResearch(id)&&!parentOf(id)?()=>{tabs.set(id,'report');refresh();const t=$('agent-tabs');if(t)scrollTo(0,0);requestAnimationFrame(()=>{const f=$('agent-report');if(f)f.focus();});}:null});
  if(keep){const again=document.getElementById(keep);if(again)again.focus();}
 }
 let outputsRev=0;
@@ -192,11 +192,11 @@ let placed=false;
 const SPLIT_DEFAULT=420,SPLIT_MIN=300,RESULTS_MIN=420,SPLIT_STEP=24;
 function splitLimits(){const w=document.querySelector('#agent-view .agent-layout')?.getBoundingClientRect().width||innerWidth;return [SPLIT_MIN,Math.max(SPLIT_MIN,w-RESULTS_MIN)];}
 function splitWidth(next){
- let px=next;if(px==null){try{px=Number(localStorage.getItem('interspace.splitWidth'))||SPLIT_DEFAULT;}catch{px=SPLIT_DEFAULT;}}
+ let px=next;if(px==null){try{px=Number(localStorage.getItem('glossator.splitWidth'))||SPLIT_DEFAULT;}catch{px=SPLIT_DEFAULT;}}
  const [lo,hi]=splitLimits();px=Math.round(Math.min(hi,Math.max(lo,px)));
  $('agent-view').style.setProperty('--chat-width',px+'px');
  const h=$('split-handle');h.setAttribute('aria-valuemin',String(lo));h.setAttribute('aria-valuemax',String(hi));h.setAttribute('aria-valuenow',String(px));h.setAttribute('aria-valuetext',px+' pixels wide');
- if(next!=null){try{localStorage.setItem('interspace.splitWidth',String(px));}catch{}}
+ if(next!=null){try{localStorage.setItem('glossator.splitWidth',String(px));}catch{}}
  return px;
 }
 function splitHandle(){
@@ -208,11 +208,11 @@ function splitHandle(){
   const up=()=>{h.removeEventListener('pointermove',move);h.removeEventListener('pointerup',up);h.removeEventListener('pointercancel',up);document.body.classList.remove('resizing');};
   h.addEventListener('pointermove',move);h.addEventListener('pointerup',up);h.addEventListener('pointercancel',up);
  });
- h.addEventListener('dblclick',()=>{try{localStorage.removeItem('interspace.splitWidth');}catch{}splitWidth(SPLIT_DEFAULT);try{localStorage.removeItem('interspace.splitWidth');}catch{}});
+ h.addEventListener('dblclick',()=>{try{localStorage.removeItem('glossator.splitWidth');}catch{}splitWidth(SPLIT_DEFAULT);try{localStorage.removeItem('glossator.splitWidth');}catch{}});
  h.addEventListener('keydown',e=>{
   const [lo,hi]=splitLimits(),map={ArrowLeft:now()-SPLIT_STEP,ArrowRight:now()+SPLIT_STEP,Home:lo,End:hi};
   if(e.key in map){e.preventDefault();splitWidth(map[e.key]);}
-  else if(e.key==='Enter'){e.preventDefault();splitWidth(SPLIT_DEFAULT);try{localStorage.removeItem('interspace.splitWidth');}catch{}}
+  else if(e.key==='Enter'){e.preventDefault();splitWidth(SPLIT_DEFAULT);try{localStorage.removeItem('glossator.splitWidth');}catch{}}
  });
  // A new window or sidebar width fits the saved width again (splitWidth(null) reads it and saves nothing), so a
  // width clamped for a narrower layout is never kept.
@@ -236,7 +236,7 @@ let focused=false,focusTask=null,sidebarWas=false;
 // `restore` puts keyboard focus back on the Focus button when it was in the banner; Go to conversation moves it itself.
 function setFocus(on,{restore=true}={}){
  const next=!!on&&placed&&!!current;if(next===focused)return;
- const Side=window.interspaceSidebar,banner=$('agent-focus-banner'),lost=banner.contains(document.activeElement);
+ const Side=window.glossatorSidebar,banner=$('agent-focus-banner'),lost=banner.contains(document.activeElement);
  focused=next;focusTask=next?current:null;
  $('agent-view').classList.toggle('focus',next);
  if(next){sidebarWas=Side.collapsed();Side.set(true,{persist:false});}
@@ -249,7 +249,7 @@ function setFocus(on,{restore=true}={}){
 // The button's text says its state (Focus or Exit focus), so it carries no aria-pressed.
 function focusControls(){
  const b=$('agent-focus');b.hidden=!placed;b.textContent=focused?'Exit focus':'Focus';b.classList.toggle('is-on',focused);
- const need=focused?window.interspaceSidebar.needs(status(current)?.state):'',words=need?'Needs you: '+need:'';
+ const need=focused?window.glossatorSidebar.needs(status(current)?.state):'',words=need?'Needs you: '+need:'';
  $('agent-focus-banner').hidden=!need;$('agent-focus-need').textContent=words;
  // The banner is shown and hidden, so a live region that is always there announces it; it changes only with the words.
  const live=$('agent-focus-live');if(live.textContent!==words)live.textContent=words;
@@ -278,13 +278,13 @@ function topbar(id,split){
 // conversation, the same setting as Settings → Conversation display. Both labels stay put and the current one is
 // filled and pressed, so the view in use is never read from a label that flips.
 function detailToggle(talk){
- const box=$('agent-detail-toggle'),now=window.interspaceDisplay?.get?.()?.detail==='detailed'?'detailed':'simple';
+ const box=$('agent-detail-toggle'),now=window.glossatorDisplay?.get?.()?.detail==='detailed'?'detailed':'simple';
  box.hidden=!talk;for(const b of box.querySelectorAll('button[data-detail]'))b.setAttribute('aria-pressed',String(b.dataset.detail===now));
 }
 // Beside the switch, how many steps Simple folded in the conversation just rendered (2026-11-27-simple-chat-view-design.md).
 // The switch group is described by it, so a hidden note keeps no text. Hidden in Detailed and at 0; CSS hides it in Focus.
 function detailNote(id,talk){
- const n=S.folded(id),note=$('agent-detail-note'),detailed=window.interspaceDisplay?.get?.()?.detail==='detailed';
+ const n=S.folded(id),note=$('agent-detail-note'),detailed=window.glossatorDisplay?.get?.()?.detail==='detailed';
  note.hidden=!talk||detailed||!n;note.textContent=note.hidden?'':n+' step'+(n===1?'':'s')+' folded';
 }
 function scopeNote(id,talk){
@@ -312,7 +312,7 @@ function reportArea(id){
  const box=$('agent-report'),k=id+':'+r.rev+':'+c.rev+':'+busy;if(box.dataset.key===k)return;box.dataset.key=k;
  const keep=document.activeElement&&box.contains(document.activeElement)?document.activeElement.id:null;
  box.tabIndex=-1;
- window.interspaceReader.render(box,{name:'report.md',bytes:o?.bytes,text:r.text,truncated:r.truncated,corpus:c.data,loading:r.loading,error:r.error,saving:r.saving,note:r.note,saveError:r.saveError,
+ window.glossatorReader.render(box,{name:'report.md',bytes:o?.bytes,text:r.text,truncated:r.truncated,corpus:c.data,loading:r.loading,error:r.error,saving:r.saving,note:r.note,saveError:r.saveError,
   claims:r.claims,checking:r.checking,checkError:r.checkError,canCheck:!!r.text&&!busy,
   onCheck:()=>{r.checking=true;r.checkError='';r.rev++;refresh();
    host.request('claims_start',{task_id:id},{manual:true}).then(x=>{r.claims=x;const why=gate(id);if(why)throw Error(why);post(id,'Check the claims in the saved report.');})
@@ -334,7 +334,7 @@ function evidenceArea(id){
  if(t.note===ASKED&&(anyValue(t.data?.table)||(S.status(id)!==t.askedStatus&&!S.busy(status(id))))){t.note='';t.rev++;}
  const busy=['queued','starting','running','waiting_lock','cancelling'].includes(status(id)?.state);
  const box=$('agent-evidence'),k=id+':'+t.rev+':'+busy;if(box.dataset.key===k)return;box.dataset.key=k;
- window.interspaceEvidence.render(box,t.data,t.ui,{busy:t.busy,canFill:!busy,error:t.error,note:t.note,
+ window.glossatorEvidence.render(box,t.data,t.ui,{busy:t.busy,canFill:!busy,error:t.error,note:t.note,
   onFill:(columns,rows)=>{t.busy=true;t.error='';t.rev++;refresh();
    host.request('table_start',{task_id:id,columns,rows},{manual:true}).then(x=>{t.data=x;t.ui.editing=false;const why=gate(id);if(why)throw Error(why);t.askedStatus=S.status(id);post(id,'Fill the evidence table.');t.note=ASKED;})
     .catch(e=>{t.error=e.message||'The table could not start.';}).finally(()=>{t.busy=false;t.rev++;refresh();});},
@@ -353,7 +353,7 @@ function corpusArea(id){
  // event that lands while a fetch is still out is not lost.
  else if(!c.loading&&ev!==c.loadedFor&&!c.timer)c.timer=setTimeout(()=>{c.timer=null;if(current===id&&tabs.get(id)==='corpus')loadCorpus(id);},1000);
  const box=$('agent-corpus'),key=id+':'+c.rev;if(box.dataset.key===key)return;box.dataset.key=key;
- window.interspaceCorpus.render(box,c.data,c.ui,{loading:c.loading,error:c.error,refresh:()=>{c.rev++;refresh();}});
+ window.glossatorCorpus.render(box,c.data,c.ui,{loading:c.loading,error:c.error,refresh:()=>{c.rev++;refresh();}});
 }
 // Children are grouped under their parent's column; a child whose parent is unknown still gets the parent's column.
 function children(id){
@@ -395,11 +395,11 @@ function renderRunning(){
 }
 function refresh(){if(!state)return;renderAgent();renderRunning();}
 
-window.interspaceAgent={
+window.glossatorAgent={
  init(options){
-  host=options;S.init({request:options.request,open:id=>host.openAgent(id),rowStatus:id=>row(id)?.status||null,stamp:id=>{const m=window.interspaceReview?.merged?.(id);return m?m.into+':'+m.merge_commit:'';},changed:id=>{if(view==='agent'&&(id===current||parentOf(id)===current)||view==='running')refresh();},
+  host=options;S.init({request:options.request,open:id=>host.openAgent(id),rowStatus:id=>row(id)?.status||null,stamp:id=>{const m=window.glossatorReview?.merged?.(id);return m?m.into+':'+m.merge_commit:'';},changed:id=>{if(view==='agent'&&(id===current||parentOf(id)===current)||view==='running')refresh();},
    showTab:tab=>{const b=$('agent-tabs').querySelector('[data-agent-tab='+tab+']');b?.click();b?.focus();},isRoot:id=>isResearch(id)&&!parentOf(id)});
-  window.interspaceComposer.attach({input:$('agent-message'),menu:$('agent-menu'),form:$('agent-composer'),commands,mentions,onSend:send,onInput:text=>{if(current)drafts.set(current,text);}});
+  window.glossatorComposer.attach({input:$('agent-message'),menu:$('agent-menu'),form:$('agent-composer'),commands,mentions,onSend:send,onInput:text=>{if(current)drafts.set(current,text);}});
   for(const b of $('agent-tabs').querySelectorAll('[data-agent-tab]'))b.onclick=()=>{if(!current)return;const nav=$('agent-tabs'),stuck=nav.getBoundingClientRect().top<=1;tabs.set(current,b.dataset.agentTab);if(b.dataset.agentTab==='corpus'){const c=corpusInfo(current);if(c.data)loadCorpus(current);}refresh();
    // Conversation opens at its latest message; Corpus opens at its top when the tab row is pinned.
    if(placed)$('agent-results').scrollTop=0;
@@ -412,7 +412,7 @@ window.interspaceAgent={
   // shifted the whole view up and left a blank band; any such scroll is undone at once.
   addEventListener('scroll',()=>{if(placed&&(scrollX||scrollY))scrollTo(0,0);},{passive:true});
   $('agent-stop').onclick=()=>cancel(current);
-  $('agent-detail-toggle').onclick=e=>{const b=e.target.closest('button[data-detail]');if(b&&b.getAttribute('aria-pressed')!=='true')window.interspaceDisplay.setDetail(b.dataset.detail);};
+  $('agent-detail-toggle').onclick=e=>{const b=e.target.closest('button[data-detail]');if(b&&b.getAttribute('aria-pressed')!=='true')window.glossatorDisplay.setDetail(b.dataset.detail);};
   $('agent-focus').onclick=()=>setFocus(!focused);
   $('agent-focus-go').onclick=goToConversation;
   // One Esc listener: it closes the evidence drawer first (evidence.js, once it has one), then leaves Focus.
@@ -420,7 +420,7 @@ window.interspaceAgent={
    if(e.key!=='Escape'||e.defaultPrevented||e.isComposing)return;
    // An open dialog (Delete) takes Esc for itself: the drawer and Focus behind it stay as they are.
    if(e.target?.closest?.('dialog')||document.querySelector('dialog[open]'))return;
-   if(window.interspaceEvidence?.closeDrawer?.()===true){e.preventDefault();return;}
+   if(window.glossatorEvidence?.closeDrawer?.()===true){e.preventDefault();return;}
    if(focused){e.preventDefault();setFocus(false);}
   });
   $('agent-topbar-stop').onclick=()=>cancel(current);

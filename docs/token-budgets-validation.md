@@ -1,6 +1,6 @@
 # Per-task token budgets validation
 
-Date: 2026-11-11. Branch `interspace/token-budgets`, stacked on `interspace/controlled-editing`. Design: `docs/superpowers/specs/2026-11-11-token-budgets-design.md` (approved 2026-11-11). Plan: `docs/superpowers/plans/2026-11-11-token-budgets.md`.
+Date: 2026-11-11. Branch `glossator/token-budgets`, stacked on `glossator/controlled-editing`. Design: `docs/superpowers/specs/2026-11-11-token-budgets-design.md` (approved 2026-11-11). Plan: `docs/superpowers/plans/2026-11-11-token-budgets.md`.
 
 ## Delivered
 
@@ -40,12 +40,12 @@ The constants are named in `budget.py`: 3 characters per token, a 12,000-token p
 
 | Check | Actual result |
 | --- | --- |
-| Full Python 3.14.6 suite, `INTERSPACE_REQUIRE_OS_CHECKS=1` | 240 tests, exit 0, zero skips, failures or tracebacks. `/private/tmp/interspace-budgets-backend-python314.log` |
-| Full signed Apple Python 3.9.6 suite, run afterwards | 240 tests, exit 0, zero skips, failures or tracebacks. `/private/tmp/interspace-budgets-backend-apple39.log` |
-| Source browser suites (6) | All passed: task desk (80 surfaces), projects, sources, teams, changes (60 states), budgets (30 states). `/private/tmp/interspace-budgets-source-ui.log` |
-| Rebuild and strict signature | Passed; the sole `dist/Interspace.app` was rebuilt while the app was not running. `/private/tmp/interspace-budgets-{build,signature}.log` |
-| Packaged browser suites (6) | All passed. `/private/tmp/interspace-budgets-packaged-ui.log` |
-| Packaged resources | All 27 bundled files are byte-identical to source, including `budget.py`, with no extra files. `/private/tmp/interspace-budgets-resources.log` |
+| Full Python 3.14.6 suite, `GLOSSATOR_REQUIRE_OS_CHECKS=1` | 240 tests, exit 0, zero skips, failures or tracebacks. `/private/tmp/glossator-budgets-backend-python314.log` |
+| Full signed Apple Python 3.9.6 suite, run afterwards | 240 tests, exit 0, zero skips, failures or tracebacks. `/private/tmp/glossator-budgets-backend-apple39.log` |
+| Source browser suites (6) | All passed: task desk (80 surfaces), projects, sources, teams, changes (60 states), budgets (30 states). `/private/tmp/glossator-budgets-source-ui.log` |
+| Rebuild and strict signature | Passed; the sole `dist/Glossator.app` was rebuilt while the app was not running. `/private/tmp/glossator-budgets-{build,signature}.log` |
+| Packaged browser suites (6) | All passed. `/private/tmp/glossator-budgets-packaged-ui.log` |
+| Packaged resources | All 27 bundled files are byte-identical to source, including `budget.py`, with no extra files. `/private/tmp/glossator-budgets-resources.log` |
 | Syntax and whitespace | `node --check` on all UI, test and runner scripts; `git diff --check`. Passed. |
 
 ## Whole-feature review
@@ -64,11 +64,11 @@ Three Minor robustness findings were fixed test-first. Each new test failed befo
 
 The reviewer also noted, as a non-defect, that the gate enforces the task's current budget. That matches the approval only because budget edits are refused while a run is active.
 
-After the fixes, both full suites passed again with the OS checks required: Python 3.14.6 and Apple 3.9.6, 244 tests each, zero skips. The rebuilt bundle passed the signature check, the byte-for-byte resource match and all six packaged browser suites. Logs: `/private/tmp/interspace-budgets-review-*.log`.
+After the fixes, both full suites passed again with the OS checks required: Python 3.14.6 and Apple 3.9.6, 244 tests each, zero skips. The rebuilt bundle passed the signature check, the byte-for-byte resource match and all six packaged browser suites. Logs: `/private/tmp/glossator-budgets-review-*.log`.
 
 ## Live native check
 
-Run on 2026-11-11 in the rebuilt `dist/Interspace.app`, with the user's approval of exactly one real model call. Opening the app migrated the user's app data from v3 to v4, writing `state.v3-backup.json` first; existing tasks loaded normally.
+Run on 2026-11-11 in the rebuilt `dist/Glossator.app`, with the user's approval of exactly one real model call. Opening the app migrated the user's app data from v3 to v4, writing `state.v3-backup.json` first; existing tasks loaded normally.
 
 - **Sizing:** offline, against a copy of the app data with a fake provider, the planner prompt for the chosen goal measured 7,811 characters. That gives an estimate of 18,604 tokens, against a 16,000-token minimum for any next call. A budget of 20,000 was chosen so that the planner call fits but no later call can.
 - **The call:** a new **Read-only review** task on Snack Picker, budget 20,000, then **Propose a plan**. The one planner call launched, then hit its four-minute deadline: "Stage deadline reached; Codex process stopped. No automatic retry." With no counts returned, the ledger charged the estimate, 18,604, labelled estimated. The header read `Tokens 18,604 / 20,000 · 18,604 estimated`. No plan was produced, so Start refusal could not be exercised.

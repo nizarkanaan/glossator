@@ -20,7 +20,7 @@ MAX_TEXT = 2 * 1024 * 1024
 MAX_REDIRECTS = 5
 TIMEOUT_S = 30
 MAX_REQUEST_S = 60
-USER_AGENT = 'Interspace/0.1.0 (research full text)'
+USER_AGENT = 'Glossator/0.1.0 (research full text)'
 PASSAGE = 1200
 PASSAGES = 3
 STOP = set('a an the of in on for to and or with by from at as is are was were be been that this these those it its '
@@ -29,7 +29,7 @@ STOP = set('a an the of in on for to and or with by from at as is are was were b
 
 
 class FullTextError(Exception):
-    """A full text that could not be fetched or read. The message is Interspace's own, never upstream text."""
+    """A full text that could not be fetched or read. The message is Glossator's own, never upstream text."""
 
 
 # -- public-address downloads -------------------------------------------------------------------------------------
@@ -45,7 +45,7 @@ def _public_addresses(host, port, resolve=socket.getaddrinfo):
         try:
             parsed = ipaddress.ip_address(address.split('%', 1)[0])
         except ValueError:
-            raise FullTextError('The open-access host has an address Interspace cannot check.') from None
+            raise FullTextError('The open-access host has an address Glossator cannot check.') from None
         if not parsed.is_global or parsed.is_multicast:
             raise FullTextError('The open-access link points to a local or private address, so it was not opened.')
         addresses.append((info[0], address))

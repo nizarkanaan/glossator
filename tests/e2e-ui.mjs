@@ -14,20 +14,20 @@ export default async function check(page,url){
  const errors=[];page.on('pageerror',e=>errors.push(e.message));
  const assert=(v,m)=>{if(!v)throw Error(m);};
  const text=async loc=>(await loc.textContent())||'';
- const root=mkdtempSync(path.join(tmpdir(),'interspace-e2e-'));
- const child=spawn(process.env.INTERSPACE_PYTHON||'python3',[path.resolve('tests/e2e/orchestrated_backend.py'),root],{cwd:process.cwd(),stdio:['pipe','pipe','pipe']});
+ const root=mkdtempSync(path.join(tmpdir(),'glossator-e2e-'));
+ const child=spawn(process.env.GLOSSATOR_PYTHON||'python3',[path.resolve('tests/e2e/orchestrated_backend.py'),root],{cwd:process.cwd(),stdio:['pipe','pipe','pipe']});
  let stderr='';child.stderr.on('data',d=>{stderr+=d;});let exited=null;child.on('exit',code=>{exited=code;});
  const sent=[],received=[];let chain=Promise.resolve(),buffer='';
  child.stdout.on('data',data=>{buffer+=data;let at;while((at=buffer.indexOf('\n'))>=0){const line=buffer.slice(0,at);buffer=buffer.slice(at+1);if(!line.trim())continue;const message=JSON.parse(line);received.push(message);
-  chain=chain.then(()=>page.evaluate(m=>window.interspaceReceive(m),message)).catch(()=>{});}});
+  chain=chain.then(()=>page.evaluate(m=>window.glossatorReceive(m),message)).catch(()=>{});}});
  const until=async(predicate,what,ms=20000)=>{const end=Date.now()+ms;while(Date.now()<end){if(exited!==null)throw Error('The backend exited ('+exited+') before '+what+'\n'+stderr.slice(-2000));if(await predicate())return;await page.waitForTimeout(40);}throw Error('Timed out waiting for '+what+(stderr?'\n'+stderr.slice(-2000):''));};
  const repo=path.join(root,'repo');
  const git=(...args)=>execFileSync('git',['-C',repo,...args],{encoding:'utf8'});
  try{
-  await page.exposeFunction('interspaceE2EPost',message=>{sent.push(message);child.stdin.write(JSON.stringify(message)+'\n');});
-  await page.addInitScript(()=>{window.webkit={messageHandlers:{interspace:{postMessage:m=>window.interspaceE2EPost(m)}}};});
+  await page.exposeFunction('glossatorE2EPost',message=>{sent.push(message);child.stdin.write(JSON.stringify(message)+'\n');});
+  await page.addInitScript(()=>{window.webkit={messageHandlers:{glossator:{postMessage:m=>window.glossatorE2EPost(m)}}};});
   await page.goto(url);
-  await page.evaluate(()=>window.interspaceBoot());
+  await page.evaluate(()=>window.glossatorBoot());
   await until(async()=>(await page.locator('#project-picker option').count())===1,'the real state');
   const calls=method=>sent.filter(m=>m.method===method);
   const reply=m=>received.find(r=>r.id===m.id&&!r.type);
@@ -94,7 +94,7 @@ export default async function check(page,url){
   await page.keyboard.press('Enter');
   await until(async()=>(await text(page.locator('#review-view .review-result'))).includes('Merged into release'),'the merge');
   assert(git('show','release:parser.py').includes('raise ValueError("no input")'),'release does not have the change');
-  assert(git('log','-1','--format=%s','release').startsWith('Merge interspace task'),'Merge commit message');
+  assert(git('log','-1','--format=%s','release').startsWith('Merge glossator task'),'Merge commit message');
   assert(git('rev-parse','main').trim()===before&&!readFileSync(path.join(repo,'parser.py'),'utf8').includes('ValueError')&&git('status','--porcelain')==='','The checked-out branch or files changed');
   await page.getByRole('button',{name:'Back to the task',exact:true}).click();
   await until(async()=>(await text(card('Implementer'))).includes('Merged into release'),'the merged state on the card');

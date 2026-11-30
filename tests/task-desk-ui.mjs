@@ -14,8 +14,8 @@ export default async function check(page,url){
   const state=()=>({version:4,projects,project_id:project,project:projects.find(p=>p.id===project).name,task_id:task,
    task:task&&task!=='agent-1'?{id:task,title:rows[project].find(r=>r.id===task).title,mode:rows[project].find(r=>r.id===task).mode,token_budget:null,tokens:{used:1200,budget:null,reserved:0,estimated:0,unknown:1,overshoot:0},agent:null,history:task==='old-1'?history:{mode:'python_fix',label:'Earlier task (read-only)',messages:[],plan:'',reports:[],error:'Stopped early'}}:null,
    tasks:rows[project],active,connection:{message:'Synthetic fixture'},error:'',scheduler:{max_running:4,running:[],queued:[]}});
-  const f=window.deskFixture={requests:[],state,setActive(v){active=v;window.interspaceReceive({type:'state',state:state()});}};
-  window.webkit={messageHandlers:{interspace:{postMessage(r){
+  const f=window.deskFixture={requests:[],state,setActive(v){active=v;window.glossatorReceive({type:'state',state:state()});}};
+  window.webkit={messageHandlers:{glossator:{postMessage(r){
    f.requests.push(r);const p=r.params||{};let result=null;
    if(r.method==='switch_project'){project=p.project_id;task=null;}
    if(r.method==='select_task')task=p.task_id;
@@ -24,9 +24,9 @@ export default async function check(page,url){
    if(r.method==='cancel'){active=null;result={cancellation_requested:true};}
    if(['task_events'].includes(r.method))result={events:[],last_seq:0,complete:true};
    if(r.method==='scope_get')result={scope:null,scope_digest:null,scope_approval:null};
-   queueMicrotask(()=>{if(['sign_in','cancel'].includes(r.method))window.interspaceReceive({type:'state',state:state()});window.interspaceReceive({id:r.id,result:result||state()});});
+   queueMicrotask(()=>{if(['sign_in','cancel'].includes(r.method))window.glossatorReceive({type:'state',state:state()});window.glossatorReceive({id:r.id,result:result||state()});});
   }}}};
-  window.interspaceReceive({type:'state',state:state()});
+  window.glossatorReceive({type:'state',state:state()});
  });
  assert(await page.getByRole('heading',{name:'Tasks',exact:true}).isVisible(),'Native app must open on Tasks');
  // The removed surfaces are gone from the sidebar.
@@ -95,11 +95,11 @@ export default async function check(page,url){
  await page.emulateMedia({colorScheme:'light'});await page.setViewportSize({width:1280,height:1000});
 
  // Actual reopened backend projections of earlier tasks through the real UI.
- const reopened=JSON.parse(execFileSync(process.env.INTERSPACE_PYTHON||'python3',['tests/task_saved_state_fixture.py'],{encoding:'utf8'}));
+ const reopened=JSON.parse(execFileSync(process.env.GLOSSATOR_PYTHON||'python3',['tests/task_saved_state_fixture.py'],{encoding:'utf8'}));
  for(const fixture of reopened){for(const selected of ['nonselected','selected']){
   assert(fixture.raw_preserved,'Saved malformed raw record was rewritten');
   await page.goto(url);
-  await page.evaluate(({fixture,selected})=>{window.requests=[];window.webkit={messageHandlers:{interspace:{postMessage(r){window.requests.push(r.method);const next=r.method==='switch_project'?fixture.other:r.params.task_id===null?fixture.general:fixture.healthy;queueMicrotask(()=>window.interspaceReceive({id:r.id,result:next}));}}}};window.interspaceReceive({type:'state',state:fixture[selected]});},{fixture,selected});
+  await page.evaluate(({fixture,selected})=>{window.requests=[];window.webkit={messageHandlers:{glossator:{postMessage(r){window.requests.push(r.method);const next=r.method==='switch_project'?fixture.other:r.params.task_id===null?fixture.general:fixture.healthy;queueMicrotask(()=>window.glossatorReceive({id:r.id,result:next}));}}}};window.glossatorReceive({type:'state',state:fixture[selected]});},{fixture,selected});
   assert(await page.locator('[data-open-task=broken]').isDisabled(),'Malformed '+selected+' task was not isolated');
   assert(await page.locator('[data-open-task=healthy]').isEnabled(),'Malformed '+selected+' task hid healthy task');
   await page.locator('[data-open-task=healthy]').click();

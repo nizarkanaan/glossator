@@ -1,6 +1,6 @@
 """Per-task token budgets: estimates, a durable usage ledger and the pre-call gate.
 
-Budgets count tokens only. Interspace cannot know money or remaining account allowance.
+Budgets count tokens only. Glossator cannot know money or remaining account allowance.
 """
 import uuid
 

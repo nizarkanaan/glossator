@@ -58,7 +58,7 @@ export default async function check(page,url){
 
  // Email save; a failed save shows the error, not the value.
  const mail=item('crossref').locator('input');
- await page.evaluate(()=>{window.rFixture.failNext.research_credential_set='Keychain not available. Open Interspace.app to save keys.';});
+ await page.evaluate(()=>{window.rFixture.failNext.research_credential_set='Keychain not available. Open Glossator.app to save keys.';});
  await mail.fill(FAKE_EMAIL);await item('crossref').getByRole('button',{name:'Save',exact:true}).click();
  await page.waitForFunction(()=>document.querySelector('#research-settings .research-source[data-source=crossref] .error-text'));
  assert((await text(item('crossref'))).includes('Keychain not available')&&await mail.inputValue()==='','Failed save');

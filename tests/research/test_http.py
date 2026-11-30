@@ -42,7 +42,7 @@ class AllowlistTests(unittest.TestCase):
         self.assertEqual(response.json()['paperId'], '204e3073870fae3d05bcbc2f6a8e263d9b72e776')
         sent = transport.requests[0]
         self.assertEqual(sent['headers'], {'User-Agent': http.USER_AGENT})
-        self.assertRegex(http.USER_AGENT, r'^Interspace/\d+\.\d+\.\d+ \(research\)$')
+        self.assertRegex(http.USER_AGENT, r'^Glossator/\d+\.\d+\.\d+ \(research\)$')
         self.assertTrue(sent['url'].endswith('?fields=title'))
         self.assertEqual(web.calls, {'semantic_scholar': 1})
 

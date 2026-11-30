@@ -1,12 +1,12 @@
 # Engineering conventions
 
-These conventions apply to Interspace contributors and coding agents. The repository includes a historical design study and the first native Mac runtime (AppKit/WebKit shell, Python pipe backend, Codex CLI adapter). Prefer the smallest maintainable solution that meets a demonstrated requirement.
+These conventions apply to Glossator contributors and coding agents. The repository includes a historical design study and the first native Mac runtime (AppKit/WebKit shell, Python pipe backend, Codex CLI adapter). Prefer the smallest maintainable solution that meets a demonstrated requirement.
 
 ## Source guidance and project-specific adaptations
 
 Reviewed against the installed ECC 2.2.3 and Superpowers 7.0.1 guidance on 2026-11-10. The table identifies the source skills; this document is a project-specific adaptation, not a wholesale copy or a claim that all suggested tooling is installed.
 
-| Source skill | Applied to Interspace |
+| Source skill | Applied to Glossator |
 | --- | --- |
 | ECC `coding-standards` | Readability, descriptive naming, simple responsibilities, avoiding speculative abstractions, explicit errors, and predictable state updates |
 | ECC `frontend-design-direction` | Checkable UI intent, responsive and accessible states, rendered inspection, and recorded evidence |
@@ -59,7 +59,7 @@ The plan `docs/superpowers/plans/2026-11-15-multi-provider.md` replaces the Agen
 | `app/backend/audit.py` | Append-only audit log |
 | `app/backend/budget.py` | Per-task token budget gate and ledger; charge rules come from the provider registry |
 | `app/backend/scheduler.py` | Concurrent agent runs, per-run cancel and deadlines, queueing, project locks, task workspaces (`Workspaces`), child runs of a team |
-| `app/backend/runtime/` | Provider runtime adapters (`codex app-server`, Claude Code stream-json), the provider registry (`registry.py`, Wave 1A) and the Interspace-owned MCP bridge that carries the Orchestrator's tools |
+| `app/backend/runtime/` | Provider runtime adapters (`codex app-server`, Claude Code stream-json), the provider registry (`registry.py`, Wave 1A) and the Glossator-owned MCP bridge that carries the Orchestrator's tools |
 | `app/backend/orchestrator.py` (Wave 1B) | Orchestration tools, team proposals and approval, child task creation, report collection |
 | `app/backend/routing.py` (Wave 1A) | Per-role routing defaults and their validation |
 | `app/backend/worktree_merge.py` (Wave 1D) | Review summaries and the explicit merge of a task branch, in a temporary worktree |
@@ -68,11 +68,11 @@ The plan `docs/superpowers/plans/2026-11-15-multi-provider.md` replaces the Agen
 Dependency rules:
 
 - `scope.decide` is pure: no I/O except path resolution, no clock except the one passed in. Every file, command and network action of an agent passes through the run context's `authorize`, which calls `decide` and writes the audit record before the action runs. Fail closed when policy or audit fails.
-- Runtimes never call the audit log, the budget or other tasks directly; they go through the run context. They start providers only in sandboxed, approval-requesting modes and pass every setting explicitly. A provider's file-editing tools that its own sandbox does not contain are not offered: Claude Code's Edit/Write/NotebookEdit are replaced by Interspace's own file tools, which write without following links (providers.md, "Claude file tools").
+- Runtimes never call the audit log, the budget or other tasks directly; they go through the run context. They start providers only in sandboxed, approval-requesting modes and pass every setting explicitly. A provider's file-editing tools that its own sandbox does not contain are not offered: Claude Code's Edit/Write/NotebookEdit are replaced by Glossator's own file tools, which write without following links (providers.md, "Claude file tools").
 - Only the registry names providers. Other modules ask the registry; no hard-coded provider lists.
 - The Orchestrator reaches children only through its tools; children never see each other or the Orchestrator's session. Child output reaches the Orchestrator wrapped as untrusted content.
 - The UI dispatches enumerated intentions only. It never decides policy, holds credentials or reconstructs a scope or team digest it did not display.
-- Still no local HTTP service for the UI. The one allowed exception is the Interspace-owned MCP server that a provider starts, reaching the backend through a private Unix socket in Application Support.
+- Still no local HTTP service for the UI. The one allowed exception is the Glossator-owned MCP server that a provider starts, reaching the backend through a private Unix socket in Application Support.
 
 Testing: the scheduler and orchestrator use a fake runtime and a controlled clock; runtimes use the fake Codex and Claude CLIs in `tests/runtime/fixtures/`; the UI uses fixture event streams. Routine tests never contact a model provider or the user's sign-ins. Live checks are separate, explicitly approved steps, reported separately from unit tests.
 

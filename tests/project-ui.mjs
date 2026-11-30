@@ -9,14 +9,14 @@ export default async function check(page, url) {
     let selected='a';
     const state=()=>({version:4,projects,project_id:selected,project:projects.find(p=>p.id===selected).name,task_id:null,task:null,tasks:tasks[selected],active:null,error:'',connection:{message:'Synthetic test'},scheduler:{max_running:4,running:[],queued:[]}});
     window.testBridge={state,requests:[]};
-    window.webkit={messageHandlers:{interspace:{postMessage(request){
+    window.webkit={messageHandlers:{glossator:{postMessage(request){
       window.testBridge.requests.push(request);
       if(request.method==='switch_project')selected=request.params.project_id;
       if(request.method==='update_project'){Object.assign(projects.find(p=>p.id===request.params.project_id),request.params);if(window.testBridge.holdMetadata){window.testBridge.heldMetadata=request;return;}}
       const result=state();
-      queueMicrotask(()=>window.interspaceReceive({id:request.id,result}));
+      queueMicrotask(()=>window.glossatorReceive({id:request.id,result}));
     }}}};
-    window.interspaceReceive({type:'state',state:state()});
+    window.glossatorReceive({type:'state',state:state()});
   });
   const assert=(value, message)=>{if(!value)throw Error(message);};
   assert((await page.locator('#desk-tasks').textContent()).includes('A private earlier task'),'Project A tasks missing');
@@ -35,7 +35,7 @@ export default async function check(page, url) {
   await page.locator('#project-brief').fill('Submitted brief');
   await page.locator('#project-form').evaluate(form=>form.requestSubmit());
   await page.locator('#project-brief').fill('Newer unsaved brief');
-  await page.evaluate(()=>window.interspaceReceive({id:window.testBridge.heldMetadata.id,result:window.testBridge.state()}));
+  await page.evaluate(()=>window.glossatorReceive({id:window.testBridge.heldMetadata.id,result:window.testBridge.state()}));
   await page.locator('#project-picker').selectOption('b');
   await page.locator('#project-picker').selectOption('a');
   await page.getByRole('button',{name:'Settings',exact:true}).click();

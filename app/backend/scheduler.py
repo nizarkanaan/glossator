@@ -309,15 +309,15 @@ def _git_env():
     return env
 
 
-SCRATCH_EXCLUDES = ('/.interspace/', '/.claude/')  # Provider scratch folders never committed from a task clone.
-# The only settings a task clone's own git config keeps. Interspace runs git outside any sandbox in a folder the agent
+SCRATCH_EXCLUDES = ('/.glossator/', '/.claude/')  # Provider scratch folders never committed from a task clone.
+# The only settings a task clone's own git config keeps. Glossator runs git outside any sandbox in a folder the agent
 # can write, so everything else (fsmonitor, filters, diff programs, aliases, includes, worktree) is dropped before use.
 _BOOL = re.compile(r'^(true|false)$')
 CLONE_CONFIG = (('core', 'repositoryformatversion', re.compile(r'^[01]$')), ('core', 'filemode', _BOOL),
                 ('core', 'bare', re.compile(r'^false$')), ('core', 'logallrefupdates', _BOOL),
                 ('core', 'ignorecase', _BOOL), ('core', 'precomposeunicode', _BOOL), ('core', 'symlinks', _BOOL),
                 ('extensions', 'objectformat', re.compile(r'^(sha1|sha256)$')),
-                ('interspace', 'base-commit', re.compile(r'^[0-9a-f]{40}([0-9a-f]{24})?$')))
+                ('glossator', 'base-commit', re.compile(r'^[0-9a-f]{40}([0-9a-f]{24})?$')))
 
 
 class Workspaces:
@@ -328,7 +328,7 @@ class Workspaces:
 
     @staticmethod
     def _git(args, env=None, check=True):
-        # User hooks never run: Interspace's own git calls must not execute repository code.
+        # User hooks never run: Glossator's own git calls must not execute repository code.
         command = ['git', '-c', 'core.hooksPath=/dev/null'] + list(args)
         return subprocess.run(command, check=check, capture_output=True, text=True, timeout=GIT_TIMEOUT_S,
                               env=env or _git_env(), stdin=subprocess.DEVNULL)
@@ -344,7 +344,7 @@ class Workspaces:
         config = git_dir / 'config'
         if (git_dir.is_symlink() or not git_dir.is_dir() or os.path.lexists(str(git_dir / 'commondir'))
                 or config.is_symlink() or not config.is_file()):
-            raise ValueError('The task workspace repository was changed, so Interspace will not use it.')
+            raise ValueError('The task workspace repository was changed, so Glossator will not use it.')
         listed = self._git(['config', '--file', str(config), '--list', '-z']).stdout
         values = {}
         for item in listed.split('\0'):
@@ -361,7 +361,7 @@ class Workspaces:
             lines.append('\t%s = %s' % (key, value))
         text = '\n'.join(lines) + '\n'
         if config.read_text(encoding='utf-8', errors='replace') != text:
-            fresh = git_dir / ('config.interspace-' + uuid.uuid4().hex)
+            fresh = git_dir / ('config.glossator-' + uuid.uuid4().hex)
             fresh.write_text(text, encoding='utf-8')
             os.replace(str(fresh), str(config))
         return ['-c', 'core.fsmonitor=false', '--git-dir=' + str(git_dir), '--work-tree=' + str(work), '-C', str(work)]
@@ -370,9 +370,9 @@ class Workspaces:
         if not IDENTIFIER.match(task_id) or not IDENTIFIER.match(project_id):
             raise ValueError('Invalid task or project.')
         path = self.root / task_id / project_id
-        branch = 'interspace/task-' + task_id[:8]
+        branch = 'glossator/task-' + task_id[:8]
         if os.path.lexists(str(path / '.git')):
-            base = self._git(self._clone(path) + ['config', 'interspace.base-commit']).stdout.strip()
+            base = self._git(self._clone(path) + ['config', 'glossator.base-commit']).stdout.strip()
             return {'path': str(path), 'branch': branch, 'base_commit': base, 'target_branch': None}
         base = self._git(['-C', str(source_path), 'rev-parse', 'HEAD']).stdout.strip()
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -381,7 +381,7 @@ class Workspaces:
             self._git(['clone', '--quiet', '--local', '--no-checkout', str(source_path), str(partial)])
             self._git(['-C', str(partial), 'checkout', '--quiet', '-b', branch, base])
             self._git(['-C', str(partial), 'remote', 'remove', 'origin'])
-            self._git(['-C', str(partial), 'config', 'interspace.base-commit', base])
+            self._git(['-C', str(partial), 'config', 'glossator.base-commit', base])
             os.rename(str(partial), str(path))  # A half-made clone is never reused.
         finally:
             if partial.exists():
@@ -391,14 +391,14 @@ class Workspaces:
     def commit(self, info, message):
         """Commit everything the agent changed in its clone to the task branch; the commit ID, or None when clean.
 
-        Only the task clone is touched. Scratch folders (`.interspace/`, `.claude/`) stay out through the clone's
-        `info/exclude`. The user's own git identity is used when the clone has one, else a local Interspace
+        Only the task clone is touched. Scratch folders (`.glossator/`, `.claude/`) stay out through the clone's
+        `info/exclude`. The user's own git identity is used when the clone has one, else a local Glossator
         identity. No signing, no hooks and a one-line message, so nothing can add a trailer.
         """
         clone = self._clone(info['path'])
         info_dir = Path(info['path']) / '.git' / 'info'
         if info_dir.is_symlink() or (info_dir / 'exclude').is_symlink():
-            raise ValueError('The task workspace repository was changed, so Interspace will not use it.')
+            raise ValueError('The task workspace repository was changed, so Glossator will not use it.')
         exclude = info_dir / 'exclude'
         exclude.parent.mkdir(parents=True, exist_ok=True)
         lines = exclude.read_text(encoding='utf-8').splitlines() if exclude.exists() else []
@@ -410,7 +410,7 @@ class Workspaces:
             return None
         identity = []
         if self._git(clone + ['config', 'user.email'], check=False).returncode != 0:
-            identity = ['-c', 'user.name=Interspace', '-c', 'user.email=interspace@localhost']
+            identity = ['-c', 'user.name=Glossator', '-c', 'user.email=glossator@localhost']
         self._git(clone + ['add', '--all'])
         self._git(identity + ['-c', 'commit.gpgsign=false'] + clone + ['commit', '--quiet', '--no-verify',
                                                                         '-m', ' '.join(message.split())])
@@ -444,7 +444,7 @@ class Workspaces:
         """The whole workspace (committed, staged, unstaged and new files) against the base commit."""
         clone = self._clone(info['path'])
         git_dir = Path(info['path']) / '.git'
-        handle, index = tempfile.mkstemp(prefix='interspace-index-', dir=str(git_dir))
+        handle, index = tempfile.mkstemp(prefix='glossator-index-', dir=str(git_dir))
         os.close(handle)
         try:
             shutil.copyfile(str(git_dir / 'index'), index)
@@ -540,7 +540,7 @@ class RunContext:
         return self._scheduler._emit(self._run, kind, data, turn_id=turn_id or self.turn_id, item_id=item_id)
 
     def call_tool(self, name, arguments):
-        """Run one Interspace tool from the MCP bridge: an orchestration tool (Orchestrator sessions) or a research
+        """Run one Glossator tool from the MCP bridge: an orchestration tool (Orchestrator sessions) or a research
         tool (sessions of a task whose scope enables a research source). Only tools this session was offered run."""
         if not isinstance(name, str) or name not in self._offered:
             raise ValueError('Unknown tool.')
@@ -735,7 +735,7 @@ class Scheduler:
             raise ValueError('Invalid client message reference.')
         with self.lock:
             if self._closed:
-                raise ValueError('Interspace is closing; no new work starts.')
+                raise ValueError('Glossator is closing; no new work starts.')
             task = self._task(task_id)
             agent = task['agent']
             if agent.get('project_id') != project_id:
@@ -1153,7 +1153,7 @@ class Scheduler:
             try:
                 if run.access == 'write':
                     # The agent's edits become a commit on its own task branch, so publishing and Merge carry them.
-                    self.workspaces.commit(info, 'Interspace task %s turn %s' % (run.task_id[:8], run.turn_id))
+                    self.workspaces.commit(info, 'Glossator task %s turn %s' % (run.task_id[:8], run.turn_id))
                 branch = self._with_lock(run, 'project:' + project_id,
                                          lambda: self.workspaces.publish(info, project['source_path']), cancellable=False)
                 change = self.workspaces.diff(info)
@@ -1474,7 +1474,7 @@ class Scheduler:
     def _research(self, run, name, arguments, quiet=False):
         """A research tool call (from `RunContext.call_tool`), shown as a `tool_call`/`tool_result` pair.
 
-        `quiet`: Interspace's own call (the BibTeX for `references.bib`), not an agent's: authorized, audited and
+        `quiet`: Glossator's own call (the BibTeX for `references.bib`), not an agent's: authorized, audited and
         counted the same way, but shown as no tool card.
 
         `research.dispatch` (stream 1B) runs it; each source it uses is authorized per call (`category: research`)
@@ -1496,7 +1496,7 @@ class Scheduler:
         whole = None
         try:
             if name == 'research_corpus':
-                payload = self._corpus_read(run, arguments)  # Interspace's own list: no source, no request.
+                payload = self._corpus_read(run, arguments)  # Glossator's own list: no source, no request.
             elif name in ('table_pending', 'record_table_cells'):
                 payload = self._table_tool(run, name, arguments, call)  # The task's own evidence table.
             elif name in ('claims_pending', 'record_claim_support'):
@@ -2013,7 +2013,7 @@ class Scheduler:
             # BibTeX the agents did not fetch yet comes through the same checked, audited research path.
             self._research(run, 'research_bibtex', {'ids': list(dict.fromkeys(wanted))[:100]}, quiet=True)
         fetched = self._bibtex.get(run.task_id, {})
-        lines = ['% References checked by the Interspace citation checker on ' + str(report.get('checked_at')) + '.',
+        lines = ['% References checked by the Glossator citation checker on ' + str(report.get('checked_at')) + '.',
                  '%% Verified: %d. Mismatch: %d (marked below).' % (
                      sum(1 for r, _, _ in kept if r.get('status') == 'verified'),
                      sum(1 for r, _, _ in kept if r.get('status') == 'mismatch'))]
@@ -2025,7 +2025,7 @@ class Scheduler:
                 lines.append('%% mismatch (%s): %s' % (fields, _reference_title(reference)))
             entry = fetched.get(_bib_key(identifier)) if identifier else None
             if entry is None:
-                lines.append('% Built by Interspace from the verified record; the sources gave no BibTeX for it.')
+                lines.append('% Built by Glossator from the verified record; the sources gave no BibTeX for it.')
                 entry = _record_bibtex(match, reference.get('index'))
             lines.append(entry)
         return '\n'.join(lines) + '\n'
@@ -2090,7 +2090,7 @@ def _record_bibtex(match, index):
               ('year', match.get('year')), ('journal', match.get('venue')), ('doi', match.get('doi')),
               ('eprint', match.get('arxiv_id'))]
     body = ',\n'.join('  %s = {%s}' % (k, _bib_text(v)) for k, v in fields if v not in (None, ''))
-    return '@misc{interspace%s,\n%s\n}' % (index if type(index) is int else 0, body)
+    return '@misc{glossator%s,\n%s\n}' % (index if type(index) is int else 0, body)
 
 
 def _write_file(path, text):

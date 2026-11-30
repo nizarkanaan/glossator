@@ -218,7 +218,7 @@ def start(report_text, corpus, at):
                      status='pending', verdict=None, reason=None, quote=None, by=None, at=None)
         # Full text may still come (2026-11-20-claim-fulltext-design.md): only a paper with nothing at all is can't tell.
         if not abstract and not (paper and (paper.get('arxiv_id') or paper.get('oa_url'))):
-            entry.update(status='judged', verdict='cannot_tell', reason=NO_SOURCE, by='interspace', at=at)
+            entry.update(status='judged', verdict='cannot_tell', reason=NO_SOURCE, by='glossator', at=at)
         claims.append(entry)
     return {'v': V, 'report_sha': report_hash(report_text), 'started_at': at, 'claims': claims}
 
@@ -247,7 +247,7 @@ def attach(claim, text, error, at):
         claim['source'] = '\n\n'.join(([claim['abstract']] if claim.get('abstract') else []) + found)
         claim['source_kind'] = 'full text'
     elif not claim.get('abstract'):
-        claim.update(status='judged', verdict='cannot_tell', by='interspace', at=at,
+        claim.update(status='judged', verdict='cannot_tell', by='glossator', at=at,
                      reason=(error or 'The full text has no passage about this sentence.')[:300])
 
 

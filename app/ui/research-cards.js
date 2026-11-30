@@ -3,7 +3,7 @@
    untrusted: every value is inserted with textContent, and a link is made only for an https URL. Nothing here says a
    reference is verified unless the checker's report row says `verified`. */
 (()=>{
-const R=window.interspaceResearch;
+const R=window.glossatorResearch;
 const el=(tag,cls,text,parent)=>{const e=document.createElement(tag);if(cls)e.className=cls;if(text!=null)e.textContent=String(text);if(parent)parent.append(e);return e;};
 const count=n=>Number(n||0).toLocaleString('en-US');
 const plural=(n,one,many)=>count(n)+' '+(n===1?one:many||one+'s');
@@ -268,7 +268,7 @@ function outputsPanel(container,taskId,data,{request,refresh,openReport}){
  container.replaceChildren();container.hidden=!list.length;if(!list.length)return;
  if(!outputState.has(taskId))outputState.set(taskId,new Map());const st=outputState.get(taskId);
  el('h2','','Outputs',container);
- el('p','footnote','Saved in Interspace on this Mac. Save copies a file to a place you choose.',container);
+ el('p','footnote','Saved in Glossator on this Mac. Save copies a file to a place you choose.',container);
  const ul=el('ul','output-list',null,container);
  for(const o of list){
   const s=st.get(o.name)||{};st.set(o.name,s);const safe=String(o.name).replace(/[^A-Za-z0-9_-]/g,'_');
@@ -347,7 +347,7 @@ function summaryText({call,result,output}){
 // as parts in a fixed order, with the step count last. The caller passes only folded items, so every subagent here
 // has finished, every team is answered and every citation report is all verified. Counts come from ok results only;
 // papers are left out when any result that lists them cannot be read in full.
-function workerName(sub){const P=window.interspaceProviders;return P.title(sub?.provider)+' '+P.roleTitle(sub?.role||'subagent').toLowerCase();}
+function workerName(sub){const P=window.glossatorProviders;return P.title(sub?.provider)+' '+P.roleTitle(sub?.role||'subagent').toLowerCase();}
 const PAPER_TOOLS=new Set(['research_search','research_citations']);
 function paperKey(p){
  if(!p||typeof p!=='object')return null;
@@ -391,5 +391,5 @@ function workParts(items){
  return parts;
 }
 
-window.interspaceResearchCards={toolTitle:name=>TOOL[name]||'',paper,toolSummary,summaryText,toolCard,citationCard,citationCounts,citationPointerText,workParts,workerName,outputsPanel,usageText,markdown,paperList};
+window.glossatorResearchCards={toolTitle:name=>TOOL[name]||'',paper,toolSummary,summaryText,toolCard,citationCard,citationCounts,citationPointerText,workParts,workerName,outputsPanel,usageText,markdown,paperList};
 })();

@@ -95,7 +95,7 @@ export default async function check(page,url){
  assert(await page.evaluate(()=>innerHeight+scrollY>=document.documentElement.scrollHeight-2),'Conversation opens at its end');
 
  await page.locator('[data-agent-tab=corpus]').click();
- const fits=await fit(page,'corpus',null,process.env.INTERSPACE_SHOTS?true:false);
+ const fits=await fit(page,'corpus',null,process.env.GLOSSATOR_SHOTS?true:false);
  assert(!errors.length,'Page errors: '+errors.join('; '));
  assert(!(await page.evaluate(()=>window.pwned)),'Script ran');
  return {checks:'corpus tab on research tasks only when opened, unverified first, verdict words, provenance, literal text, https links, 50 then all, filters with counts and aria-pressed, search keeps focus, sort, empty match, corpus event refetch, fit',fits:fits.length};

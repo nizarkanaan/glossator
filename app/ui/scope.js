@@ -23,7 +23,7 @@ function chips(list,info,projectName){
 
 // Research sources (docs/superpowers/specs/research/tasks.md): a missing key or source counts as off.
 const RESEARCH={allow:'Allow',ask:'Ask',off:'Off'};
-const researchTitle=name=>window.interspaceResearch?.title(name)||name;
+const researchTitle=name=>window.glossatorResearch?.title(name)||name;
 function researchChips(s){
  const set=s.research?.sources&&typeof s.research.sources==='object'?s.research.sources:{};
  const by={allow:[],ask:[]};for(const [name,v] of Object.entries(set))if(by[v])by[v].push(researchTitle(name));
@@ -62,9 +62,9 @@ function editor(host,info,{projectName,onSave,onClose,saving,heading='Edit scope
  const rfs=el('fieldset','research-scope',null,form);el('legend','','Research sources',rfs);
  el('p','footnote','Allow: agents use the source without asking. Ask: each call waits for you. Off: never used. Research tools only read, and use no tokens.',rfs);
  const had=s.research?.sources&&typeof s.research.sources==='object'?s.research.sources:null;
- const names=[...new Set([...(window.interspaceResearch?.names()||[]),'fulltext',...Object.keys(had||{})])]; // Full text: any open-access host.
+ const names=[...new Set([...(window.glossatorResearch?.names()||[]),'fulltext',...Object.keys(had||{})])]; // Full text: any open-access host.
  const research=names.map(name=>{const c=select(rfs,researchTitle(name),uid+'-research-'+name.replace(/[^A-Za-z0-9_-]/g,'_'),Object.entries(RESEARCH),had?.[name]||'off');
-  if(window.interspaceResearch&&!window.interspaceResearch.usable(name))c.closest('.field').append(el('span','footnote','Needs your key or email in Settings → Research sources before it can answer.'));
+  if(window.glossatorResearch&&!window.glossatorResearch.usable(name))c.closest('.field').append(el('span','footnote','Needs your key or email in Settings → Research sources before it can answer.'));
   return [name,c];});
  const gfs=el('fieldset','',null,form);el('legend','','Search and time limit',gfs);
  const web=select(gfs,'Web search',uid+'-web',[['allow','Allow'],['ask','Ask'],['deny','Deny']],s.web_search||'ask');
@@ -91,5 +91,5 @@ function editor(host,info,{projectName,onSave,onClose,saving,heading='Edit scope
  };
  return form;
 }
-window.interspaceScope={chips,editor,approved,networkLabel};
+window.glossatorScope={chips,editor,approved,networkLabel};
 })();

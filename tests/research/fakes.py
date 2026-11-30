@@ -95,12 +95,12 @@ class FakeCredentials:
     def get(self, account):
         self.reads.append(account)
         if self.broken:
-            raise ValueError('Interspace cannot reach the Keychain. Update or restart the app.')
+            raise ValueError('Glossator cannot reach the Keychain. Update or restart the app.')
         return self.secrets.get(account)
 
     def configured(self, account):
         if self.broken:
-            raise ValueError('Interspace cannot reach the Keychain. Update or restart the app.')
+            raise ValueError('Glossator cannot reach the Keychain. Update or restart the app.')
         return bool(self.secrets.get(account))
 
 

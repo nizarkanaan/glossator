@@ -40,7 +40,7 @@ def _status(app, name):
         return _error(name, _text(str(error)))
     except Exception:
         return _error(name, title + ' could not report its sign-in. Check its installation.')
-    return _clean(name, result) or _error(name, title + ' sent a sign-in status Interspace does not understand.')
+    return _clean(name, result) or _error(name, title + ' sent a sign-in status Glossator does not understand.')
 
 
 def _clean(name, result):
@@ -154,7 +154,7 @@ def provider_sign_in(app, params):
         if result.get('command') in TERMINAL_COMMANDS:
             return {'provider': name, 'kind': 'terminal', 'command': result['command'],
                     'detail': _text(result.get('detail'))}
-    raise ValueError(title + ' sent a sign-in step Interspace does not understand.')
+    raise ValueError(title + ' sent a sign-in step Glossator does not understand.')
 
 
 SIGN_OUT_ELSEWHERE = {'claude': 'Claude uses your own Claude Code sign-in. To sign out, run claude auth logout in Terminal.'}
@@ -169,7 +169,7 @@ def provider_sign_out(app, params):
     except ValueError as error:
         raise ValueError(_text(str(error))) from None
     if not callable(getattr(runtime, 'sign_out', None)):
-        raise ValueError(SIGN_OUT_ELSEWHERE.get(name, title + ' has no sign-out in Interspace.'))
+        raise ValueError(SIGN_OUT_ELSEWHERE.get(name, title + ' has no sign-out in Glossator.'))
     try:
         result = runtime.sign_out(app)
     except ValueError as error:
@@ -179,7 +179,7 @@ def provider_sign_out(app, params):
     clear_models_cache(name)
     status = _clean(name, result)
     if status is None:
-        raise ValueError(title + ' sent a sign-in status Interspace does not understand.')
+        raise ValueError(title + ' sent a sign-in status Glossator does not understand.')
     _remember(app, status)
     return status
 

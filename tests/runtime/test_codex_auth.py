@@ -95,7 +95,7 @@ class StatusTests(CodexAuthCase):
         self.assertEqual(overrides['forced_login_method'], '"chatgpt"')
         self.assertNotIn('SECRET_TOKEN', launch['env'])
         self.assertEqual(self.sent('account/read')[0]['params'], {'refreshToken': False})
-        self.assertEqual(self.sent('initialize')[0]['params']['clientInfo']['name'], 'interspace')
+        self.assertEqual(self.sent('initialize')[0]['params']['clientInfo']['name'], 'glossator')
 
     def test_signed_out_and_ignores_unrelated_notifications(self):
         self.scenario({'account': None, 'after_initialize': [

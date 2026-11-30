@@ -407,7 +407,7 @@ class ResearchEndToEnd(unittest.TestCase):
         self.assertTrue(all(r.startswith('<untrusted-content>') for r in codex_replies))
         starts = [e['in']['params'] for e in self.logged(self.codex_log)
                   if 'in' in e and e['in'].get('method') == 'thread/start']
-        self.assertEqual({s['permissions'] for s in starts}, {'interspace-read'})
+        self.assertEqual({s['permissions'] for s in starts}, {'glossator-read'})
         self.assertEqual({s['cwd'] for s in starts}, {str(self.data / 'research-runs' / c['id'])
                                                      for c in children.values()})
 
@@ -565,13 +565,13 @@ class ResearchEndToEnd(unittest.TestCase):
             claude_result(300, 40)]
         implementer = [
             {'init': {}}, {'touch': implementer_started}, {'wait_file': researcher_started},
-            {'ask': {'tool_name': 'mcp__interspace__edit_file', 'tool_use_id': 'toolu_edit', 'mcp': True,
+            {'ask': {'tool_name': 'mcp__glossator__edit_file', 'tool_use_id': 'toolu_edit', 'mcp': True,
                      'input': {'file_path': 'main.py', 'old_string': 'print(1)', 'new_string': 'print(2)'}}},
             claude_text('Implemented: main.py now prints 2.'),
             claude_result(200, 30)]
         (self.root / 'claude.json').write_text(json.dumps({'by_prompt': [
             {'contains': 'You are the Orchestrator', 'turns': [orchestrator]},
-            {'contains': 'edit them with the Interspace tools', 'turns': [implementer]}]}))
+            {'contains': 'edit them with the Glossator tools', 'turns': [implementer]}]}))
         researcher = [
             {'touch': researcher_started}, {'wait_file': implementer_started},
             {'mcp_call': {'name': 'research_search', 'id': 'mcp1',

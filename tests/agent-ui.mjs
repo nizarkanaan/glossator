@@ -13,9 +13,9 @@ export default async function check(page,url){
    let task=null;
    const state=()=>({version:3,projects:[project],project_id:'p1',project:'Fixture project',task_id:task,task:task?{id:task,title:rows.find(r=>r.id===task).title,specialist_limit:1,draft:'',mode:rows.find(r=>r.id===task).mode||'review'}:null,tasks:rows,threads:{workspace:[],project:[],task:[]},pending:null,run:null,runs:[],active:null,error:'',connection:{message:'Synthetic fixture'},usage:[],source_selection:{mode:'selected',selection_version:1,revision:'r',paths:['README.md']},source_error:'',scheduler:{max_running:4,running:[{task_id:'t2',project_id:'p1',state:'running',started_at:'2026-11-11T09:30:00.000Z',tokens:{used:100,budget:250000},lock:null}],queued:[],legacy_active:false}});
    const f=window.agentFixture={requests:[],history:{t1:[],t2:[]},scope:JSON.parse(JSON.stringify(scope)),hold:{},held:[],state,
-    respond(r,result){window.interspaceReceive({id:r.id,result});},
-    fail(r,error){window.interspaceReceive({id:r.id,error});}};
-   window.webkit={messageHandlers:{interspace:{postMessage(r){
+    respond(r,result){window.glossatorReceive({id:r.id,result});},
+    fail(r,error){window.glossatorReceive({id:r.id,error});}};
+   window.webkit={messageHandlers:{glossator:{postMessage(r){
     f.requests.push(r);const p=r.params||{};
     if(f.hold[r.method]){f.held.push(r);return;}
     let result={};
@@ -31,10 +31,10 @@ export default async function check(page,url){
     else if(r.method==='task_blob')result={blob_id:p.blob_id,text:'FULL OUTPUT line 1\nFULL OUTPUT line 2'};
     queueMicrotask(()=>f.respond(r,result));
    }}}};
-   window.interspaceReceive({type:'state',state:state()});
+   window.glossatorReceive({type:'state',state:state()});
   },{scope});
  };
- const push=events=>page.evaluate(list=>{for(const event of list)window.interspaceReceive({type:'event',event});},events);
+ const push=events=>page.evaluate(list=>{for(const event of list)window.glossatorReceive({type:'event',event});},events);
  const req=method=>page.evaluate(m=>window.agentFixture.requests.filter(r=>r.method===m),method);
  const view=page.locator('#agent-view');
  const stream=page.locator('#agent-view .stream');

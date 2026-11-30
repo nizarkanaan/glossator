@@ -98,7 +98,7 @@ class ProvidersApiTests(unittest.TestCase):
         self.assertEqual(result, {'provider': 'codex', 'state': 'signed_out', 'account': None, 'detail': 'Signed out.'})
         self.assertEqual(self.app.state['provider_status']['codex'], result)
         self.assertEqual(self.app.published, 1)
-        # Claude uses the user's own CLI sign-in, which Interspace never signs out.
+        # Claude uses the user's own CLI sign-in, which Glossator never signs out.
         with self.assertRaisesRegex(ValueError, 'claude auth logout'):
             self.call('provider_sign_out', {'provider': 'claude'})
         self.runtimes['codex'] = fake_runtime(error=RuntimeError('/x/auth.json'), sign_out={})

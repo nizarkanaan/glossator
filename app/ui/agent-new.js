@@ -5,7 +5,7 @@
    editor. Nothing is created until "Create task"; the new task opens with its scope unapproved, so the user approves
    it before the first message. Every digest the UI later sends comes from a backend reply. */
 (()=>{
-const Scope=window.interspaceScope,P=window.interspaceProviders;
+const Scope=window.glossatorScope,P=window.glossatorProviders;
 const $=id=>document.getElementById(id);
 let host=null,state=null,step=null,loading=false,formError='',stepCount=0;
 const projectName=id=>(state?.projects||[]).find(p=>p.id===id)?.name||'Project '+String(id).slice(0,8);
@@ -102,7 +102,7 @@ function sync(){
  $('new-goal').placeholder=research?p.placeholder:'Describe the outcome you want…';
  $('new-mode-note').textContent=research
   ?'A research question is a conversation with the Orchestrator, without a project. It and the subagents it proposes only read: they search the research sources you allow, follow citations, and run the citation checker. You approve every team before it runs. A finished answer gives you a report and a BibTeX file of the checked references. Next you review the task scope; nothing runs until you approve it.'
-  :'A task is a conversation with the Orchestrator. It answers you directly, or proposes a team of subagents on your providers that you approve before anything runs. Each agent works in its own copy of the project and commits to an interspace/task-… branch you merge. Next you review the task scope; nothing runs until you approve it.';
+  :'A task is a conversation with the Orchestrator. It answers you directly, or proposes a team of subagents on your providers that you approve before anything runs. Each agent works in its own copy of the project and commits to an glossator/task-… branch you merge. Next you review the task scope; nothing runs until you approve it.';
  const text=research?message():'';$('new-preview').hidden=!research||!text.trim();$('new-preview-text').textContent=text;
 }
 function invalid(input,text){input.setCustomValidity(text);input.reportValidity();return true;}
@@ -170,7 +170,7 @@ function render(nextState){
  if(editor.dataset.step!==String(s.id)){editor.dataset.step=String(s.id);Scope.editor(editor,{scope:s.scope},{projectName,heading:'Review scope',note:'Nothing is created until you choose Create task.',submitLabel:'Create task',closeLabel:'Back',saving:s.saving,onSave:create,onClose:back});}
  const submit=editor.querySelector('button[type=submit]');if(submit)submit.disabled=s.saving;
 }
-window.interspaceAgentNew={init(options){host=options;$('new-provider').addEventListener('change',()=>{buildControls('','');host.changed?.();});
+window.glossatorAgentNew={init(options){host=options;$('new-provider').addEventListener('change',()=>{buildControls('','');host.changed?.();});
  for(const r of document.querySelectorAll('input[name=new-kind],input[name=new-preset]'))r.addEventListener('change',()=>{host.changed?.();sync();host.refresh();});
  for(const id of ['new-goal','new-bib'])$(id).addEventListener('input',()=>{$(id).setCustomValidity('');sync();});},
  render,review,read,fill,sync,reviewing:()=>!!(step&&state&&step.desk===state.project_id)};

@@ -89,5 +89,5 @@ class Source(base.Source):
     def _bibtex(self, kind, value):
         text = self.get(self._work_url(value) + '/transform/application/x-bibtex', params=self._params()).text().strip()
         if not text.startswith('@') or len(text) > MAX_BIBTEX:
-            raise http.BadResponse('Crossref sent BibTeX Interspace could not read.')
+            raise http.BadResponse('Crossref sent BibTeX Glossator could not read.')
         return text

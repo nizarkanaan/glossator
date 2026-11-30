@@ -439,7 +439,7 @@ class BudgetTests(SchedulerCase):
         self.assertTrue(self.runtime.sessions[0].interrupted.is_set())
         last = [e['data'] for e in self.events.read('a', 0)['events'] if e['kind'] == 'budget'][-1]
         self.assertEqual((last['charge_kind'], last['used'], last['overshoot']), ('reported', 62000, 2000))
-        self.assertEqual(self.workspaces.published, ['interspace/task-a'], 'work is kept and published')
+        self.assertEqual(self.workspaces.published, ['glossator/task-a'], 'work is kept and published')
 
 
 class TimeLimitTests(SchedulerCase):
@@ -792,7 +792,7 @@ class WorkspaceTests(unittest.TestCase):
             clones = scheduler.Workspaces(root / 'workspaces')
             info = clones.prepare('a' * 32, 'p1', str(repo))
             work = Path(info['path'])
-            self.assertEqual(info['branch'], 'interspace/task-aaaaaaaa')
+            self.assertEqual(info['branch'], 'glossator/task-aaaaaaaa')
             remotes = subprocess.run(['git', '-C', str(work), 'remote'], capture_output=True, text=True).stdout
             self.assertEqual(remotes.strip(), '')
             self.assertEqual(clones.prepare('a' * 32, 'p1', str(repo))['path'], info['path'])
@@ -802,9 +802,9 @@ class WorkspaceTests(unittest.TestCase):
             self.assertEqual(sorted((f['path'], f['change']) for f in diff['files']), [('a.py', 'modify'), ('b.py', 'add')])
             self.assertIn('+two', diff['patch'])
             subprocess.run(git + ['-C', str(work), 'commit', '-qam', 'agent'], check=True)
-            subprocess.run(git + ['-C', str(repo), 'branch', 'interspace/task-aaaaaaaa'], check=True)  # Not ours.
+            subprocess.run(git + ['-C', str(repo), 'branch', 'glossator/task-aaaaaaaa'], check=True)  # Not ours.
             published = clones.publish(info, str(repo))
-            self.assertEqual(published, 'interspace/task-aaaaaaaa-2')
+            self.assertEqual(published, 'glossator/task-aaaaaaaa-2')
             self.assertEqual(clones.publish(info, str(repo)), published, 'the chosen name is kept')
             head = subprocess.run(['git', '-C', str(repo), 'rev-parse', '--abbrev-ref', 'HEAD'], capture_output=True, text=True).stdout
             self.assertEqual(head.strip(), 'main')
@@ -827,17 +827,17 @@ class WorkspaceTests(unittest.TestCase):
             clones = scheduler.Workspaces(root / 'workspaces')
             info = clones.prepare('b' * 32, 'p1', str(repo))
             work = Path(info['path'])
-            self.assertIsNone(clones.commit(info, 'Interspace task turn u1'), 'nothing to commit')
+            self.assertIsNone(clones.commit(info, 'Glossator task turn u1'), 'nothing to commit')
             (work / 'a.py').write_text('two\n')
             (work / 'c.py').write_text('new\n')
-            for scratch in ('.interspace/tmp/x', '.claude/settings.json'):
+            for scratch in ('.glossator/tmp/x', '.claude/settings.json'):
                 (work / scratch).parent.mkdir(parents=True, exist_ok=True)
                 (work / scratch).write_text('scratch\n')
-            commit = clones.commit(info, 'Interspace task turn u1')
+            commit = clones.commit(info, 'Glossator task turn u1')
             self.assertRegex(commit, r'^[0-9a-f]{40}$')
             files = subprocess.run(['git', '-C', str(work), 'show', '--format=%s%n%b', '--name-only', commit],
                                    capture_output=True, text=True).stdout.split()
-            self.assertEqual(files, ['Interspace', 'task', 'turn', 'u1', 'a.py', 'c.py'])  # No trailers, no scratch.
+            self.assertEqual(files, ['Glossator', 'task', 'turn', 'u1', 'a.py', 'c.py'])  # No trailers, no scratch.
             published = clones.publish(info, str(repo))
             shown = subprocess.run(['git', '-C', str(repo), 'show', published + ':a.py'], capture_output=True, text=True)
             self.assertEqual(shown.stdout, 'two\n')
@@ -847,7 +847,7 @@ class WorkspaceTests(unittest.TestCase):
 
 
 class WorkspaceSafetyTests(unittest.TestCase):
-    """Interspace runs git unsandboxed in a clone the agent can write: agent-written git metadata never runs code,
+    """Glossator runs git unsandboxed in a clone the agent can write: agent-written git metadata never runs code,
     never redirects a commit into another repository, and publishing never drops a commit the user added."""
 
     def setUp(self):
@@ -880,7 +880,7 @@ class WorkspaceSafetyTests(unittest.TestCase):
                          '[diff]\n\texternal = %s\n[alias]\n\tstatus = !%s\n' % (script, script, script, script))
         (self.work / '.gitattributes').write_text('* filter=x\n')
         (self.work / 'a.py').write_text('two\n')
-        commit = self.clones.commit(self.info, 'Interspace task turn u1')
+        commit = self.clones.commit(self.info, 'Glossator task turn u1')
         self.clones.diff(self.info)
         self.clones.publish(self.info, str(self.repo))
         self.assertFalse(marker.exists(), 'a command from the agent-written git config ran')
@@ -899,7 +899,7 @@ class WorkspaceSafetyTests(unittest.TestCase):
                 (self.work / '.git').symlink_to(self.repo / '.git')
             (self.work / 'a.py').write_text('agent ' + redirect + '\n')
             with self.assertRaises(ValueError):
-                self.clones.commit(self.info, 'Interspace task turn u1')
+                self.clones.commit(self.info, 'Glossator task turn u1')
             with self.assertRaises(ValueError):
                 self.clones.diff(self.info)
             self.assertEqual(self.head(), before)
@@ -908,16 +908,16 @@ class WorkspaceSafetyTests(unittest.TestCase):
         (self.work / 'moved-git').rename(real)
         (real / 'commondir').write_text(str(self.repo / '.git') + '\n')
         with self.assertRaises(ValueError):
-            self.clones.commit(self.info, 'Interspace task turn u1')
+            self.clones.commit(self.info, 'Glossator task turn u1')
         self.assertEqual(self.head(), before)
 
     def test_publish_never_drops_a_commit_the_user_added_on_the_task_branch(self):
         (self.work / 'a.py').write_text('two\n')
-        self.clones.commit(self.info, 'Interspace task turn u1')
+        self.clones.commit(self.info, 'Glossator task turn u1')
         published = self.clones.publish(self.info, str(self.repo))
-        self.assertEqual(published, 'interspace/task-cccccccc')
+        self.assertEqual(published, 'glossator/task-cccccccc')
         (self.work / 'b.py').write_text('more\n')
-        self.clones.commit(self.info, 'Interspace task turn u2')
+        self.clones.commit(self.info, 'Glossator task turn u2')
         self.assertEqual(self.clones.publish(self.info, str(self.repo)), published, 'a fast-forward keeps the name')
         # The user adds a commit on the task branch in their own repository (here through a worktree).
         side = self.root / 'side'
@@ -928,13 +928,13 @@ class WorkspaceSafetyTests(unittest.TestCase):
         self.run_git('git', '-C', str(self.repo), 'worktree', 'remove', str(side), check=True)
         user_head = self.head(published)
         (self.work / 'c.py').write_text('later\n')
-        self.clones.commit(self.info, 'Interspace task turn u3')
+        self.clones.commit(self.info, 'Glossator task turn u3')
         moved = self.clones.publish(self.info, str(self.repo))
         self.assertEqual(self.head(published), user_head, 'the user commit is still on the branch')
-        self.assertEqual(moved, 'interspace/task-cccccccc-2')
+        self.assertEqual(moved, 'glossator/task-cccccccc-2')
         self.assertEqual(self.info['target_branch'], moved)
         log = self.run_git('git', '-C', str(self.repo), 'log', '--format=%s', moved).stdout.split('\n')
-        self.assertIn('Interspace task turn u3', log)
+        self.assertIn('Glossator task turn u3', log)
 
 if __name__ == '__main__':
     unittest.main()

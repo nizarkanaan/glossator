@@ -112,9 +112,9 @@ export default async function check(page,url){
  // counts of what a turn folded, and one shared citation count.
  const same=(got,want,m)=>assert(isDeepStrictEqual(got,want),m+': '+JSON.stringify(got));
  const sq={tool:'research_search',category:'research',input:{tool:'research_search',query:'x'}};
- same(await page.evaluate(c=>window.interspaceResearchCards.summaryText({call:c}),sq),'Searching “x”','Running summary');
- same(await page.evaluate(c=>window.interspaceResearchCards.summaryText({call:c,result:{status:'ok'},output:JSON.stringify({searched:['semantic_scholar'],papers:[{title:'A'},{title:'B'}]})}),sq),'Searched “x” in Semantic Scholar: 2 papers','Done summary');
- const counts=r=>page.evaluate(r=>window.interspaceResearchCards.citationCounts(r),r),pointer=r=>page.evaluate(r=>window.interspaceResearchCards.citationPointerText(r),r);
+ same(await page.evaluate(c=>window.glossatorResearchCards.summaryText({call:c}),sq),'Searching “x”','Running summary');
+ same(await page.evaluate(c=>window.glossatorResearchCards.summaryText({call:c,result:{status:'ok'},output:JSON.stringify({searched:['semantic_scholar'],papers:[{title:'A'},{title:'B'}]})}),sq),'Searched “x” in Semantic Scholar: 2 papers','Done summary');
+ const counts=r=>page.evaluate(r=>window.glossatorResearchCards.citationCounts(r),r),pointer=r=>page.evaluate(r=>window.glossatorResearchCards.citationPointerText(r),r);
  const none={mismatch:0,not_found:0,retracted:0,unchecked:0};
  same(await counts(report),{total:12,counts:{verified:7,mismatch:1,not_found:1,retracted:1,unchecked:1},other:1,cut:0,problems:5},'citationCounts');
  same(await pointer(report),'Citations: 7 of 12 verified · 1 mismatch · 1 not found · 1 unchecked · 1 unknown · 1 retracted: do not cite','citationPointerText');
@@ -144,7 +144,7 @@ export default async function check(page,url){
  const rest=[ok('research_paper',{id:'doi:10.1/a'},{paper:{title:'A'}}),ok('save_report',{},{saved:'report.md',characters:10}),
   {sub:{task_id:'c1',provider:'codex',role:'citation_checker'}},{team:{answered:{decision:'approve'}}},
   {citation:{references:[{status:'verified'},{status:'verified'},{status:'verified'}]}},{reasoning:'x'},{row:'budget',text:'t'}];
- const parts=items=>page.evaluate(list=>window.interspaceResearchCards.workParts(list),items);
+ const parts=items=>page.evaluate(list=>window.glossatorResearchCards.workParts(list),items);
  same(await parts([s1,s2(),...rest]),['Team approved','Codex citation checker finished','Searched 3 sources 2 times','3 papers','looked up 1','saved report.md','3 references checked: all verified','9 steps'],'workParts');
  // A cut search's sources and papers are unknown, so the line says only how many times it searched.
  same(await parts([s1,s2({truncated:true}),...rest]),['Team approved','Codex citation checker finished','Searched 2 times','looked up 1','saved report.md','3 references checked: all verified','9 steps'],'workParts with a cut search');
@@ -169,13 +169,13 @@ export default async function check(page,url){
  same(await parts([{citation:cutReport}]),['1 step'],'workParts with a cut report');
  same(await parts([{citation:{truncated:true,references:[{status:'verified'}]}}]),['1 step'],'workParts with a cut report and no summary');
  same(await parts([{citation:{truncated:true,summary:{verified:2,...none},references:[vrow(0),vrow(1)]}}]),['2 references checked: all verified','1 step'],'workParts with a compacted whole report');
- same(await page.evaluate(()=>window.interspaceResearchCards.workerName({provider:'codex',role:'citation_checker'})),'Codex citation checker','workerName');
+ same(await page.evaluate(()=>window.glossatorResearchCards.workerName({provider:'codex',role:'citation_checker'})),'Codex citation checker','workerName');
 
  // Markdown pipe tables (a GFM subset) in the research renderer: a header line with a pipe and a delimiter row under it
  // make a real table in a focusable, labelled box; anything else stays a paragraph. Cells go through the inline
  // renderer, so they stay text-safe. Each block is [tag, text], and a table is ['table', {box, head, body}] with each
  // cell as [text, class] (a header cell also gives its scope).
- const blocks=src=>page.evaluate(src=>{const host=document.createElement('div');document.body.append(host);const box=window.interspaceResearchCards.markdown(src,host);
+ const blocks=src=>page.evaluate(src=>{const host=document.createElement('div');document.body.append(host);const box=window.glossatorResearchCards.markdown(src,host);
   const out=[...box.children].map(n=>{
    if(!n.matches('.table-wrap'))return [n.tagName.toLowerCase(),n.textContent];
    const t=n.querySelector('table'),tb=t?t.tBodies:[];
@@ -202,13 +202,13 @@ export default async function check(page,url){
  same(await blocks('a | b\nc | d'),[['p','a | b\nc | d']],'Pipe lines without a delimiter');
  same(await blocks('| A | B |\n|---|\n| 1 | 2 |'),[['p','| A | B |\n|---|\n| 1 | 2 |']],'Delimiter with another cell count');
  // Cells use the inline renderer: code, bold, italic and https links with their host shown; other links stay text.
- same(await page.evaluate(src=>{const host=document.createElement('div');document.body.append(host);const t=window.interspaceResearchCards.markdown(src,host).querySelector('table');
+ same(await page.evaluate(src=>{const host=document.createElement('div');document.body.append(host);const t=window.glossatorResearchCards.markdown(src,host).querySelector('table');
   const out=t&&{code:[...t.querySelectorAll('td code')].map(x=>x.textContent),strong:[...t.querySelectorAll('td strong')].map(x=>x.textContent),em:[...t.querySelectorAll('td em')].map(x=>x.textContent),
    links:[...t.querySelectorAll('a')].map(a=>a.getAttribute('href')),cells:[...t.querySelectorAll('td')].map(c=>c.textContent)};host.remove();return out;},
   '| Code | Link | Bad |\n|---|---|---|\n| `x\\|y` is **bold** and *it* | [paper](https://example.org/p) | [bad](javascript:window.pwned=1) |'),
   {code:['x|y'],strong:['bold'],em:['it'],links:['https://example.org/p'],cells:['x|y is bold and it','paper (example.org)','bad (javascript:window.pwned=1)']},'Inline Markdown in cells');
  // Markup in a cell is literal text; inside a fence nothing is a table.
- same(await page.evaluate(src=>{const host=document.createElement('div');document.body.append(host);const box=window.interspaceResearchCards.markdown(src,host);
+ same(await page.evaluate(src=>{const host=document.createElement('div');document.body.append(host);const box=window.glossatorResearchCards.markdown(src,host);
   const out={cell:box.querySelector('td')?.textContent,img:box.querySelectorAll('img,script').length};host.remove();return out;},'| A |\n|---|\n| <img src=x onerror=alert(1)> |'),
   {cell:'<img src=x onerror=alert(1)>',img:0},'Markup in a cell');
  same(await blocks('```\n| A | B |\n|---|---|\n| 1 | 2 |\n```'),[['pre','| A | B |\n|---|---|\n| 1 | 2 |']],'Table inside a fence');
@@ -227,14 +227,14 @@ export default async function check(page,url){
   assert(label.startsWith('Table: Long header number 0, Long header number 1')&&label.length<=80&&label.endsWith('…'),'Long table label: '+label);}
  // The label is cut between characters, never inside one: an emoji (two UTF-16 units) at the cut is kept whole or dropped.
  for(const head of ['a'.repeat(71)+'😀b','a'.repeat(71)+'😀😀😀b']){
-  const r=await page.evaluate(src=>{const host=document.createElement('div');document.body.append(host);const l=window.interspaceResearchCards.markdown(src,host).querySelector('.table-wrap').getAttribute('aria-label');
+  const r=await page.evaluate(src=>{const host=document.createElement('div');document.body.append(host);const l=window.glossatorResearchCards.markdown(src,host).querySelector('.table-wrap').getAttribute('aria-label');
    host.remove();return {well:l.isWellFormed(),points:[...l].length,start:l.startsWith('Table: aaa')};},'| '+head+' |\n|---|');
   assert(r.well&&r.points<=80&&r.start,'Label cut inside a character: '+JSON.stringify(r));}
 
  // The brief card (Simple's Show citation report): counts, the retracted alert and only the problem rows, problems first.
  // `draw` restores focus by id as stream.js render does, so the Show all toggle keeps focus across a re-render.
  const cardBox=(id,r,brief=true)=>page.evaluate(([id,r,brief])=>{const box=document.createElement('div');box.id=id;box.className='card test-card';document.body.append(box);const state={};
-  const draw=()=>{const f=document.activeElement?.id;box.replaceChildren();window.interspaceResearchCards.citationCard(box,r,{state,bump:draw,brief});if(f&&document.activeElement?.id!==f)document.getElementById(f)?.focus();};draw();},[id,r,brief]);
+  const draw=()=>{const f=document.activeElement?.id;box.replaceChildren();window.glossatorResearchCards.citationCard(box,r,{state,bump:draw,brief});if(f&&document.activeElement?.id!==f)document.getElementById(f)?.focus();};draw();},[id,r,brief]);
  await cardBox('brief-card',report);
  const brief=page.locator('#brief-card');
  assert(await brief.locator('.reference').count()===5,'Brief rows: '+await brief.locator('.reference').count());

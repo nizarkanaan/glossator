@@ -1,6 +1,6 @@
 # Agent-template attribution
 
-Interspace uses original role-contract wording informed by the sources in docs/research/agent-template-design.md. No agent collection was installed or copied wholesale.
+Glossator uses original role-contract wording informed by the sources in docs/research/agent-template-design.md. No agent collection was installed or copied wholesale.
 
 The Code reviewer adapts the evidence-oriented review gate in ECC 2.2.3. Its required MIT notice is preserved in ECC-LICENSE.txt (Affaan Mustafa, 2026). Installed source fingerprints reviewed on 2026-11-10:
 

@@ -11,8 +11,8 @@ export default async function check(page,url){
  resetSeq();
  await install(page,url,{rows:[c('t1','Add input validation','idle'),c('t2','Merged work','idle'),c('t3','Busy task','running')],
   researchRows:[r('q1','Fallback evidence','idle')],history:{},
-  deleteChecks:{t1:{working:false,subagents:2,kind:'project',branches:[{project_id:'p1',name:'interspace/task-t1',exists:true,ahead:3,into:'main',checked_out:false}]},
-   t2:{working:false,subagents:0,kind:'project',branches:[{project_id:'p1',name:'interspace/task-t2',exists:true,ahead:0,into:'main',checked_out:false}]}}});
+  deleteChecks:{t1:{working:false,subagents:2,kind:'project',branches:[{project_id:'p1',name:'glossator/task-t1',exists:true,ahead:3,into:'main',checked_out:false}]},
+   t2:{working:false,subagents:0,kind:'project',branches:[{project_id:'p1',name:'glossator/task-t2',exists:true,ahead:0,into:'main',checked_out:false}]}}});
  const side=page.locator('#sidebar-tasks'),menu=page.locator('.task-menu'),dialog=page.locator('#delete-dialog');
  const openMenu=async id=>{await side.locator('[data-sidebar-task='+id+']').click({button:'right'});await menu.waitFor();};
 
@@ -52,7 +52,7 @@ export default async function check(page,url){
  await page.waitForFunction(()=>document.querySelector('#delete-dialog .delete-branch'));
  const card=await text(dialog);
  assert(card.includes('Delete “Add input validation”?')&&card.includes('its private copy of the project and 2 subagents')&&card.includes('cannot be undone'),'What goes: '+card);
- assert(card.includes('interspace/task-t1 has 3 commits not merged into main')&&card.includes('loses them unless you merge first'),'Unmerged warning');
+ assert(card.includes('glossator/task-t1 has 3 commits not merged into main')&&card.includes('loses them unless you merge first'),'Unmerged warning');
  assert(JSON.stringify(await dialog.locator('button').allTextContents())===JSON.stringify(['Review and merge first','Delete task and branch','Delete task, keep branch','Cancel']),'Buttons');
  assert(await page.evaluate(()=>document.activeElement?.id)==='delete-cancel','Cancel focused');
  await page.keyboard.press('Enter');
@@ -63,16 +63,16 @@ export default async function check(page,url){
  await dialog.locator('#delete-keep').click();
  await page.waitForFunction(()=>(document.getElementById('info').textContent||'').includes('Deleted'));
  assert(JSON.stringify((await requests(page,'task_delete')).at(-1))===JSON.stringify({task_id:'t1',branches:'keep'}),'Keep request');
- assert((await text(page.locator('#info'))).includes('Deleted “Add input validation”.')&&(await text(page.locator('#info'))).includes('Kept branch interspace/task-t1'),'Note');
+ assert((await text(page.locator('#info'))).includes('Deleted “Add input validation”.')&&(await text(page.locator('#info'))).includes('Kept branch glossator/task-t1'),'Note');
  await page.waitForFunction(()=>!document.querySelector('[data-sidebar-task=t1]'));
 
  // A merged branch is said to be deleted with the task.
  await openMenu('t2');await menu.locator('[data-action=delete]').click();
  await page.waitForFunction(()=>document.querySelector('#delete-dialog .delete-branch'));
- assert((await text(dialog)).includes('interspace/task-t2 is fully merged into main and will be deleted with the task.'),'Merged note');
+ assert((await text(dialog)).includes('glossator/task-t2 is fully merged into main and will be deleted with the task.'),'Merged note');
  assert(JSON.stringify(await dialog.locator('button').allTextContents())===JSON.stringify(['Delete task and branch','Cancel']),'Merged buttons');
  await dialog.locator('#delete-confirm').click();
- await page.waitForFunction(()=>(document.getElementById('info').textContent||'').includes('Deleted branch interspace/task-t2'));
+ await page.waitForFunction(()=>(document.getElementById('info').textContent||'').includes('Deleted branch glossator/task-t2'));
  assert(!errors.length,'Page errors: '+errors.join('; '));
  return {checks:'no controls in the panel; right-click menu Open/Archive/Delete; archive to the Archived list and restore by keyboard (Shift+F10, arrows, Enter); Escape returns focus; working task offers Stop and disables Archive/Delete; delete dialog lists what goes, unmerged branch warning with Review and merge / delete / keep / cancel, Cancel focused and deletes nothing; keep and delete requests; notes naming branches'};
 }

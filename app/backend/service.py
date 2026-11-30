@@ -765,7 +765,7 @@ def main():
     try:
         fcntl.flock(instance_lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
     except BlockingIOError:
-        emit({'type':'fatal','error':'Interspace is already running with this workspace. Return to its existing window.'})
+        emit({'type':'fatal','error':'Glossator is already running with this workspace. Return to its existing window.'})
         return
     router = None
     try:
