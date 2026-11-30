@@ -1,42 +1,95 @@
 # Glossator
 
-A Mac app that answers research questions from scholarly sources, with every citation checked.
+**Literature reviews you can audit.** AI agents search the scholarly databases and write the review. The databases check every citation, and a model from a different company checks every claim.
 
-*Formerly Interspace. On first launch, the app moves your data from `~/Library/Application Support/Interspace` to `~/Library/Application Support/Glossator` and carries over saved research keys.*
+Glossator is a Mac app for researchers who want AI help with the literature but cannot afford a fabricated citation. It runs on your own Mac with your own Claude Code and Codex sign-ins.
 
-**Status: native Mac development app.** Launch `dist/Glossator.app` after [building](app/README.md#developer-build).
-- **Agents.** Claude Code and Codex run as agents under one Orchestrator; Gemini comes later. Every task is a research question: a conversation with the Orchestrator, which can propose a team of subagents on mixed providers. You approve each team before it runs.
-- **Read only.** Agents search and read. They never run commands or change your files; Glossator itself saves each task's report, bibliography and tables in its own data folder.
-- **Sources.** Semantic Scholar, OpenAlex, arXiv, Crossref and Unpaywall, with keys you enter yourself.
-- **Checked citations.** A deterministic citation checker reports each reference as verified, mismatch, not found, retracted or unchecked, and every saved report can be checked claim by claim against its sources.
+*Formerly Interspace. On first launch, the app moves your data from `~/Library/Application Support/Interspace` to `~/Library/Application Support/Glossator` and carries over saved research keys. Interspace also had a Code mode for coding tasks; it was removed, and git history keeps it.*
 
-Glossator used to have a Code mode for coding tasks in project folders. It was removed; git history keeps it. Projects and code tasks saved by older versions stay in your saved state, untouched, and are not shown.
+## Why Glossator
 
-Suggestions and contributions are welcome: open an issue to discuss an idea first.
+- **Citations checked against the record.**
+  - Every reference is looked up in Crossref, OpenAlex, Semantic Scholar and arXiv.
+  - Each one is marked verified, mismatch, not found, retracted or unchecked.
+  - The check is code that compares the reference with the databases' records. No model gives an opinion.
+- **Claims judged by a rival model.**
+  - **Check claims** gives every cited sentence in the report to a model on the other provider. A Claude-written report is judged by Codex, and a Codex-written one by Claude.
+  - The judge reads the cited paper's abstract and, when an open-access copy exists, the most relevant passages of the full paper.
+  - Every verdict must quote the source word for word. A quote that is not in the source is rejected.
+- **Two extractors, disagreements first.**
+  - The evidence table is filled twice, by Claude and by Codex, and neither sees the other's values.
+  - Where they agree, the cell is usually right, and numbers are flagged for you to check. Where they disagree, you decide, and **Needs you** shows just those cells.
+  - The result exports as CSV.
+- **You approve everything.**
+  - You approve each task's scope: which sources agents may use, and whether a call asks you first.
+  - You approve every team of subagents before it runs.
+  - Agents only search and read. They never run commands or change your files.
+  - Your research keys stay in the macOS Keychain and never reach an agent.
 
-## Mac app
+## What a task gives you
 
-Double-click `dist/Glossator.app` and sign in to your providers under **Settings → Providers**. The app opens on **Research**, the list of your research questions.
-- **New research question** starts a task: an open question, a **Literature review**, **Related work**, or **Verify my references** for a bibliography you paste.
-- Your questions are listed in the sidebar under **Needs you**, **Working** and **Done**, each with its state in words.
+- **`report.md`:** the review, with each `[n]` linked to its reference and each reference marked with its citation verdict.
+- **`references.bib`:** BibTeX for the references the checker found in the databases. Mismatches are marked, and retracted, missing or unchecked references are left out with a note.
+- **`evidence.csv`:** the evidence table, with your decisions.
+- **The corpus:** every paper the agents found, duplicates merged, each with its verdict.
+
+## Requirements
+
+- An Apple Silicon Mac with macOS 13 or later, the Xcode command-line tools, and Python 3.9 or later.
+- Claude Code or Codex, installed and signed in; research needs at least one. The claim check and the evidence table need both, because one provider checks the other.
+- Optional: free keys or a contact email for Semantic Scholar, OpenAlex and Crossref, which give a larger allowance. Unpaywall's open-access full text needs your email address. arXiv needs nothing.
+
+## Quick start
+
+Build the app from source and open it:
+
+```sh
+git clone https://github.com/nizarkanaan/glossator.git
+cd glossator
+python3 scripts/build-macos-app.py
+open dist/Glossator.app
+```
+
+Then:
+
+1. Under **Settings → Providers**, sign in to Claude Code, Codex or both.
+2. Under **Settings → Research sources**, add any keys or email you have. This step is optional.
+3. Choose **New research question**, pick **Literature review**, and enter your topic.
+4. Choose **Review scope**, then **Create task**, then **Approve scope**, and send the question.
+5. Approve the team the Orchestrator proposes, and answer any question the agents ask you.
+6. When the report is saved, open the **Report** tab and choose **Check claims**. Open the **Evidence** tab to fill the evidence table.
+
+## Using Glossator
+
+**Kinds of question.** **New research question** offers four kinds:
+- an open question;
+- a **Literature review**;
+- **Related work**, from your topic or your paper's title and abstract;
+- **Verify my references**, for a bibliography you paste.
+
+**The sidebar** lists your questions under **Needs you**, **Working** and **Done**, each with its state in words.
 - **Right-click** a question, or press Shift+F10 on it, to open, stop, archive, restore or delete it.
 - **Running now** shows every task that is working, with its subagents under it.
+- **Usage** shows Claude Code's and Codex's usage limits as each provider reports them, with the time of the reading.
 
-**Usage** at the bottom of the sidebar shows Claude Code's and Codex's usage limits as each provider reports them, with the time of the reading.
+**A task** is a conversation with the Orchestrator.
+- It answers directly or proposes a team, for example a researcher and a citation checker, on either provider.
+- A subagent's **Open** shows its own conversation, and **Back** returns to the task.
+- **Simple** shows your messages, the replies and anything that needs you. Each turn's agent work folds into one line you can open. **Detailed** shows every step.
 
-**A task, step by step.** Review the task's scope (which sources agents may use, and whether each call asks you first), create the task, approve the scope, then send your question. The Orchestrator answers directly or proposes a team, for example a researcher and a citation checker. Approve the team, follow the subagents as they work, and answer any question they ask you. A subagent's **Open** shows its own conversation, and **Back** returns to the task.
+**The split reader.** In a wide window a task opens as a split reader: the conversation on the left, and resizable tabs on the right. **Focus** gives the tabs the whole window.
+- **Report:** the saved report with its citation verdicts, and **Check claims**.
+- **Corpus:** every paper the agents found.
+- **Evidence:** the two-extractor table. **Needs you** shows the cells to decide; then export.
+- **Scope and outputs:** the task's scope, `report.md`, `references.bib` and `evidence.csv`.
 
-**Research sources.** Under **Settings → Research sources**, add your own free keys or contact email for Semantic Scholar, OpenAlex, Crossref and Unpaywall; arXiv needs none. They stay in your Mac's Keychain and never reach agents.
+**Reports and costs.** Only a finished report, with a title and a numbered References list, can become `report.md`. Research requests are counted per source, never priced.
 
-In a wide window a research task opens as a split reader: the conversation on the left, and resizable tabs on the right. **Focus** gives the tabs the whole window.
-- **Report.** The saved report, with each `[n]` linked to its reference and each reference marked with the citation checker's verdict. **Check claims** has an independent model, on the other provider, judge whether each cited source supports its sentence. It reads the abstract and, when an open-access copy exists, the most relevant passages of the full paper.
-- **Corpus.** Every paper the agents found, with duplicates merged and each one's verdict.
-- **Evidence.** A table that Claude and Codex fill in separately. Cells show where they agree and where they disagree, and numbers are flagged to check. You decide the disagreements and export the result as CSV.
-- **Scope and outputs.** The task's scope, `report.md`, `references.bib` and `evidence.csv`.
+See [Research](app/README.md#research) for the details.
 
-Only a finished report, with a title and a numbered References list, can become `report.md`. Research requests are counted per source, never priced.
+## Status
 
-Everything above is tested with recorded source replies and fake agents. Live runs inside the app have only just started. See [Research](app/README.md#research).
+Glossator is a native Mac development app. It is ad-hoc signed and built from source, and it is not a notarized download. The app is tested with recorded source replies and fake agents, and live research runs began in November 2026. Gemini, a notarized download and other platforms are future work.
 
 ## Your data
 
@@ -44,7 +97,7 @@ Each person installs Glossator on their own Mac and uses their own provider sign
 
 - Tasks, events, the audit log and research outputs live in `~/Library/Application Support/Glossator`. Research keys and emails live only in the macOS Keychain.
 - Claude Code and Codex each run on your own sign-in. Model use counts against your own accounts, and Glossator shows tokens, never money.
-- Subscription authentication must be verified against each provider's supported integration path. API access is a separate billing path; Glossator promises neither subscription coverage nor unlimited usage.
+- Subscription authentication must be verified against each provider's supported integration path. API access is a separate billing path. Glossator promises neither subscription coverage nor unlimited usage.
 
 ## Design notes
 
@@ -57,7 +110,9 @@ Each person installs Glossator on their own Mac and uses their own provider sign
 
 The specs under `docs/superpowers/` are dated design records. Some describe the removed Code mode and are kept as history.
 
-Gemini, notarized distribution and other platforms remain future work.
+## Contributing
+
+Suggestions and contributions are welcome. Open an issue to discuss an idea first.
 
 ## License
 
