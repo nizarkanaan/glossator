@@ -134,8 +134,11 @@ class OrchestrationToolTests(BridgeCase):
         schema = tools['propose_team']['inputSchema']
         self.assertEqual(schema['required'], ['summary', 'members'])
         self.assertEqual((schema['properties']['members']['minItems'], schema['properties']['members']['maxItems']), (1, 12))
-        self.assertEqual(schema['properties']['members']['items']['properties']['role']['enum'],
-                         ['researcher', 'implementer', 'reviewer', 'tester', 'writer', 'citation_checker'])
+        member = schema['properties']['members']['items']
+        self.assertEqual(member['properties']['role']['enum'], ['researcher', 'reviewer', 'writer', 'citation_checker'])
+        self.assertNotIn('access', member['properties'])  # Every member only reads.
+        import tasks
+        self.assertEqual(member['properties']['role']['enum'], list(tasks.TEAM_ROLES))
         wait = tools['wait_for']['inputSchema']['properties']['timeout_s']
         self.assertEqual((wait['minimum'], wait['maximum'], wait['default']), (1, 1800, 600))
         self.assertTrue(tools['team_status']['annotations']['readOnlyHint'])

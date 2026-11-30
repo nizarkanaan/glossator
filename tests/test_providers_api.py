@@ -301,8 +301,8 @@ class ServiceIntegrationTests(unittest.TestCase):
         allowed = set(re.findall(r'"([a-z_]+)"', re.search(r'let allowedMethods: Set<String> = \[(.*?)\]',
                                                             swift, re.S).group(1)))
         backend = set(service.AGENT_METHODS) | set(service.APP_METHODS) | set(service.extension_methods())
-        native = {'add_project', 'select_project'}  # Sent by the shell itself after its folder picker.
-        self.assertEqual(backend - allowed - native, set())
+        self.assertEqual(backend - allowed, set())
+        self.assertEqual(allowed - backend, set(), 'the shell allows only methods the backend has')
 
     def test_methods_reach_the_app_through_the_extension_hook(self):
         import service

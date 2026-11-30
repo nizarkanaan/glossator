@@ -1,10 +1,13 @@
-"""Versioned personal project registry. Source folders are never written here."""
+"""The saved app state, `state.json`: its schema, the migrations from earlier versions, and its atomic writer.
+
+Earlier versions kept projects and their code tasks under `projects`; that key stays in the schema (empty for new
+data) and the migrations still fill it, so an older `state.json` keeps loading. Nothing shows or runs those rows.
+"""
 import copy
 import json
 from pathlib import Path
 import uuid
 
-import runner
 import tasks
 
 
@@ -32,6 +35,7 @@ def empty_state():
 
 
 def new_project(source):
+    """A project row of the version 1 migration (read-only saved data)."""
     identity = uuid.uuid4().hex
     return {'id':identity,'name':Path(source).name,'source_path':str(source),
             'context_path':'docs/PROJECT_CONTEXT.md','thread':[], 'pending':None,
@@ -102,51 +106,3 @@ def backup(storage, version, raw):
             output.write(raw)
     except FileExistsError:
         pass
-
-
-def selected(state, reference=None):
-    identity = state['selected_project_id']
-    if not identity or identity not in state['projects']:
-        raise ValueError('Choose a project first.')
-    if reference is not None and reference.get('project_id') != identity:
-        raise ValueError('The selected project changed; this request is stale.')
-    return state['projects'][identity]
-
-
-def register(state, source, storage):
-    if not isinstance(source,str) or not source.strip():
-        raise ValueError('Enter a repository folder path.')
-    source = Path(source).expanduser().resolve()
-    if not source.is_dir() or storage.is_relative_to(source) or source.is_relative_to(storage):
-        raise ValueError('Choose a Git repository separate from Glossator app data.')
-    # A nested folder must not accidentally identify a different scope of the same repo.
-    root = Path(runner.git(source,'rev-parse','--show-toplevel').decode().strip()).resolve()
-    if source != root:
-        raise ValueError('Choose the Git repository root folder.')
-    head = runner.git(source,'rev-parse','HEAD').decode().strip()
-    runner.git(source,'show',head+':README.md')
-    names = runner.git(source,'ls-tree','-r','--name-only',head).decode().splitlines()
-    context = 'docs/PROJECT_CONTEXT.md' if 'docs/PROJECT_CONTEXT.md' in names else 'README.md'
-    project = next((p for p in state['projects'].values() if p['source_path']==str(source)),None)
-    if project is None:
-        project = new_project(source)
-        state['projects'][project['id']] = project
-    project['context_path'] = context
-    state['selected_project_id'] = project['id']
-    return project
-
-
-def update(project, params):
-    limits = {'name':64,'brief':1200,'next_action':500}
-    updates = {}
-    for key, limit in limits.items():
-        if key in params:
-            value = params[key]
-            if not isinstance(value,str) or len(value)>limit or (key=='name' and not value.strip()):
-                raise ValueError(key+' must contain '+('1–' if key=='name' else 'at most ')+str(limit)+' characters.')
-            updates[key] = value.strip()
-    if 'priority' in params:
-        if params['priority'] not in ('high','normal','low'):
-            raise ValueError('Choose high, normal or low priority.')
-        updates['priority'] = params['priority']
-    project.update(updates)

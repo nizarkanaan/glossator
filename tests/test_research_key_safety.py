@@ -24,7 +24,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'app/backend'))
 sys.path.insert(0, str(ROOT / 'tests'))
 
-import service  # noqa: E402  (puts pilot/ on the path)
+import service  # noqa: E402
 import codex_auth  # noqa: E402
 from research import citations  # noqa: E402
 import research_api  # noqa: E402  (bound to the real `research` before setUp swaps in the fake, as in a full run)
@@ -181,8 +181,8 @@ class ResearchKeySafetyTests(e2e.EndToEndTeamTests):
             {'contains': 'You are the Orchestrator', 'turns': [orchestrator]}]}))
         (self.root / 'codex.json').write_text(json.dumps({'turns': []}))
 
-    def test_orchestrator_team_runs_in_parallel_and_merges(self):
-        pass  # The project flow is covered in test_e2e_team; this class runs the research flow below.
+    def test_orchestrator_team_runs_in_parallel_and_reads_only(self):
+        pass  # The team flow is covered in test_e2e_team; this class runs the key-safety flow below.
 
     def test_a_research_task_runs_without_a_project_and_no_key_leaks(self):
         default = self.call('scope_default', {'project_id': None, 'kind': 'research'})['scope']

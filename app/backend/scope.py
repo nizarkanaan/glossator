@@ -1,8 +1,12 @@
-"""Task scopes for agentic tasks: schema, digest binding, edits and the pure `decide` policy.
+"""Task scopes for research tasks: schema, digest binding, edits and the pure `decide` policy.
 
-The contract is docs/superpowers/specs/agentic-spaces/scope.md. `decide` performs no I/O except
-`os.path.realpath` and reads no clock except the `now` it is given. Rule matching on commands is a
-guard against accidents and obvious escapes; the sandbox is the containment boundary.
+The contract is docs/superpowers/specs/agentic-spaces/scope.md and research/tasks.md. `decide` performs no I/O
+except `os.path.realpath` and reads no clock except the `now` it is given. Rule matching on commands is a guard
+against accidents and obvious escapes; the sandbox is the containment boundary.
+
+Research tasks have no project: `projects` is always empty and commands never run (Codex sessions still ask for
+some; they are refused). The schema keeps every top-level key, `projects` and `commands` included, because a saved
+approval binds to the digest of the whole document.
 """
 import copy
 import hashlib
@@ -18,19 +22,15 @@ from timeutil import iso_time
 
 
 VERSION = 1
-MAX_PROJECTS = 8
 MAX_PATTERNS = 64
-MAX_PATTERN_CHARS = 256
 MAX_PREFIX_ARGS = 8
 MAX_HOSTS = 64
 MAX_ID_CHARS = 128
-MAX_REQUEST_PATHS = 1000
 MAX_ARG_CHARS = 100000
 MIN_TIME_LIMIT_S = 60
 MAX_TIME_LIMIT_S = 86400
 DEFAULT_TIME_LIMIT_S = 3600
 
-ACCESS = ('read', 'write')
 TRISTATE = ('allow', 'ask', 'deny')
 SANDBOXES = ('workspace', 'escalated')
 ANSWER_DECISIONS = ('allow_once', 'add_to_scope', 'deny', 'text', 'cancelled')
@@ -48,19 +48,15 @@ DENY_CREDENTIALS = 'always_deny.credentials'
 DENY_KEYCHAIN = 'always_deny.keychain'
 DENY_BYPASS = 'always_deny.bypass'
 DENY_PRIVILEGE = 'always_deny.privilege'
-DENY_OUTSIDE_WRITE = 'always_deny.outside_write'
 DENY_APP_DATA = 'always_deny.app_data'
 DENY_SHARING = 'always_deny.sharing'
 DENY_SCOPE_SELF_EDIT = 'always_deny.scope_self_edit'
 ASK_DESTRUCTIVE = 'always_ask.destructive'
-ASK_ESCALATION = 'always_ask.escalation'
 ASK_MCP = 'always_ask.mcp'
-ASK_OUTSIDE_READ = 'always_ask.outside_read'
 RULE_UNAPPROVED = 'approval.scope_unapproved'
 RULE_DEFAULT_DENY = 'scope.default_deny'
 RULE_INVALID = 'policy.invalid_request'
 RULE_FAILED = 'policy.failed'
-RULE_OUTSIDE = 'outside_scope'
 
 CREDENTIAL_NAMES = frozenset(('id_rsa', 'id_dsa', 'id_ecdsa', 'id_ed25519', 'credentials', 'credentials.json',
                               'secrets.json'))
@@ -149,14 +145,6 @@ def _check_keys(value, keys, what):
         _fail('%s must have exactly the fields %s.' % (what, ', '.join(keys)))
 
 
-def validate_pattern(pattern):
-    if not isinstance(pattern, str) or not pattern or len(pattern) > MAX_PATTERN_CHARS:
-        _fail('Path patterns must be 1 to %d characters.' % MAX_PATTERN_CHARS)
-    if pattern.startswith('/') or '\\' in pattern or '\x00' in pattern or '..' in pattern.split('/'):
-        _fail('Path patterns must be relative to the workspace, use "/", and never contain "..".')
-    return pattern
-
-
 def _check_list(values, what, limit, check):
     if not isinstance(values, list) or len(values) > limit:
         _fail('%s must be a list of at most %d entries.' % (what, limit))
@@ -175,19 +163,6 @@ def _check_host(host):
         _fail('Hosts must be lowercase names without scheme or port, optionally starting with "*.".')
 
 
-def _check_project(entry, project_ids):
-    _check_keys(entry, ('project_id', 'access', 'read', 'write', 'deny'), 'Each project')
-    _check_id(entry['project_id'], 'Project ID')
-    if project_ids is not None and entry['project_id'] not in project_ids:
-        _fail('The scope names a project that is not registered.')
-    if entry['access'] not in ACCESS:
-        _fail('Project access must be read or write.')
-    for field in ('read', 'write', 'deny'):
-        _check_list(entry[field], 'Project %s patterns' % field, MAX_PATTERNS, validate_pattern)
-    if entry['write'] and entry['access'] != 'write':
-        _fail('Write patterns need write access to the project.')
-
-
 def _check_research(value):
     if not isinstance(value, dict) or set(value) != {'sources'} or not isinstance(value['sources'], dict):
         _fail('Research must have exactly the field sources.')
@@ -201,7 +176,7 @@ def _check_research(value):
             _fail('Each research source must be allow, ask or off.')
 
 
-def validate(document, *, project_ids=None):
+def validate(document):
     """Validate a whole scope document; raises ValueError with one sentence. Returns the document."""
     if isinstance(document, dict):
         _check_keys({k: v for k, v in document.items() if k not in OPTIONAL_KEYS}, TOP_LEVEL_KEYS, 'The scope')
@@ -214,10 +189,10 @@ def validate(document, *, project_ids=None):
     _check_id(document['task_id'], 'Task ID')
     if not _is_int(document['version']) or document['version'] < 1:
         _fail('The scope version must be a positive whole number.')
-    projects = document['projects']
-    _check_list(projects, 'Projects', MAX_PROJECTS, lambda entry: _check_project(entry, project_ids))
-    if len({entry['project_id'] for entry in projects}) != len(projects):
-        _fail('A project is listed twice in the scope.')
+    # Projects were removed (2026-11-30). The key stays, always empty, so saved scopes keep their digests.
+    if document['projects'] != []:
+        _fail('A research task has no project files.')
+    # Commands never run (research/tasks.md); the settings stay valid so saved scopes keep loading and their digests.
     commands = document['commands']
     _check_keys(commands, ('workspace', 'allow', 'deny'), 'Commands')
     if commands['workspace'] not in TRISTATE:
@@ -268,44 +243,7 @@ def _with_research(document, research_sources):
     return document
 
 
-def default(task, project_ids, *, access='write', research_sources=None):
-    """The starting scope the scope editor shows for a new agent task."""
-    if access not in ACCESS:
-        _fail('Project access must be read or write.')
-    projects = [{'project_id': pid, 'access': access, 'read': ['**'],
-                 'write': ['**'] if access == 'write' else [], 'deny': []} for pid in project_ids]
-    any_write = any(entry['access'] == 'write' for entry in projects)
-    document = {
-        'v': VERSION, 'task_id': task['id'], 'version': 1, 'projects': projects,
-        'commands': {'workspace': 'allow' if any_write else 'ask', 'allow': [], 'deny': []},
-        'network': {'default': 'ask', 'allow_hosts': [], 'deny_hosts': []},
-        'apps': [], 'web_search': 'ask',
-        'limits': {'token_budget': task.get('token_budget'), 'time_limit_s': DEFAULT_TIME_LIMIT_S},
-    }
-    return validate(_with_research(document, research_sources))
-
-
 DRAFT_TASK_ID = 'draft'  # Placeholder until agent_create assigns the real task ID.
-
-
-def project_default(project_id, *, token_budget=None, project_ids=None, research_sources=None):
-    """`scope_default {project_id}`: the scope the new agent task form starts from.
-
-    The project's workspace is readable and writable and workspace commands run without asking.
-    No command network and no web search: the user widens the scope in the editor.
-    `token_budget` is the project's budget, or None (no limit) when it has none.
-    """
-    _check_id(project_id, 'Project ID')
-    document = {
-        'v': VERSION, 'task_id': DRAFT_TASK_ID, 'version': 1,
-        'projects': [{'project_id': project_id, 'access': 'write', 'read': ['**'], 'write': ['**'], 'deny': []}],
-        'commands': {'workspace': 'allow', 'allow': [], 'deny': []},
-        'network': {'default': 'deny', 'allow_hosts': [], 'deny_hosts': []},
-        'apps': [], 'web_search': 'deny',
-        'limits': {'token_budget': token_budget,
-                   'time_limit_s': DEFAULT_TIME_LIMIT_S},
-    }
-    return validate(_with_research(document, research_sources), project_ids=project_ids)
 
 
 def research_default(*, token_budget=None, research_sources=None):
@@ -320,7 +258,7 @@ def research_default(*, token_budget=None, research_sources=None):
                    'time_limit_s': DEFAULT_TIME_LIMIT_S},
         'research': research_block(research_sources or {}),
     }
-    return validate(document, project_ids=[])
+    return validate(document)
 
 
 # ---------------------------------------------------------------- approval and edits
@@ -339,7 +277,7 @@ def approve(document, scope_version, scope_digest, *, now):
             'approved_at': iso_time(now), 'by': 'user'}
 
 
-def edit(current, base_version, new_document, *, project_ids=None):
+def edit(current, base_version, new_document):
     """`scope_update`: returns the edited scope at base_version + 1. The caller clears the approval."""
     if base_version != current['version']:
         _fail('The scope changed since you opened it; reload it and edit again.')
@@ -349,20 +287,17 @@ def edit(current, base_version, new_document, *, project_ids=None):
     if document.get('task_id') != current['task_id']:
         _fail('A scope edit cannot move the scope to another task.')
     document['version'] = base_version + 1
-    return validate(document, project_ids=project_ids)
-
-
-PATCH_PROJECT_FIELDS = ('project_id', 'access', 'read', 'write', 'deny')
+    return validate(document)
 
 
 def merge_patch(document, patch):
-    """Apply a scope patch: lists append missing entries, read may become write, nothing is removed.
+    """Apply a scope patch: a research source from ask to allow, or allowed hosts appended; nothing is removed.
 
     The version is unchanged; callers increment it. Raises ValueError for a patch outside the
     patchable fields or a result that is not a valid scope.
     """
-    if not isinstance(patch, dict) or not set(patch) <= {'projects', 'commands', 'network', 'research'}:
-        _fail('A scope patch may only widen projects, commands, network hosts or research sources.')
+    if not isinstance(patch, dict) or not set(patch) <= {'network', 'research'}:
+        _fail('A scope patch may only widen network hosts or research sources.')
     merged = copy.deepcopy(document)
     research = patch.get('research', {})
     if not isinstance(research, dict) or not set(research) <= {'sources'} or not isinstance(research.get('sources', {}), dict):
@@ -372,21 +307,6 @@ def merge_patch(document, patch):
         if setting != 'allow' or current != 'ask':
             _fail('A research patch may only change a source from ask to allow.')
         merged['research']['sources'][name] = 'allow'
-    for entry in patch.get('projects', []):
-        if not isinstance(entry, dict) or not set(entry) <= set(PATCH_PROJECT_FIELDS) or 'project_id' not in entry:
-            _fail('A project patch names a project and its widened fields.')
-        target = next((p for p in merged['projects'] if p['project_id'] == entry['project_id']), None)
-        if target is None:
-            target = {'project_id': entry['project_id'], 'access': 'read', 'read': [], 'write': [], 'deny': []}
-            merged['projects'].append(target)
-        if entry.get('access') == 'write':
-            target['access'] = 'write'
-        for field in ('read', 'write', 'deny'):
-            _append_missing(target[field], entry.get(field, []))
-    commands = patch.get('commands', {})
-    if not isinstance(commands, dict) or not set(commands) <= {'allow'}:
-        _fail('A command patch may only add allowed command prefixes.')
-    _append_missing(merged['commands']['allow'], commands.get('allow', []))
     network = patch.get('network', {})
     if not isinstance(network, dict) or not set(network) <= {'allow_hosts'}:
         _fail('A network patch may only add allowed hosts.')
@@ -445,42 +365,7 @@ def apply_answer(document, approval, ask, answer, *, now):
     return {'scope': amended, 'approval': new_approval, 'run': True, 'change': 'amended'}
 
 
-# ---------------------------------------------------------------- glob and paths
-
-_GLOB_CACHE = {}
-
-
-def glob_match(pattern, path):
-    """Case-sensitive match: `*` within a segment, `**` any number of segments, `?` one character."""
-    regex = _GLOB_CACHE.get(pattern)
-    if regex is None:
-        regex = _GLOB_CACHE[pattern] = re.compile(_glob_regex(pattern), re.S)
-    return regex.match(path) is not None
-
-
-def _glob_regex(pattern):
-    parts, i = [], 0
-    while i < len(pattern):
-        if pattern.startswith('**/', i):
-            parts.append('(?:.*/)?')
-            i += 3
-        elif pattern.startswith('/**', i) and i + 3 == len(pattern):
-            parts.append('(?:/.*)?')
-            i += 3
-        elif pattern.startswith('**', i):
-            parts.append('.*')
-            i += 2
-        elif pattern[i] == '*':
-            parts.append('[^/]*')
-            i += 1
-        elif pattern[i] == '?':
-            parts.append('[^/]')
-            i += 1
-        else:
-            parts.append(re.escape(pattern[i]))
-            i += 1
-    return '^' + ''.join(parts) + '$'
-
+# ---------------------------------------------------------------- paths
 
 def _inside(path, root):
     return path == root or path.startswith(root.rstrip('/') + '/')
@@ -489,12 +374,10 @@ def _inside(path, root):
 class _Paths:
     """Resolved locations one `decide` call checks against."""
 
-    def __init__(self, workspace_roots, home, app_data, temp_roots):
-        self.roots = {pid: os.path.realpath(root) for pid, root in dict(workspace_roots).items()}
+    def __init__(self, home, app_data):
         self.home = os.path.realpath(home if home is not None else os.path.expanduser('~'))
         raw_app_data = app_data if app_data is not None else posixpath.join(self.home, APP_DATA_RELATIVE)
         self.app_data = os.path.realpath(raw_app_data)
-        self.temp_roots = [os.path.realpath(root) for root in temp_roots]
         self.credential_dirs = [posixpath.join(self.home, p) for p in CREDENTIAL_HOME_PATHS]
 
     def expand(self, path):
@@ -509,16 +392,6 @@ class _Paths:
                 return None
             path = posixpath.join(base, path)
         return os.path.realpath(path)
-
-    def project_of(self, resolved):
-        """(project_id, workspace-relative path) for a resolved path, or (None, None) outside."""
-        best = None
-        for pid, root in self.roots.items():
-            if _inside(resolved, root) and (best is None or len(root) > len(self.roots[best])):
-                best = pid
-        if best is None:
-            return None, None
-        return best, posixpath.relpath(resolved, self.roots[best])
 
     def is_credential(self, given, resolved):
         for candidate in (given, resolved):
@@ -537,9 +410,7 @@ class _Paths:
         return False
 
     def is_app_data(self, resolved):
-        if resolved is None or not _inside(resolved, self.app_data):
-            return False
-        return not any(_inside(resolved, root) for root in self.roots.values())
+        return resolved is not None and _inside(resolved, self.app_data)
 
 
 # ---------------------------------------------------------------- command normalization
@@ -733,13 +604,7 @@ def _text(value, limit=MAX_ARG_CHARS, allow_empty=False):
 def _check_request(request):
     _need(isinstance(request, dict))
     category = request.get('category')
-    if category == 'file_read':
-        _need(_text(request.get('path')) and _text(request.get('project_id'), MAX_ID_CHARS))
-    elif category == 'file_write':
-        paths = request.get('paths')
-        _need(isinstance(paths, list) and 1 <= len(paths) <= MAX_REQUEST_PATHS and all(_text(p) for p in paths))
-        _need(_text(request.get('project_id'), MAX_ID_CHARS))
-    elif category == 'command':
+    if category == 'command':
         argv, text = request.get('argv'), request.get('command')
         if argv is not None:
             _need(isinstance(argv, list) and argv and all(_text(a, allow_empty=True) for a in argv) and _text(argv[0]))
@@ -806,19 +671,14 @@ def _clip(text, limit):
     return text if len(text) <= limit else text[:limit - 1] + '…'
 
 
-def _show_argv(argv):
-    return _clip(' '.join(redact_argv(argv)), 120)
-
-
-def decide(scope, approval, request, *, workspace_roots, now, home=None, app_data=None, temp_roots=()):
+def decide(scope, approval, request, *, now, home=None, app_data=None):
     """Allow, ask or deny one agent request (scope.md evaluation order). Pure apart from realpath.
 
-    `scope` and `approval` must be the live ones from the task record. `workspace_roots` maps the
-    task's project IDs to their workspace clones. `home`, `app_data` and `temp_roots` default to
-    the user's home, Glossator's Application Support folder and none.
+    `scope` and `approval` must be the live ones from the task record. `home` and `app_data` default to the user's
+    home and Glossator's Application Support folder. File requests are malformed: research tasks have no files.
     """
     document = scope
-    paths = _Paths(workspace_roots, home, app_data, temp_roots)
+    paths = _Paths(home, app_data)
     try:
         _check_request(request)
     except _Invalid:
@@ -828,8 +688,7 @@ def decide(scope, approval, request, *, workspace_roots, now, home=None, app_dat
         return _ask(document, request, RULE_UNAPPROVED, 'scope_unapproved', 'Approve the task scope?',
                     'The task scope changed or is not approved yet.')
     category = request['category']
-    handler = {'file_read': _decide_read, 'file_write': _decide_write, 'command': _decide_command,
-               'network': _decide_network, 'web_search': _decide_web_search, 'mcp': _decide_mcp,
+    handler = {'command': _decide_command, 'network': _decide_network, 'web_search': _decide_web_search, 'mcp': _decide_mcp,
                'research': _decide_research}[category]
     return handler(document, request, paths)
 
@@ -845,128 +704,6 @@ def safe_decide(scope, approval, request, **kwargs):
             version, scope_digest = None, None
         return {'decision': 'deny', 'rule': RULE_FAILED, 'reason': 'The policy check failed.',
                 'scope_version': version, 'scope_digest': scope_digest, 'ask': None}
-
-
-def _project_entry(document, project_id):
-    for index, entry in enumerate(document['projects']):
-        if entry['project_id'] == project_id:
-            return index, entry
-    return None, None
-
-
-def _resolve_file(paths, request, given):
-    base = paths.roots.get(request['project_id'])
-    resolved = paths.resolve(given, base)
-    lexical = None
-    if not posixpath.isabs(paths.expand(given)):
-        lexical = posixpath.normpath(given)
-    return resolved, lexical
-
-
-def _deny_listed(entry, relative, lexical):
-    for pattern in entry['deny']:
-        if glob_match(pattern, relative) or (lexical is not None and glob_match(pattern, lexical)):
-            return True
-    return False
-
-
-def _patchable(relative):
-    try:
-        validate_pattern(relative)
-    except ValueError:
-        return False
-    return '*' not in relative and '?' not in relative
-
-
-def _decide_read(document, request, paths):
-    resolved, lexical = _resolve_file(paths, request, request['path'])
-    # 2. Always deny.
-    if paths.is_credential(request['path'], resolved):
-        return _deny(document, DENY_CREDENTIALS, 'Credential files are never available to agents.')
-    if paths.is_app_data(resolved):
-        return _deny(document, DENY_APP_DATA, "Glossator's own data is never available to agents.")
-    project_id, relative = paths.project_of(resolved) if resolved else (None, None)
-    index, entry = _project_entry(document, project_id)
-    if entry is None:
-        # 4. Always ask: reads outside every workspace are never in scope in v1.
-        return _ask(document, request, ASK_OUTSIDE_READ, 'outside_scope', 'Read a file outside the workspace?',
-                    'Reads outside the task workspace always ask.')
-    base = 'projects[%d]' % index
-    # 3. Scope deny.
-    if _deny_listed(entry, relative, lexical):
-        return _deny(document, base + '.deny', 'The task scope denies this path.')
-    # 5. Scope allow.
-    if any(glob_match(p, relative) for p in entry['read']):
-        return _allow(document, base + '.read')
-    # 6. Otherwise ask.
-    patch = {'projects': [{'project_id': project_id, 'read': [relative]}]} if _patchable(relative) else None
-    return _ask(document, request, base + '.read', 'outside_scope', 'Read %s?' % _clip(relative, 160),
-                'The task scope does not cover reading this path.', patch)
-
-
-def _decide_write(document, request, paths):
-    targets = []
-    for given in request['paths']:
-        resolved, lexical = _resolve_file(paths, request, given)
-        if paths.is_credential(given, resolved):
-            return _deny(document, DENY_CREDENTIALS, 'Credential files are never available to agents.')
-        targets.append((given, resolved, lexical))
-    outside_temp = []
-    for given, resolved, lexical in targets:
-        project_id = paths.project_of(resolved)[0] if resolved else None
-        if project_id is not None:
-            continue
-        if resolved is not None and any(_inside(resolved, root) for root in paths.temp_roots):
-            outside_temp.append(given)
-            continue
-        return _deny(document, DENY_OUTSIDE_WRITE, 'Agents write only inside their own task workspace.')
-    for given, resolved, lexical in targets:
-        if paths.is_app_data(resolved):
-            return _deny(document, DENY_APP_DATA, "Glossator's own data is never available to agents.")
-    # 3. Scope deny, for every path first.
-    located = []
-    for given, resolved, lexical in targets:
-        if given in outside_temp:
-            continue
-        project_id, relative = paths.project_of(resolved)
-        index, entry = _project_entry(document, project_id)
-        if entry is not None and _deny_listed(entry, relative, lexical):
-            return _deny(document, 'projects[%d].deny' % index, 'The task scope denies this path.')
-        located.append((project_id, relative, index, entry))
-    if outside_temp:
-        return _ask(document, request, RULE_OUTSIDE, 'outside_scope', 'Write temporary files?',
-                    'The task scope does not cover these files.')
-    # 5. Scope allow: every path matches its project's write list.
-    uncovered = {}
-    rules = []
-    for project_id, relative, index, entry in located:
-        if entry is None:
-            uncovered.setdefault(project_id, []).append(relative)
-            continue
-        rules.append('projects[%d].write' % index)
-        if entry['access'] != 'write' or not any(glob_match(p, relative) for p in entry['write']):
-            uncovered.setdefault(project_id, []).append(relative)
-    if not uncovered:
-        return _allow(document, rules[0])
-    # 6. Otherwise ask, with a patch adding exactly the uncovered paths.
-    patch_entries = []
-    for project_id, relatives in uncovered.items():
-        index, entry = _project_entry(document, project_id)
-        if entry is None or not all(_patchable(r) for r in relatives):
-            patch_entries = None
-            break
-        widened = {'project_id': project_id}
-        if entry['access'] != 'write':
-            widened['access'] = 'write'
-        widened['write'] = list(dict.fromkeys(relatives))
-        patch_entries.append(widened)
-    first_project = next(iter(uncovered))
-    index, _entry = _project_entry(document, first_project)
-    rule = 'projects[%d].write' % index if index is not None else RULE_OUTSIDE
-    relatives = [r for rs in uncovered.values() for r in rs]
-    title = 'Write %s?' % _clip(relatives[0], 160) if len(relatives) == 1 else 'Write %d files?' % len(relatives)
-    return _ask(document, request, rule, 'outside_scope', title, 'The task scope does not cover writing these paths.',
-                {'projects': patch_entries} if patch_entries else None)
 
 
 def _always_deny_command(document, request, normalized, paths, cwd):
@@ -1009,11 +746,10 @@ def _credential_name(name):
 
 
 def _decide_command(document, request, paths):
+    """Commands never run in a research task: the always-deny and scope-deny rules give their own reasons, and every
+    other command is refused by default. Codex research sessions still ask for some."""
     normalized = normalize_argv(request['argv'], request['command'])
-    base = paths.roots.get(request.get('project_id')) if request.get('project_id') else None
-    if base is None and len(paths.roots) == 1:
-        base = next(iter(paths.roots.values()))
-    cwd = paths.resolve(request['cwd'], base)
+    cwd = paths.resolve(request['cwd'], None)
     # 2. Always deny.
     denied = _always_deny_command(document, request, normalized, paths, cwd)
     if denied:
@@ -1022,33 +758,7 @@ def _decide_command(document, request, paths):
     for index, prefix in enumerate(document['commands']['deny']):
         if any(_prefix_at(seq, prefix) >= 0 for seq in (normalized['argv'], normalized['inner'])):
             return _deny(document, 'commands.deny[%d]' % index, 'The task scope denies this command.')
-    shown = _show_argv(normalized['argv'])
-    # 4. Always ask.
-    if request['sandbox'] == 'escalated':
-        return _ask(document, request, ASK_ESCALATION, 'escalation', 'Run `%s` outside the sandbox?' % shown,
-                    'Commands that leave the sandbox always ask.')
-    # 5. Scope allow.
-    in_workspace = cwd is not None and paths.project_of(cwd)[0] is not None
-    allowed_rule = None
-    if in_workspace and not normalized['opaque']:
-        for index, prefix in enumerate(document['commands']['allow']):
-            if normalized['argv'][:len(prefix)] == list(prefix):
-                allowed_rule = 'commands.allow[%d]' % index
-                break
-        if allowed_rule is None and document['commands']['workspace'] == 'allow':
-            allowed_rule = 'commands.workspace'
-    if allowed_rule is not None:
-        if request['network']:
-            return _network_decision(document, dict(request), None)
-        return _allow(document, allowed_rule)
-    # 6. Otherwise ask (or deny when the setting is deny).
-    if document['commands']['workspace'] == 'deny':
-        return _deny(document, RULE_DEFAULT_DENY, 'The task scope does not allow commands.')
-    patch = None
-    if in_workspace and not normalized['opaque'] and len(normalized['argv']) <= MAX_PREFIX_ARGS:
-        patch = {'commands': {'allow': [normalized['argv']]}}
-    return _ask(document, request, 'commands.workspace', 'outside_scope', 'Run `%s`?' % shown,
-                'The task scope does not cover this command.', patch)
+    return _deny(document, RULE_DEFAULT_DENY, 'Research tasks do not run commands.')
 
 
 def _host_matches(pattern, host):

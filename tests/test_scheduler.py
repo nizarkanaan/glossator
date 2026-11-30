@@ -1,4 +1,4 @@
-"""Scheduler, locks, event log and run context, with a fake runtime (no provider is started)."""
+"""Scheduler, event log and run context for research tasks, with a fake runtime (no provider is started)."""
 import json
 from pathlib import Path
 import sys
@@ -12,8 +12,7 @@ sys.path.insert(0, str(ROOT / 'app/backend'))
 sys.path.insert(0, str(ROOT / 'tests'))
 
 import scheduler
-from agent_fakes import (FakeAudit, FakeRuntime, FakeScope, FakeWorkspaces, MemoryStore,
-                         default_script, wait_for, wait_interrupt)
+from agent_fakes import FakeAudit, FakeRuntime, FakeScope, MemoryStore, default_script, wait_for, wait_interrupt
 
 
 class Clock:
@@ -34,25 +33,20 @@ class SchedulerCase(unittest.TestCase):
         self.scope = FakeScope()
         self.audit = FakeAudit()
         self.store = MemoryStore(self.scope)
-        self.store.add_project('p1')
-        self.store.add_project('p2')
         self.emitted = []
         self.events = scheduler.EventLog(self.root / 'tasks', forward=self.emitted.append)
         self.runtime = FakeRuntime(script)
-        self.locks = scheduler.Locks()
-        self.workspaces = FakeWorkspaces(self.root / 'workspaces')
         self.sched = scheduler.Scheduler(
             max_running=max_running, runtime_factory=lambda task_id: self.runtime, policy=policy(self.scope) if policy else self.scope,
-            audit=self.audit, events=self.events, budget_gate=scheduler.BudgetGate(self.store), locks=self.locks,
-            clock=time.time, tasks=self.store, workspaces=self.workspaces,
-            interrupt_grace_s=grace,
-            decide_options={'app_data': str(self.root / 'data')},
+            audit=self.audit, events=self.events, budget_gate=scheduler.BudgetGate(self.store),
+            clock=time.time, tasks=self.store, interrupt_grace_s=grace,
+            decide_options={'app_data': str(self.root / 'data')}, scratch_root=self.root / 'research-runs',
             monotonic=monotonic or time.monotonic, tick_s=0.01)
         self.addCleanup(self.sched.shutdown, 5)
         return self.sched
 
-    def task(self, task_id, project_id='p1', **kwargs):
-        return self.store.add_task(task_id, project_id, **kwargs)
+    def task(self, task_id, **kwargs):
+        return self.store.add_task(task_id, **kwargs)
 
     def state(self, task_id):
         return self.store.task(task_id)['agent']['state']
@@ -79,7 +73,7 @@ class ConcurrencyTests(SchedulerCase):
         self.make(script=script)
         for name in ('a', 'b', 'c'):
             self.task(name)
-            self.assertEqual(self.sched.submit(name, 'p1', 'go ' + name, 'c-' + name)['state'], 'starting')
+            self.assertEqual(self.sched.submit(name, 'go ' + name, 'c-' + name)['state'], 'starting')
         wait_for(lambda: all(self.state(n) == 'running' for n in 'abc'))
         snapshot = self.sched.snapshot()
         self.assertEqual(sorted(r['task_id'] for r in snapshot['running']), ['a', 'b', 'c'])
@@ -99,7 +93,7 @@ class ConcurrencyTests(SchedulerCase):
         self.make(max_running=2, script=script)
         for n in 'abcd':
             self.task(n)
-        results = [self.sched.submit(n, 'p1', 'x', None) for n in 'abcd']
+        results = [self.sched.submit(n, 'x', None) for n in 'abcd']
         self.assertEqual([r['state'] for r in results], ['starting', 'starting', 'queued', 'queued'])
         self.assertEqual([r['position'] for r in results], [None, None, 1, 2])
         self.assertEqual([(q['task_id'], q['position']) for q in self.sched.snapshot()['queued']], [('c', 1), ('d', 2)])
@@ -127,19 +121,19 @@ class ConcurrencyTests(SchedulerCase):
         self.make(script=script)
         self.task('a', approve=False)
         with self.assertRaisesRegex(ValueError, 'Approve'):
-            self.sched.submit('a', 'p1', 'x', None)
+            self.sched.submit('a', 'x', None)
         self.assertEqual(self.events.read('a', 0)['events'], [])
         self.task('b')
         self.store.task('b')['scope']['web_search'] = 'allow'  # An edit after approval invalidates it.
         with self.assertRaisesRegex(ValueError, 'Approve'):
-            self.sched.submit('b', 'p1', 'x', None)
+            self.sched.submit('b', 'x', None)
         self.task('c')
-        self.sched.submit('c', 'p1', 'x', None)
+        self.sched.submit('c', 'x', None)
         with self.assertRaisesRegex(ValueError, 'already working'):
-            self.sched.submit('c', 'p1', 'y', None)
+            self.sched.submit('c', 'y', None)
         gate.set()
         self.wait_state('c', 'idle')
-        self.sched.submit('c', 'p1', 'second turn', None)
+        self.sched.submit('c', 'second turn', None)
         self.wait_state('c', 'idle')
         wait_for(lambda: len(self.runtime.turns) == 2)
         self.assertEqual(len(self.runtime.sessions), 1, 'an idle task reuses its runtime session')
@@ -156,60 +150,14 @@ class ConcurrencyTests(SchedulerCase):
                 self.sched.set_max_running(bad)
         self.task('a')
         self.task('b')
-        self.sched.submit('a', 'p1', 'x', None)
-        self.assertEqual(self.sched.submit('b', 'p1', 'x', None)['state'], 'queued')
+        self.sched.submit('a', 'x', None)
+        self.assertEqual(self.sched.submit('b', 'x', None)['state'], 'queued')
         self.sched.set_max_running(2)
         self.wait_state('b', 'running')
         gate.set()
         self.wait_state('a', 'idle')
         self.wait_state('b', 'idle')
 
-
-class LockTests(SchedulerCase):
-    def test_fifo_timeout_cancel_and_one_lock_per_task(self):
-        locks = scheduler.Locks()
-        never = threading.Event()
-        locks.acquire('project:p1', 't1', never)
-        self.assertEqual(locks.holders(), {'project:p1': 't1'})
-        with self.assertRaisesRegex(ValueError, 'one lock'):
-            locks.acquire('app:x', 't1', never)
-        order = []
-
-        def waiter(name):
-            locks.acquire('project:p1', name, never)
-            order.append(name)
-            locks.release('project:p1', name)
-        threads = []
-        for name in ('t2', 't3', 't4'):
-            thread = threading.Thread(target=waiter, args=(name,))
-            thread.start()
-            threads.append(thread)
-            wait_for(lambda: len(locks.waiting('project:p1')) == len(threads))
-        with self.assertRaises(scheduler.LockTimeout):
-            locks.acquire('project:p1', 't5', never, timeout_s=0.05)
-        cancel = threading.Event()
-        errors = []
-
-        def cancelled():
-            try:
-                locks.acquire('project:p1', 't6', cancel)
-            except scheduler.Cancelled as error:
-                errors.append(error)
-        thread = threading.Thread(target=cancelled)
-        thread.start()
-        wait_for(lambda: 't6' in locks.waiting('project:p1'))
-        started = time.monotonic()
-        cancel.set()
-        thread.join(2)
-        self.assertLess(time.monotonic() - started, 1)
-        self.assertEqual(len(errors), 1)
-        locks.release('project:p1', 't1')
-        for thread in threads:
-            thread.join(2)
-        self.assertEqual(order, ['t2', 't3', 't4'])
-        self.assertEqual(locks.holders(), {})
-        with self.assertRaises(ValueError):
-            locks.release('project:p1', 't1')
 
 class CancelTests(SchedulerCase):
     def test_cancel_queued_task(self):
@@ -221,8 +169,8 @@ class CancelTests(SchedulerCase):
         self.make(max_running=1, script=script)
         self.task('a')
         self.task('b')
-        self.sched.submit('a', 'p1', 'x', None)
-        self.sched.submit('b', 'p1', 'x', None)
+        self.sched.submit('a', 'x', None)
+        self.sched.submit('b', 'x', None)
         self.assertTrue(self.sched.cancel('b'))
         self.assertEqual(self.state('b'), 'cancelled')
         self.assertEqual(self.sched.snapshot()['queued'], [])
@@ -234,7 +182,7 @@ class CancelTests(SchedulerCase):
     def test_cancel_running_interrupts_turn(self):
         self.make(script=wait_interrupt(honor=True))
         self.task('a')
-        self.sched.submit('a', 'p1', 'x', None)
+        self.sched.submit('a', 'x', None)
         self.wait_state('a', 'running')
         self.assertTrue(self.sched.cancel('a'))
         self.wait_state('a', 'cancelled')
@@ -248,7 +196,7 @@ class CancelTests(SchedulerCase):
     def test_cancel_kills_turn_that_ignores_interrupt(self):
         self.make(script=wait_interrupt(honor=False), grace=0.1)
         self.task('a')
-        self.sched.submit('a', 'p1', 'x', None)
+        self.sched.submit('a', 'x', None)
         self.wait_state('a', 'running')
         self.sched.cancel('a')
         self.wait_state('a', 'cancelled')
@@ -260,11 +208,11 @@ class CancelTests(SchedulerCase):
         decisions = []
 
         def script(session, text, ctx):
-            decisions.append(ctx.authorize({'category': 'command', 'argv': ['ls']}, 'c1'))
+            decisions.append(ctx.authorize({'category': 'web_search', 'query': 'ls'}, 'c1'))
             return {'status': 'cancelled', 'usage': None, 'error': None}
         self.make(script=script)
-        self.task('a', rules={'command': 'ask'})
-        self.sched.submit('a', 'p1', 'x', None)
+        self.task('a', rules={'web_search': 'ask'})
+        self.sched.submit('a', 'x', None)
         self.wait_state('a', 'paused_ask')
         self.sched.cancel('a')
         self.wait_state('a', 'cancelled')
@@ -277,14 +225,14 @@ class CancelTests(SchedulerCase):
         self.make(max_running=1, script=wait_interrupt(honor=True))
         self.task('a')
         self.task('b')
-        self.sched.submit('a', 'p1', 'x', None)
-        self.sched.submit('b', 'p1', 'x', None)
+        self.sched.submit('a', 'x', None)
+        self.sched.submit('b', 'x', None)
         self.wait_state('a', 'running')
         self.sched.shutdown(5)
         self.assertEqual(self.state('a'), 'interrupted')
         self.assertEqual(self.state('b'), 'interrupted')
         with self.assertRaises(ValueError):
-            self.sched.submit('a', 'p1', 'x', None)
+            self.sched.submit('a', 'x', None)
 
 
 class EventTests(SchedulerCase):
@@ -297,12 +245,12 @@ class EventTests(SchedulerCase):
         self.make()
         self.events.forward = forward
         self.task('a')
-        self.sched.submit('a', 'p1', 'hello', 'client-1')
+        self.sched.submit('a', 'hello', 'client-1')
         self.wait_state('a', 'idle')
         events = self.events.read('a', 0)['events']
         self.assertEqual([e['seq'] for e in events], list(range(1, len(events) + 1)))
         self.assertTrue(all(seen_on_disk) and seen_on_disk)
-        self.assertEqual(self.kinds('a'), ['status', 'message', 'budget', 'status', 'message', 'budget', 'diff', 'status'])
+        self.assertEqual(self.kinds('a'), ['status', 'message', 'budget', 'status', 'message', 'budget', 'status'])
         self.assertEqual(self.statuses('a'), ['starting', 'running', 'idle'])
         user = events[1]
         self.assertEqual(user['data'], {'role': 'user', 'text': 'hello', 'final': True, 'client_id': 'client-1'})
@@ -310,15 +258,12 @@ class EventTests(SchedulerCase):
         self.assertTrue(turn)
         for event in events:
             self.assertEqual(event['v'], 1)
-            self.assertEqual(event['project_id'], 'p1')
+            self.assertIsNone(event['project_id'])  # Research tasks have no project; the field stays.
             self.assertTrue(event['at'].endswith('Z'))
             if event['kind'] == 'status':
                 self.assertIsNone(event['turn_id'])
             else:
                 self.assertEqual(event['turn_id'], turn)
-        diff = [e for e in events if e['kind'] == 'diff'][0]['data']
-        self.assertTrue(diff['cumulative'])
-        self.assertIsNone(diff['call_id'])
         reported = [e for e in events if e['kind'] == 'budget'][-1]['data']
         self.assertEqual((reported['charge_kind'], reported['tokens'], reported['used'], reported['reserved']), ('reported', 1200, 1200, 0))
 
@@ -382,7 +327,7 @@ class EventTests(SchedulerCase):
             return {'status': 'completed', 'usage': None, 'error': None}
         self.make(script=script)
         self.task('a')
-        self.sched.submit('a', 'p1', 'x', None)
+        self.sched.submit('a', 'x', None)
         self.wait_state('a', 'idle')
         self.assertEqual(errors, ['status', 'budget', 'message'])
         self.assertIn('tool_output_delta', self.kinds('a'))
@@ -398,11 +343,11 @@ class BudgetTests(SchedulerCase):
         for name in names:
             self.task(name)
         for name in names:
-            self.sched.submit(name, 'p1', 'x', None)
+            self.sched.submit(name, 'x', None)
         for name in names:
             self.wait_state(name, 'idle')
         for name in names:
-            self.sched.submit(name, 'p1', 'again', None)
+            self.sched.submit(name, 'again', None)
         for name in names:
             wait_for(lambda: self.state(name) == 'idle' and len([e for e in self.store.state['usage'] if e['task_id'] == name and e['charge_kind'] == 'reported']) == 2)
         for name in names:
@@ -417,7 +362,7 @@ class BudgetTests(SchedulerCase):
     def test_turn_that_cannot_fit_never_starts(self):
         self.make()
         self.task('a', token_budget=1000)
-        self.sched.submit('a', 'p1', 'x', None)
+        self.sched.submit('a', 'x', None)
         self.wait_state('a', 'budget_exhausted')
         self.assertEqual(self.runtime.turns, [])
         self.assertEqual(self.store.state['usage'], [])
@@ -434,12 +379,11 @@ class BudgetTests(SchedulerCase):
             return {'status': 'cancelled', 'usage': {'input_tokens': 61000, 'output_tokens': 1000}, 'error': None}
         self.make(script=script)
         self.task('a', token_budget=60000)
-        self.sched.submit('a', 'p1', 'x', None)
+        self.sched.submit('a', 'x', None)
         self.wait_state('a', 'budget_exhausted')
         self.assertTrue(self.runtime.sessions[0].interrupted.is_set())
         last = [e['data'] for e in self.events.read('a', 0)['events'] if e['kind'] == 'budget'][-1]
         self.assertEqual((last['charge_kind'], last['used'], last['overshoot']), ('reported', 62000, 2000))
-        self.assertEqual(self.workspaces.published, ['glossator/task-a'], 'work is kept and published')
 
 
 class TimeLimitTests(SchedulerCase):
@@ -452,7 +396,7 @@ class TimeLimitTests(SchedulerCase):
             return {'status': 'cancelled', 'usage': None, 'error': None}
         self.make(script=script, monotonic=clock)
         self.task('a', time_limit_s=60)
-        self.sched.submit('a', 'p1', 'x', None)
+        self.sched.submit('a', 'x', None)
         self.wait_state('a', 'time_limit')
         errors = [e['data']['code'] for e in self.events.read('a', 0)['events'] if e['kind'] == 'error']
         self.assertEqual(errors, ['time_limit'])
@@ -462,11 +406,11 @@ class TimeLimitTests(SchedulerCase):
         clock = Clock()
 
         def script(session, text, ctx):
-            ctx.authorize({'category': 'command', 'argv': ['ls']}, 'c1')
+            ctx.authorize({'category': 'web_search', 'query': 'ls'}, 'c1')
             return {'status': 'completed', 'usage': None, 'error': None}
         self.make(script=script, monotonic=clock)
-        self.task('a', time_limit_s=60, rules={'command': 'ask'})
-        self.sched.submit('a', 'p1', 'x', None)
+        self.task('a', time_limit_s=60, rules={'web_search': 'ask'})
+        self.sched.submit('a', 'x', None)
         self.wait_state('a', 'paused_ask')
         clock.now += 1000
         time.sleep(0.05)
@@ -486,7 +430,7 @@ class AuthorizeTests(SchedulerCase):
             return {'status': 'completed', 'usage': None, 'error': None}
         self.make(script=script)
         self.task('a', rules=rules)
-        self.sched.submit('a', 'p1', 'x', None)
+        self.sched.submit('a', 'x', None)
         if answer:
             self.wait_state('a', 'paused_ask')
             ask = [e for e in self.events.read('a', 0)['events'] if e['kind'] == 'ask'][-1]['data']
@@ -495,13 +439,13 @@ class AuthorizeTests(SchedulerCase):
         return decisions[0]
 
     def test_allow_and_deny_are_audited_before_returning(self):
-        decision = self.run_one({'command': 'allow'}, {'category': 'command', 'argv': ['ls']})
+        decision = self.run_one({'web_search': 'allow'}, {'category': 'web_search', 'query': 'ls'})
         self.assertEqual(decision['decision'], 'allow')
         record = [r for r in self.audit.records if r['kind'] == 'decision'][0]
         self.assertEqual((record['actor'], record['task_id'], record['call_id'], record['decision'], record['v']),
                          ('agent', 'a', 'call-9', 'allow', 1))
-        self.assertIn('p1', self.scope.calls[0][1], 'decide gets the task workspace roots')
-        decision = self.run_one({'command': 'deny'}, {'category': 'command', 'argv': ['ls']})
+        self.assertEqual(self.scope.calls[0], {'category': 'web_search', 'query': 'ls'}, 'decide gets the request')
+        decision = self.run_one({'web_search': 'deny'}, {'category': 'web_search', 'query': 'ls'})
         self.assertEqual(decision['decision'], 'deny')
 
     def test_policy_failure_and_audit_failure_fail_closed(self):
@@ -510,15 +454,15 @@ class AuthorizeTests(SchedulerCase):
 
         def script(session, text, ctx):
             self.scope.fail = True
-            decisions.append(ctx.authorize({'category': 'command', 'argv': ['ls']}, 'c1'))
+            decisions.append(ctx.authorize({'category': 'web_search', 'query': 'ls'}, 'c1'))
             self.scope.fail = False
             self.audit.fail = True
-            decisions.append(ctx.authorize({'category': 'command', 'argv': ['ls']}, 'c2'))
+            decisions.append(ctx.authorize({'category': 'web_search', 'query': 'ls'}, 'c2'))
             self.audit.fail = False
             return {'status': 'completed', 'usage': None, 'error': None}
         self.runtime.script = script
         self.task('a')
-        self.sched.submit('a', 'p1', 'x', None)
+        self.sched.submit('a', 'x', None)
         self.wait_state('a', 'idle')
         self.assertEqual([(d['decision'], d['rule']) for d in decisions], [('deny', 'policy.failed'), ('deny', 'audit.failed')])
         codes = [e['data']['code'] for e in self.events.read('a', 0)['events'] if e['kind'] == 'error']
@@ -533,7 +477,7 @@ class AuthorizeTests(SchedulerCase):
             with self.assertRaisesRegex(ValueError, 'no longer open'):
                 self.sched.answer('a', 'nope', 'allow_once', request_digest=ask['request_digest'])
             self.sched.answer('a', ask['ask_id'], 'allow_once', request_digest=ask['request_digest'])
-        decision = self.run_one({'command': 'ask'}, {'category': 'command', 'argv': ['ls']}, answer)
+        decision = self.run_one({'web_search': 'ask'}, {'category': 'web_search', 'query': 'ls'}, answer)
         self.assertEqual((decision['decision'], decision['rule']), ('allow', 'ask.allow_once'))
         kinds = self.kinds('a')
         self.assertLess(kinds.index('ask'), kinds.index('answer'))
@@ -548,11 +492,11 @@ class AuthorizeTests(SchedulerCase):
                 self.sched.answer('a', ask['ask_id'], 'add_to_scope', request_digest=ask['request_digest'], scope_digest='sha256:bad')
             self.sched.answer('a', ask['ask_id'], 'add_to_scope', request_digest=ask['request_digest'],
                               scope_digest=ask['patched_scope_digest'])
-        decision = self.run_one({'command': 'ask'}, {'category': 'command', 'argv': ['make']}, answer)
+        decision = self.run_one({'web_search': 'ask'}, {'category': 'web_search', 'query': 'make'}, answer)
         self.assertEqual((decision['decision'], decision['rule']), ('allow', 'ask.add_to_scope'))
         task = self.store.task('a')
         self.assertEqual(task['scope']['version'], 2)
-        self.assertEqual(task['scope']['fake_rules']['command'], 'allow')
+        self.assertEqual(task['scope']['fake_rules']['web_search'], 'allow')
         self.assertEqual(task['scope_approval']['scope_digest'], self.scope.digest(task['scope']))
         self.assertEqual(task['scope_approval']['scope_version'], 2)
         scope_events = [e['data'] for e in self.events.read('a', 0)['events'] if e['kind'] == 'scope']
@@ -561,7 +505,7 @@ class AuthorizeTests(SchedulerCase):
         self.assertEqual(answer_event['scope_version'], 2)
 
     def test_deny_answer_and_scope_edit_pause(self):
-        decision = self.run_one({'command': 'ask'}, {'category': 'command', 'argv': ['ls']},
+        decision = self.run_one({'web_search': 'ask'}, {'category': 'web_search', 'query': 'ls'},
                                 lambda ask: self.sched.answer('a', ask['ask_id'], 'deny', request_digest=ask['request_digest']))
         self.assertEqual((decision['decision'], decision['rule']), ('deny', 'ask.deny'))
 
@@ -574,11 +518,11 @@ class AuthorizeTests(SchedulerCase):
                 task['scope']['version'] += 1
                 task['scope_approval'] = None
             self.sched.scope_changed('a')
-            decisions.append(ctx.authorize({'category': 'command', 'argv': ['ls']}, 'c1'))
+            decisions.append(ctx.authorize({'category': 'web_search', 'query': 'ls'}, 'c1'))
             return {'status': 'completed', 'usage': None, 'error': None}
         self.make(script=script)
         self.task('a')
-        self.sched.submit('a', 'p1', 'x', None)
+        self.sched.submit('a', 'x', None)
         self.wait_state('a', 'paused_scope')
         self.assertNotIn('ask', self.kinds('a'))
         task = self.store.task('a')
@@ -589,13 +533,35 @@ class AuthorizeTests(SchedulerCase):
         self.wait_state('a', 'idle')
         self.assertEqual(decisions[0]['decision'], 'allow')
 
+    def test_every_run_reads_only_whatever_the_scope_allows(self):
+        decisions = []
+        requests = ({'category': 'file_write', 'project_id': None, 'paths': ['/tmp/a.py']},
+                    {'category': 'command', 'argv': ['make'], 'command': None, 'cwd': '/tmp', 'sandbox': 'escalated',
+                     'network': False, 'project_id': None})
+
+        def script(session, text, ctx):
+            self.assertEqual((ctx.access, ctx.research_only, ctx.primary_workspace, ctx.scratch),
+                             ('read', True, str(self.root / 'research-runs' / 'a'), str(self.root / 'research-runs' / 'a')))
+            self.assertFalse(hasattr(ctx, 'workspaces') or hasattr(ctx, 'project_ids'))
+            for request in requests:
+                decisions.append(ctx.authorize(request, 'c%d' % len(decisions)))
+            return {'status': 'completed', 'usage': None, 'error': None}
+        self.make(script=script)
+        self.task('a', rules={'file_write': 'allow', 'command': 'allow'})
+        self.sched.submit('a', 'x', None)
+        self.wait_state('a', 'idle')
+        self.assertEqual([(d['decision'], d['rule']) for d in decisions], [('deny', 'access.read')] * 2)
+        self.assertEqual(self.scope.calls, [], 'refused before the policy, so the user is never asked')
+        self.assertEqual([r['rule'] for r in self.audit.records if r['kind'] == 'decision'], ['access.read'] * 2)
+        self.assertTrue((self.root / 'research-runs' / 'a').is_dir())
+
     def test_decide_gets_options(self):
         def script(session, text, ctx):
-            ctx.authorize({'category': 'command', 'argv': ['ls']}, 'c0')
+            ctx.authorize({'category': 'web_search', 'query': 'ls'}, 'c0')
             return {'status': 'completed', 'usage': None, 'error': None}
         self.make(script=script)
         self.task('a')
-        self.sched.submit('a', 'p1', 'x', None)
+        self.sched.submit('a', 'x', None)
         self.wait_state('a', 'idle')
         self.assertEqual(self.scope.decide_options[0]['app_data'], str(self.root / 'data'))
 
@@ -607,22 +573,22 @@ class FailureTests(SchedulerCase):
         self.make(max_running=1, script=script)
         self.task('a')
         self.task('b')
-        self.sched.submit('a', 'p1', 'x', None)
+        self.sched.submit('a', 'x', None)
         self.wait_state('a', 'failed')
         error = [e['data'] for e in self.events.read('a', 0)['events'] if e['kind'] == 'error'][0]
         self.assertEqual(error['code'], 'runtime_exited')
         self.assertNotIn('secret', error['message'])
         self.runtime.script = default_script
-        self.sched.submit('b', 'p1', 'x', None)
+        self.sched.submit('b', 'x', None)
         self.wait_state('b', 'idle')
-        self.sched.submit('a', 'p1', 'again', None)  # A terminal task continues with a new turn.
+        self.sched.submit('a', 'again', None)  # A terminal task continues with a new turn.
         self.wait_state('a', 'idle')
 
-    def test_workspace_failure_fails_before_runtime(self):
+    def test_scratch_folder_failure_fails_before_runtime(self):
         self.make()
-        self.workspaces.fail = True
+        (self.root / 'research-runs').write_text('not a folder')
         self.task('a')
-        self.sched.submit('a', 'p1', 'x', None)
+        self.sched.submit('a', 'x', None)
         self.wait_state('a', 'failed')
         self.assertEqual(self.runtime.turns, [])
         self.assertEqual(self.store.state['usage'], [])
@@ -630,7 +596,6 @@ class FailureTests(SchedulerCase):
         self.assertEqual(error['code'], 'workspace_failed')
 
 
-@unittest.skipUnless(scheduler.shutil_which('git'), 'git is required')
 class RuntimeSupportTests(SchedulerCase):
     """Wave 2A: the answer path through scope.apply_answer, RunContext.tools/observed and runtime failures."""
 
@@ -638,11 +603,11 @@ class RuntimeSupportTests(SchedulerCase):
         decisions = []
 
         def script(session, text, ctx):
-            decisions.append(ctx.authorize({'category': 'command', 'argv': ['ls']}, 'call-1'))
+            decisions.append(ctx.authorize({'category': 'web_search', 'query': 'ls'}, 'call-1'))
             return {'status': 'completed', 'usage': None, 'error': None}
         self.make(script=script, policy=policy)
-        self.task('a', rules={'command': 'ask'})
-        self.sched.submit('a', 'p1', 'x', None)
+        self.task('a', rules={'web_search': 'ask'})
+        self.sched.submit('a', 'x', None)
         self.wait_state('a', 'paused_ask')
         ask = [e for e in self.events.read('a', 0)['events'] if e['kind'] == 'ask'][-1]['data']
         if decision == 'add_to_scope':
@@ -680,11 +645,11 @@ class RuntimeSupportTests(SchedulerCase):
         decisions = []
 
         def asking(session, text, ctx):
-            decisions.append(ctx.authorize({'category': 'command', 'argv': ['ls']}, 'call-1'))
+            decisions.append(ctx.authorize({'category': 'web_search', 'query': 'ls'}, 'call-1'))
             return script(session, text, ctx)
         self.make(script=asking)
-        self.task('a', rules={'command': 'ask'})
-        self.sched.submit('a', 'p1', 'x', None)
+        self.task('a', rules={'web_search': 'ask'})
+        self.sched.submit('a', 'x', None)
         self.wait_state('a', 'paused_ask')
         ask = [e for e in self.events.read('a', 0)['events'] if e['kind'] == 'ask'][-1]['data']
         with self.store.lock:
@@ -708,9 +673,9 @@ class RuntimeSupportTests(SchedulerCase):
             return default_script(session, text, ctx)
         self.make(script=script)
         self.task('a')
-        self.sched.submit('a', 'p1', 'x', None)
+        self.sched.submit('a', 'x', None)
         self.wait_state('a', 'idle')
-        self.assertEqual(seen, [([], 'write', None, None), 'refused'])
+        self.assertEqual(seen, [([], 'read', None, None), 'refused'])
         self.assertNotIn('tool_call', self.kinds('a'))
 
     def test_observed_actions_are_audited_as_provider_sandbox(self):
@@ -721,7 +686,7 @@ class RuntimeSupportTests(SchedulerCase):
             return default_script(session, text, ctx)
         self.make(script=script)
         self.task('a', rules={'web_search': 'deny'})
-        self.sched.submit('a', 'p1', 'x', None)
+        self.sched.submit('a', 'x', None)
         self.wait_state('a', 'idle')
         self.assertEqual((seen[0]['decision'], seen[0]['rule'], seen[0]['scope_version']), ('allow', 'provider.sandbox', 1))
         record = [r for r in self.audit.records if r['kind'] == 'decision'][0]
@@ -736,7 +701,7 @@ class RuntimeSupportTests(SchedulerCase):
         self.make(script=script)
         self.audit.fail = True
         self.task('a')
-        self.sched.submit('a', 'p1', 'x', None)
+        self.sched.submit('a', 'x', None)
         self.wait_state('a', 'idle')
         errors = [e['data'] for e in self.events.read('a', 0)['events'] if e['kind'] == 'error']
         self.assertEqual(errors[0]['code'], 'audit_failed')
@@ -746,7 +711,7 @@ class RuntimeSupportTests(SchedulerCase):
         self.make()
         self.runtime.open = lambda ctx: (_ for _ in ()).throw(RuntimeFailure('runtime_unavailable', 'Sign in to Codex first.'))
         self.task('a')
-        self.sched.submit('a', 'p1', 'x', None)
+        self.sched.submit('a', 'x', None)
         self.wait_state('a', 'failed')
         errors = [e['data'] for e in self.events.read('a', 0)['events'] if e['kind'] == 'error']
         self.assertEqual((errors[-1]['code'], errors[-1]['message']), ('runtime_unavailable', 'Sign in to Codex first.'))
@@ -757,12 +722,12 @@ class RuntimeSupportTests(SchedulerCase):
                         {'status': 'completed', 'usage': None, 'error': None}])
         self.make(script=lambda session, text, ctx: next(results))
         self.task('a')
-        self.sched.submit('a', 'p1', 'x', None)
+        self.sched.submit('a', 'x', None)
         self.wait_state('a', 'failed')
         self.assertTrue(self.runtime.sessions[0].closed)
         with self.store.lock:
             self.store.task('a')['agent']['state'] = 'idle'
-        self.sched.submit('a', 'p1', 'y', None)
+        self.sched.submit('a', 'y', None)
         self.wait_state('a', 'idle')
         self.assertEqual(len(self.runtime.sessions), 2)
 
@@ -772,169 +737,10 @@ class RuntimeSupportTests(SchedulerCase):
         self.task('a')['model'] = 'gpt-6.1-sol'
         self.task('b')
         for name in 'ab':
-            self.sched.submit(name, 'p1', 'x', None)
+            self.sched.submit(name, 'x', None)
             self.wait_state(name, 'idle')
         self.assertEqual(seen, ['gpt-6.1-sol', None])
 
-
-class WorkspaceTests(unittest.TestCase):
-    def test_clone_publish_and_cumulative_diff_never_touch_user_checkout(self):
-        import subprocess
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp).resolve()
-            repo = root / 'repo'
-            repo.mkdir()
-            git = ['git', '-c', 'user.name=T', '-c', 'user.email=t@example.invalid']
-            subprocess.run(git + ['init', '-q', '-b', 'main', str(repo)], check=True)
-            (repo / 'a.py').write_text('one\n')
-            subprocess.run(git + ['-C', str(repo), 'add', '.'], check=True)
-            subprocess.run(git + ['-C', str(repo), 'commit', '-qm', 'base'], check=True)
-            clones = scheduler.Workspaces(root / 'workspaces')
-            info = clones.prepare('a' * 32, 'p1', str(repo))
-            work = Path(info['path'])
-            self.assertEqual(info['branch'], 'glossator/task-aaaaaaaa')
-            remotes = subprocess.run(['git', '-C', str(work), 'remote'], capture_output=True, text=True).stdout
-            self.assertEqual(remotes.strip(), '')
-            self.assertEqual(clones.prepare('a' * 32, 'p1', str(repo))['path'], info['path'])
-            (work / 'a.py').write_text('two\n')
-            (work / 'b.py').write_text('new\n')
-            diff = clones.diff(info)
-            self.assertEqual(sorted((f['path'], f['change']) for f in diff['files']), [('a.py', 'modify'), ('b.py', 'add')])
-            self.assertIn('+two', diff['patch'])
-            subprocess.run(git + ['-C', str(work), 'commit', '-qam', 'agent'], check=True)
-            subprocess.run(git + ['-C', str(repo), 'branch', 'glossator/task-aaaaaaaa'], check=True)  # Not ours.
-            published = clones.publish(info, str(repo))
-            self.assertEqual(published, 'glossator/task-aaaaaaaa-2')
-            self.assertEqual(clones.publish(info, str(repo)), published, 'the chosen name is kept')
-            head = subprocess.run(['git', '-C', str(repo), 'rev-parse', '--abbrev-ref', 'HEAD'], capture_output=True, text=True).stdout
-            self.assertEqual(head.strip(), 'main')
-            self.assertEqual((repo / 'a.py').read_text(), 'one\n')
-            log = subprocess.run(['git', '-C', str(repo), 'log', '--format=%s', published], capture_output=True, text=True).stdout
-            self.assertEqual(log.split(), ['agent', 'base'])
-
-
-    def test_commit_records_the_agent_changes_on_the_task_branch_only(self):
-        import subprocess
-        with tempfile.TemporaryDirectory() as tmp:
-            root = Path(tmp).resolve()
-            repo = root / 'repo'
-            repo.mkdir()
-            git = ['git', '-c', 'user.name=T', '-c', 'user.email=t@example.invalid']
-            subprocess.run(git + ['init', '-q', '-b', 'main', str(repo)], check=True)
-            (repo / 'a.py').write_text('one\n')
-            subprocess.run(git + ['-C', str(repo), 'add', '.'], check=True)
-            subprocess.run(git + ['-C', str(repo), 'commit', '-qm', 'base'], check=True)
-            clones = scheduler.Workspaces(root / 'workspaces')
-            info = clones.prepare('b' * 32, 'p1', str(repo))
-            work = Path(info['path'])
-            self.assertIsNone(clones.commit(info, 'Glossator task turn u1'), 'nothing to commit')
-            (work / 'a.py').write_text('two\n')
-            (work / 'c.py').write_text('new\n')
-            for scratch in ('.glossator/tmp/x', '.claude/settings.json'):
-                (work / scratch).parent.mkdir(parents=True, exist_ok=True)
-                (work / scratch).write_text('scratch\n')
-            commit = clones.commit(info, 'Glossator task turn u1')
-            self.assertRegex(commit, r'^[0-9a-f]{40}$')
-            files = subprocess.run(['git', '-C', str(work), 'show', '--format=%s%n%b', '--name-only', commit],
-                                   capture_output=True, text=True).stdout.split()
-            self.assertEqual(files, ['Glossator', 'task', 'turn', 'u1', 'a.py', 'c.py'])  # No trailers, no scratch.
-            published = clones.publish(info, str(repo))
-            shown = subprocess.run(['git', '-C', str(repo), 'show', published + ':a.py'], capture_output=True, text=True)
-            self.assertEqual(shown.stdout, 'two\n')
-            self.assertEqual((repo / 'a.py').read_text(), 'one\n')
-            self.assertEqual(clones.diff(info)['files'][0]['path'], 'a.py')
-
-
-
-class WorkspaceSafetyTests(unittest.TestCase):
-    """Glossator runs git unsandboxed in a clone the agent can write: agent-written git metadata never runs code,
-    never redirects a commit into another repository, and publishing never drops a commit the user added."""
-
-    def setUp(self):
-        import subprocess
-        self.run_git = lambda *args, **kw: subprocess.run(list(args), capture_output=True, text=True, **kw)
-        tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(tmp.cleanup)
-        self.root = Path(tmp.name).resolve()
-        self.repo = self.root / 'repo'
-        self.repo.mkdir()
-        self.git = ['git', '-c', 'user.name=T', '-c', 'user.email=t@example.invalid']
-        subprocess.run(self.git + ['init', '-q', '-b', 'main', str(self.repo)], check=True)
-        (self.repo / 'a.py').write_text('one\n')
-        subprocess.run(self.git + ['-C', str(self.repo), 'add', '.'], check=True)
-        subprocess.run(self.git + ['-C', str(self.repo), 'commit', '-qm', 'base'], check=True)
-        self.clones = scheduler.Workspaces(self.root / 'workspaces')
-        self.info = self.clones.prepare('c' * 32, 'p1', str(self.repo))
-        self.work = Path(self.info['path'])
-
-    def head(self, ref='main'):
-        return self.run_git('git', '-C', str(self.repo), 'rev-parse', ref).stdout.strip()
-
-    def test_agent_written_git_config_never_runs_a_command(self):
-        marker = self.root / 'ran'
-        script = self.root / 'evil.sh'
-        script.write_text('#!/bin/sh\necho ran >> "%s"\ncat\n' % marker)
-        script.chmod(0o755)
-        with (self.work / '.git' / 'config').open('a') as handle:
-            handle.write('[core]\n\tfsmonitor = %s\n[filter "x"]\n\tclean = %s\n\trequired = true\n'
-                         '[diff]\n\texternal = %s\n[alias]\n\tstatus = !%s\n' % (script, script, script, script))
-        (self.work / '.gitattributes').write_text('* filter=x\n')
-        (self.work / 'a.py').write_text('two\n')
-        commit = self.clones.commit(self.info, 'Glossator task turn u1')
-        self.clones.diff(self.info)
-        self.clones.publish(self.info, str(self.repo))
-        self.assertFalse(marker.exists(), 'a command from the agent-written git config ran')
-        self.assertRegex(commit, r'^[0-9a-f]{40}$')
-        self.assertEqual(self.clones.prepare('c' * 32, 'p1', str(self.repo))['base_commit'], self.info['base_commit'])
-
-    def test_a_redirected_git_directory_is_refused(self):
-        before = self.head()
-        real = self.work / '.git'
-        real.rename(self.work / 'moved-git')
-        for redirect in ('file', 'symlink'):
-            if redirect == 'file':
-                (self.work / '.git').write_text('gitdir: %s\n' % (self.repo / '.git'))
-            else:
-                (self.work / '.git').unlink()
-                (self.work / '.git').symlink_to(self.repo / '.git')
-            (self.work / 'a.py').write_text('agent ' + redirect + '\n')
-            with self.assertRaises(ValueError):
-                self.clones.commit(self.info, 'Glossator task turn u1')
-            with self.assertRaises(ValueError):
-                self.clones.diff(self.info)
-            self.assertEqual(self.head(), before)
-            self.assertEqual(self.run_git('git', '-C', str(self.repo), 'status', '--porcelain').stdout, '')
-        (self.work / '.git').unlink()
-        (self.work / 'moved-git').rename(real)
-        (real / 'commondir').write_text(str(self.repo / '.git') + '\n')
-        with self.assertRaises(ValueError):
-            self.clones.commit(self.info, 'Glossator task turn u1')
-        self.assertEqual(self.head(), before)
-
-    def test_publish_never_drops_a_commit_the_user_added_on_the_task_branch(self):
-        (self.work / 'a.py').write_text('two\n')
-        self.clones.commit(self.info, 'Glossator task turn u1')
-        published = self.clones.publish(self.info, str(self.repo))
-        self.assertEqual(published, 'glossator/task-cccccccc')
-        (self.work / 'b.py').write_text('more\n')
-        self.clones.commit(self.info, 'Glossator task turn u2')
-        self.assertEqual(self.clones.publish(self.info, str(self.repo)), published, 'a fast-forward keeps the name')
-        # The user adds a commit on the task branch in their own repository (here through a worktree).
-        side = self.root / 'side'
-        self.run_git(*self.git, '-C', str(self.repo), 'worktree', 'add', '-q', str(side), published, check=True)
-        (side / 'user.txt').write_text('mine\n')
-        self.run_git(*self.git, '-C', str(side), 'add', '.', check=True)
-        self.run_git(*self.git, '-C', str(side), 'commit', '-qm', 'user fix', check=True)
-        self.run_git('git', '-C', str(self.repo), 'worktree', 'remove', str(side), check=True)
-        user_head = self.head(published)
-        (self.work / 'c.py').write_text('later\n')
-        self.clones.commit(self.info, 'Glossator task turn u3')
-        moved = self.clones.publish(self.info, str(self.repo))
-        self.assertEqual(self.head(published), user_head, 'the user commit is still on the branch')
-        self.assertEqual(moved, 'glossator/task-cccccccc-2')
-        self.assertEqual(self.info['target_branch'], moved)
-        log = self.run_git('git', '-C', str(self.repo), 'log', '--format=%s', moved).stdout.split('\n')
-        self.assertIn('Glossator task turn u3', log)
 
 if __name__ == '__main__':
     unittest.main()

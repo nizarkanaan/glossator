@@ -9,7 +9,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'app/backend'))
 sys.path.insert(0, str(ROOT / 'tests'))
 
-import service  # Puts pilot/ on the path.
+import service
 import outputs_api
 from agent_fakes import FakeAudit, FakeRuntime, FakeScope
 

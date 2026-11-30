@@ -1,4 +1,8 @@
-"""Local app protocol: projects, agent tasks and read-only history of earlier tasks. Transport: JSON lines on pipes."""
+"""Local app protocol: research tasks, their scopes and runs, and app settings. Transport: JSON lines on pipes.
+
+Glossator had projects and code tasks until 2026-11-30. A saved `state.json` still holds them under `projects`: they
+are kept as saved and never shown or run.
+"""
 import argparse
 from concurrent.futures import ThreadPoolExecutor
 import copy
@@ -11,9 +15,6 @@ import sys
 import threading
 import time
 
-ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT / 'pilot'))
-import runner
 import codex_auth
 from codex_auth import AuthError, CodexAuth
 import projects
@@ -26,11 +27,10 @@ import scheduler
 
 AGENT_METHODS = ('agent_create', 'agent_message', 'agent_answer', 'agent_cancel', 'task_events', 'task_blob',
                  'scope_get', 'scope_update', 'scope_approve', 'scope_default', 'scheduler_settings')
-APP_METHODS = ('state', 'connection', 'cancel', 'sign_in', 'switch_project', 'select_task', 'add_project',
-               'select_project', 'update_project')
+APP_METHODS = ('state', 'connection', 'cancel', 'sign_in', 'select_task')
 # Wave 1 streams register backend methods here instead of editing this file. Each module may define
 # METHODS = {'method_name': handler(app, params)}; handlers run on the agent pool and must return JSON-safe data.
-EXTENSIONS = ('providers_api', 'orchestrator', 'worktree_merge', 'research_api', 'outputs_api', 'display', 'tasks_api')
+EXTENSIONS = ('providers_api', 'orchestrator', 'research_api', 'outputs_api', 'display', 'tasks_api')
 # Messages only the Swift shell sends to the backend (research/credentials.md). They never come from the WebView:
 # Swift drops these types from the UI. They go to the optional `bridge` module, never to the request handlers.
 BRIDGE_TYPES = ('bridge_hello', 'keychain_reply', 'save_panel_reply', 'pdf_text_reply')
@@ -73,20 +73,19 @@ class ScopeAdapter:
             raise ValueError('Agent tasks need the scope engine, which is not in this build yet.')
         return self.module
 
-    def validate(self, document, *, project_ids=None):
-        result = self._need().validate(document, project_ids=project_ids)
+    def validate(self, document):
+        result = self._need().validate(document)
         return document if result is None else result
 
     def digest(self, scope):
         return self._need().digest(scope)
 
-    def default(self, task, project_ids, research_sources=None):
-        if research_sources is None:
-            return self._need().default(task, project_ids)
-        return self._need().default(task, project_ids, research_sources=research_sources)
+    def research_default(self, **options):
+        """`scope.research_default`: the scope a new research task starts from."""
+        return self._need().research_default(**options)
 
-    def decide(self, scope, approval, request, *, workspace_roots, now, **options):
-        return self._need().decide(scope, approval, request, workspace_roots=workspace_roots, now=now, **options)
+    def decide(self, scope, approval, request, *, now, **options):
+        return self._need().decide(scope, approval, request, now=now, **options)
 
     def request_digest(self, request):
         return self._need().request_digest(request)
@@ -114,7 +113,11 @@ class AuditAdapter:
 
 
 class AgentStore:
-    """The task store the scheduler uses, over `Application.state` and its lock."""
+    """The task store the scheduler uses, over `Application.state` and its lock.
+
+    Every task lives in the Research collection (`state['research']['tasks']`). Rows saved inside `state['projects']`
+    by earlier versions (code tasks, earlier read-only tasks) are never read here, so they are never shown or run.
+    """
 
     def __init__(self, app):
         self.app = app
@@ -124,35 +127,21 @@ class AgentStore:
     def state(self):
         return self.app.state
 
-    def _collections(self):
-        for project in self.app.state['projects'].values():
-            saved = project.get('tasks') if isinstance(project, dict) else None
-            if isinstance(saved, dict):  # Damaged saved data is skipped.
-                yield saved
-        yield research_tasks(self.app.state)
-
     def agent_tasks(self):
-        for saved in self._collections():
-            for task in list(saved.values()):
-                if isinstance(task, dict) and task.get('mode') == 'agent':
-                    yield task
+        for task in list(research_tasks(self.app.state).values()):
+            if isinstance(task, dict) and task.get('mode') == 'agent':
+                yield task
 
     def task(self, task_id):
         if isinstance(task_id, str):
-            for saved in self._collections():
-                task = saved.get(task_id)
-                if task is not None:
-                    return tasks.validate(task, task_id)
+            task = research_tasks(self.app.state).get(task_id)
+            if task is not None:
+                return tasks.validate(task, task_id)
         raise ValueError('Unknown task.')
 
     def collection(self, task):
-        """The dict holding `task`'s row: its project's tasks, or the Research collection (research/tasks.md)."""
-        if tasks.is_research(task):
-            return research_tasks(self.app.state)
-        return self.app.state['projects'][task['agent']['project_id']].setdefault('tasks', {})
-
-    def project(self, project_id):
-        return self.app.state['projects'].get(project_id)
+        """The dict holding `task`'s row: the Research collection (research/tasks.md)."""
+        return research_tasks(self.app.state)
 
     def changed(self, task_id=None):
         self.app.persist()
@@ -160,7 +149,7 @@ class AgentStore:
 
 
 def research_state(state):
-    """`state['research']`: the synthetic collection of tasks without a project, shown as the Research entry."""
+    """`state['research']`: the collection of every task, with the selected one (research/tasks.md)."""
     research = state.get('research')
     if (not isinstance(research, dict) or not isinstance(research.get('tasks'), dict)
             or not isinstance(research.get('selected', False), bool)):
@@ -185,7 +174,7 @@ def reply_for(line, app):
         return {'id': request.get('id'), 'result': app.handle(request.get('method'), request.get('params', {}))}
     except Exception as error:
         return {'id': request.get('id') if isinstance(request, dict) else None,
-                'error': str(error) if isinstance(error, (ValueError, AuthError)) else 'Request failed. Check the project folder and try again.'}
+                'error': str(error) if isinstance(error, (ValueError, AuthError)) else 'Request failed. Try again.'}
 
 
 class Router:
@@ -260,7 +249,6 @@ class Application:
         self._publish_guard = threading.Lock()
         self._last_publish = 0.0
         self._publish_timer = None
-        self._history = {}  # Earlier tasks never change, so their read-only view is built once.
         self.cancel = threading.Event()
         self.worker = None
         self.state = projects.load(self.storage)
@@ -283,7 +271,6 @@ class Application:
         self.audit = AuditAdapter(audit_api)
         self.events = scheduler.EventLog(self.storage/'tasks', forward=lambda event: self.emit({'type':'event','event':event}))
         self.store = AgentStore(self)
-        self.locks = scheduler.Locks()
         scheduler.recover(self.store, self.events)
         settings = self.state.get('scheduler_settings')
         try:
@@ -292,9 +279,8 @@ class Application:
             max_running = scheduler.DEFAULT_MAX_RUNNING
         self.scheduler = scheduler.Scheduler(
             max_running=max_running, runtime_factory=runtime_factory or self.default_runtime_factory(), policy=self.scope,
-            audit=self.audit, events=self.events, budget_gate=scheduler.BudgetGate(self.store), locks=self.locks,
-            clock=time.time, tasks=self.store, workspaces=scheduler.Workspaces(self.storage/'workspaces'),
-            interrupt_grace_s=interrupt_grace_s, decide_options={'app_data':str(self.storage)},
+            audit=self.audit, events=self.events, budget_gate=scheduler.BudgetGate(self.store),
+            clock=time.time, tasks=self.store, interrupt_grace_s=interrupt_grace_s, decide_options={'app_data':str(self.storage)},
             research_dispatch=self.research_dispatch, scratch_root=self.storage/'research-runs', fulltext=self.fulltext_text)
 
     def research_dispatch(self, ctx, name, arguments):
@@ -390,29 +376,21 @@ class Application:
 
     # -- projection --------------------------------------------------------------------------------
 
-    def summaries(self):
-        return [{key:project.get(key,'') for key in ('id','name','brief','priority','next_action')}
-                for project in self.state['projects'].values()]
-
-    def task_summaries(self, project):
+    def task_summaries(self):
+        """One row per task in the Research collection; a damaged saved row is listed as unavailable."""
         result=[]
-        for identity,task in tasks.entries(project):
+        for identity,task in research_tasks(self.state).items():
             try:
                 tasks.validate(task,identity)
-                row=dict(id=identity,title=task['title'],mode=task.get('mode','review'),kind=tasks.kind(task),
-                         project_id=project.get('id'))
-                if row['mode']=='agent':
-                    row.update(status=task['agent'].get('state') or 'draft',provider=tasks.provider(task),model=task.get('model'),effort=task.get('effort'),
-                               role=task.get('role'),parent_task_id=task.get('parent_task_id'))
-                    # The sidebar groups tasks by what they need (2026-11-20-sidebar-modes-design.md).
-                    row['archived']=isinstance(task.get('archived_at'),str)
-                    try:row['scope_approved']=bool(self.scheduler.approved(task))
-                    except (KeyError,TypeError,ValueError):row['scope_approved']=False
-                    if row['kind']=='research':
-                        report=Path(self.events.root)/identity/'outputs'/'report.md'
-                        row['has_report']=report.is_file() and not report.is_symlink()
-                else:
-                    row.update(status='read_only',read_only=True)
+                row=dict(id=identity,title=task['title'],mode=task['mode'],kind=tasks.kind(task),project_id=None,
+                         status=task['agent'].get('state') or 'draft',provider=tasks.provider(task),model=task.get('model'),
+                         effort=task.get('effort'),role=task.get('role'),parent_task_id=task.get('parent_task_id'))
+                # The sidebar groups tasks by what they need (2026-11-20-sidebar-modes-design.md).
+                row['archived']=isinstance(task.get('archived_at'),str)
+                try:row['scope_approved']=bool(self.scheduler.approved(task))
+                except (KeyError,TypeError,ValueError):row['scope_approved']=False
+                report=Path(self.events.root)/identity/'outputs'/'report.md'
+                row['has_report']=report.is_file() and not report.is_symlink()
                 result.append(row)
             except ValueError:
                 result.append(dict(id=identity,title='Unavailable saved task',status='unavailable'))
@@ -421,40 +399,31 @@ class Application:
     def public(self):
         with self.lock:
             research=research_state(self.state)
-            project=self.state['projects'].get(self.state['selected_project_id'])
-            # The Research entry (research/tasks.md): `research.tasks` always lists every task without a project;
-            # while it is selected, `task_id` and `task` are its selected task. `tasks` stays the project's.
-            shown=research_view(research) if research['selected'] else project
+            # `research.tasks` lists every task; while the Research entry is selected, `task_id` and `task` are its
+            # selected task.
             task=None;task_error=''
-            if shown:
-                try:task=tasks.selected(shown)
+            if research['selected']:
+                try:task=tasks.selected(research_view(research))
                 except ValueError as error:task_error=str(error)
             data = copy.deepcopy({key:self.state[key] for key in ('version','active','connection')})
             data['provider_status'] = copy.deepcopy(self.state.get('provider_status') or {})
             data['display'] = display.current(self.state)
             data['provider_limits'] = limits.public(self.state)
-            data.update(task_id=shown.get('selected_task_id') if shown and isinstance(shown.get('selected_task_id'),str) else None,
+            data.update(task_id=research.get('selected_task_id') if research['selected'] and isinstance(research.get('selected_task_id'),str) else None,
                         task=self.task_view(task) if task else None,
-                        tasks=self.task_summaries(project) if project else [],
-                        project_id=project['id'] if project else None,project=project['name'] if project else None,
-                        projects=self.summaries())
-            rows=self.task_summaries(research_view(research))
+                        projects=[])  # Always empty: the UI applies a state reply only when `projects` is present.
+            rows=self.task_summaries()
             data['research']={'selected':research['selected'],'selected_task_id':research.get('selected_task_id'),
                               'tasks':rows,'task_count':sum(1 for r in rows if not r.get('parent_task_id'))}
             data['scheduler']=self.scheduler.snapshot()
-            # Only app-level errors (sign-in) are shown here; an earlier task's error is part of its history.
+            # Only app-level errors (sign-in) are shown here; an earlier task's error is part of its own row.
             app_error=self.state.get('error_project_id') is None and self.state.get('error_task_id') is None
             data['error']=task_error or (self.state.get('error','') if app_error else '')
             return data
 
     def task_view(self, task):
-        view={'id':task['id'],'title':task['title'],'mode':task.get('mode','review'),'token_budget':task.get('token_budget'),
-              'tokens':self.token_summary(task),'agent':self.agent_summary(task)}
-        if view['mode']!='agent':
-            if task['id'] not in self._history:
-                self._history[task['id']]=tasks.history(task,self.storage/'runs')
-            view['history']=copy.deepcopy(self._history[task['id']])
-        return view
+        return {'id':task['id'],'title':task['title'],'mode':task['mode'],'token_budget':task.get('token_budget'),
+                'tokens':self.token_summary(task),'agent':self.agent_summary(task)}
 
     def agent_summary(self, task):
         """Agent run state and scope approval for the task view; the scope itself comes from scope_get."""
@@ -496,44 +465,14 @@ class Application:
             if method == 'sign_in':
                 self.start_sign_in()
                 return {'started':True}
-            if method == 'switch_project':
-                identity = params.get('project_id')
-                if identity is None and params.get('research') is True:
-                    research_state(self.state)['selected'] = True  # The Research entry.
-                    self.publish()
-                    return self.public()
-                if not isinstance(identity,str) or identity not in self.state['projects']:
-                    raise ValueError('Unknown project.')
-                self.state['selected_project_id'] = identity
-                research_state(self.state)['selected'] = False
-                self.publish()
-                return self.public()
-            if method=='select_task':
-                research=research_state(self.state)
-                if research['selected'] and params.get('project_id') is None:
-                    identity=params.get('task_id')
-                    if 'task_id' not in params:raise ValueError('Choose a task.')
-                    if identity is not None:
-                        if not isinstance(identity,str):raise ValueError('Unknown task.')
-                        tasks.validate(research['tasks'].get(identity),identity)
-                    research['selected_task_id']=identity
-                    self.publish()
-                    return self.public()
-                project=projects.selected(self.state,params)
-                identity=params.get('task_id')
-                if 'task_id' not in params:raise ValueError('Choose a task.')
-                if identity is not None:
-                    if not isinstance(identity,str):raise ValueError('Unknown task.')
-                    tasks.validate(dict(tasks.entries(project)).get(identity),identity)
-                project['selected_task_id']=identity
-                self.publish()
-                return self.public()
-            if method in ('add_project','select_project'):
-                projects.register(self.state,params.get('path'),self.storage)
-                research_state(self.state)['selected']=False  # The added or chosen project is shown.
-                self.publish()
-                return self.public()
-            projects.update(projects.selected(self.state,params),params)
+            # select_task: `{task_id}` selects a research task, or none with `task_id: null`.
+            research=research_state(self.state)
+            identity=params.get('task_id')
+            if 'task_id' not in params:raise ValueError('Choose a task.')
+            if identity is not None:
+                if not isinstance(identity,str) or identity not in research['tasks']:raise ValueError('Unknown task.')
+                tasks.validate(research['tasks'][identity],identity)
+            research.update(selected_task_id=identity,selected=True)
             self.publish()
             return self.public()
 
@@ -577,9 +516,8 @@ class Application:
         with self.lock:
             task=self.store.task(task_id)
             if task.get('mode')!='agent':raise ValueError('This is not an agent task.')
-            project_id=task['agent']['project_id']
         if method=='agent_message':
-            result=self.scheduler.submit(task_id,project_id,params.get('text'),params.get('client_id'))
+            result=self.scheduler.submit(task_id,params.get('text'),params.get('client_id'))
             return {'state':result['state'],'position':result['position']}
         if method=='agent_answer':
             return self.scheduler.answer(task_id,params.get('ask_id'),params.get('decision'),text=params.get('text'),
@@ -616,68 +554,40 @@ class Application:
                            {'scope_version':task['scope']['version'],'scope_digest':self.scope.digest(task['scope']),
                             'change':change,'by':'user','summary':summary})
 
-    def scope_default(self, params):
-        """The starting scope for the new agent task form; creates nothing (README coordinator ruling).
+    @staticmethod
+    def research_kind(params):
+        """Every task is a research task. The UI still names it with `project_id: null` and `kind: 'research'`; both
+        may be left out, and anything else is refused."""
+        if params.get('project_id') is not None:raise ValueError('Glossator has no projects; research tasks need none.')
+        if params.get('kind') not in (None,'research'):raise ValueError('Unknown task kind.')
 
-        `{project_id: null, kind: 'research'}` gives the scope of a task without a project (research/tasks.md).
-        """
+    def scope_default(self, params):
+        """The starting scope for the new task form; creates nothing (README coordinator ruling, research/tasks.md)."""
+        self.research_kind(params)
         usable=self.research_sources_usable()
         with self.lock:
-            project_id=params.get('project_id')
-            if project_id is None and params.get('kind')=='research':
-                builder=getattr(self.scope.module,'research_default',None) if self.scope.module is not None else None
-                if builder is None:raise ValueError('Agent tasks need the scope engine, which is not in this build yet.')
-                return {'scope':builder(research_sources=usable or {})}
-            project=self.state['projects'].get(project_id) if isinstance(project_id,str) else None
-            if project is None:raise ValueError('Unknown project.')
-            try:limit=budget.validate(project.get('token_budget'))
-            except ValueError:limit=None  # A damaged saved project budget falls back to the default.
-            builder=getattr(self.scope.module,'project_default',None) if self.scope.module is not None else None
-            if builder is None:raise ValueError('Agent tasks need the scope engine, which is not in this build yet.')
-            options={} if usable is None else {'research_sources':usable}
-            return {'scope':builder(project_id,token_budget=limit,project_ids=list(self.state['projects']),**options)}
+            return {'scope':self.scope.research_default(research_sources=usable or {})}
 
     def agent_create(self, params):
-        """A new Orchestrator task in a project, or with `project_id: null` and `kind: 'research'` a task without a
-        project (research/tasks.md), stored in the Research collection."""
+        """A new Orchestrator research task (research/tasks.md), stored in the Research collection and selected."""
+        self.research_kind(params)
         usable=self.research_sources_usable() if params.get('scope') is None else None
         with self.lock:
-            project_id=params.get('project_id')
-            research=project_id is None and params.get('kind')=='research'
-            if research:
-                project=None;collection=research_tasks(self.state)
-            else:
-                if params.get('kind') not in (None,'project'):raise ValueError('Unknown task kind.')
-                project=self.state['projects'].get(project_id) if isinstance(project_id,str) else None
-                if project is None:raise ValueError('Unknown project.')
-                if not isinstance(project.get('tasks',{}),dict):raise ValueError('Saved tasks are unavailable; preserve app data before recovery.')
-                collection=project.setdefault('tasks',{})
             runtime,model,effort=self.orchestrator_choice(params)
-            task=tasks.create(params.get('title','New agent task'),project_id=project_id,provider=runtime,model=model,effort=effort,
-                              kind='research' if research else 'project')
+            task=tasks.create(params.get('title','New agent task'),provider=runtime,model=model,effort=effort)
             proposed=params.get('scope')
             if proposed is not None:
                 document=copy.deepcopy(proposed)
-            elif research:
-                builder=getattr(self.scope.module,'research_default',None) if self.scope.module is not None else None
-                if builder is None:raise ValueError('Agent tasks need the scope engine, which is not in this build yet.')
-                document=builder(token_budget=task['token_budget'],research_sources=usable or {})
             else:
-                document=self.scope.default(task,[project_id],usable)
+                document=self.scope.research_default(token_budget=task['token_budget'],research_sources=usable or {})
             if not isinstance(document,dict):raise ValueError('Scope must be an object.')
             document.update(v=1,task_id=task['id'],version=1)
-            self.scope.validate(document,project_ids=list(self.state['projects']))
-            if research and document.get('projects'):raise ValueError('A research task has no project files.')
+            self.scope.validate(document)
             task.update(scope=document,token_budget=budget.validate(document['limits']['token_budget']))
             digest=self.scope.digest(document)
             self.audit_scope(task,None,document,None,digest)
-            collection[task['id']]=task
-            if research:
-                state=research_state(self.state)
-                state.update(selected_task_id=task['id'],selected=True)
-            else:
-                project['selected_task_id']=task['id']
-                research_state(self.state)['selected']=False
+            research_tasks(self.state)[task['id']]=task
+            research_state(self.state).update(selected_task_id=task['id'],selected=True)
             self.scope_event(task,'edited','Scope drafted; approve it to start.')
             self.publish()
             return {'task_id':task['id'],'scope_digest':digest}
@@ -708,8 +618,7 @@ class Application:
         if not isinstance(params.get('scope'),dict):raise ValueError('Scope must be an object.')
         document=copy.deepcopy(params['scope'])
         document.update(v=1,task_id=task['id'],version=current['version']+1)
-        self.scope.validate(document,project_ids=list(self.state['projects']))
-        if tasks.is_research(task) and document.get('projects'):raise ValueError('A research task has no project files.')
+        self.scope.validate(document)
         limit=budget.validate(document['limits']['token_budget'])
         digest=self.scope.digest(document)
         self.audit_scope(task,current,document,self.scope.digest(current),digest)
@@ -733,7 +642,7 @@ class Application:
 
 
 def research_view(research):
-    """The Research collection in the shape `public()` reads from a project."""
+    """The Research collection in the shape `tasks.selected` reads."""
     return {'id':None,'name':'Research','tasks':research['tasks'],'selected_task_id':research.get('selected_task_id')}
 
 

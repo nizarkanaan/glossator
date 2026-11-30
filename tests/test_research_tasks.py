@@ -1,4 +1,5 @@
-"""Research tools in the scheduler, tasks without a project and their outputs (research/tasks.md, tools.md).
+"""Research tools in the scheduler, research tasks (which have no project) and their outputs (research/tasks.md,
+tools.md).
 
 Fake runtimes and a fake research dispatch over fake sources: no provider, no network, no Keychain.
 """
@@ -18,7 +19,7 @@ sys.path.insert(0, str(ROOT / 'tests'))
 import scheduler
 from research import citations
 from runtime import mcp_bridge
-from agent_fakes import FakeAudit, FakeRuntime, FakeScope, FakeWorkspaces, MemoryStore, default_script, wait_for
+from agent_fakes import FakeAudit, FakeRuntime, FakeScope, MemoryStore, default_script, wait_for
 
 USAGE = {'input_tokens': 100, 'output_tokens': 20}
 LECUN = {'v': 1, 'title': 'Deep learning', 'authors': ['Yann LeCun', 'Yoshua Bengio'], 'year': 2015, 'venue': 'Nature',
@@ -93,35 +94,38 @@ class ResearchCase(unittest.TestCase):
         self.scope = FakeScope()
         self.audit = FakeAudit()
         self.store = MemoryStore(self.scope)
-        self.store.add_project('p1')
         self.emitted = []
         self.events = scheduler.EventLog(self.root / 'tasks', forward=self.emitted.append)
         self.research = FakeResearch()
         self.parent_runtime = FakeRuntime(parent_script)
         self.parent_runtime.name = 'claude'
         self.child_runtime = FakeRuntime(child or default_script)
-        self.locks = scheduler.Locks()
-        self.workspaces = FakeWorkspaces(self.root / 'workspaces')
 
         def factory(task_id):
             return self.parent_runtime if self.store.task(task_id).get('role') == 'orchestrator' else self.child_runtime
         self.sched = scheduler.Scheduler(
             max_running=4, runtime_factory=factory, policy=self.scope, audit=self.audit, events=self.events,
-            budget_gate=scheduler.BudgetGate(self.store), locks=self.locks, clock=time.time, tasks=self.store,
-            workspaces=self.workspaces, interrupt_grace_s=0.2, tick_s=0.01,
+            budget_gate=scheduler.BudgetGate(self.store), clock=time.time, tasks=self.store,
+            interrupt_grace_s=0.2, tick_s=0.01,
             research_dispatch=self.research, scratch_root=self.root / 'research-runs',
             research_usage_interval_s=usage_interval_s)
         self.addCleanup(self.sched.shutdown, 5)
         return self.sched
 
-    def run_task(self, task_id='r1', project_id=None, text='Related work on deep learning'):
-        self.sched.submit(task_id, project_id, text, None)
+    def run_task(self, task_id='r1', text='Related work on deep learning'):
+        self.sched.submit(task_id, text, None)
         wait_for(lambda: self.store.task(task_id)['agent']['state'] in scheduler.TERMINAL + ('idle',),
                  message=task_id + ' finished')
 
     def events_of(self, task_id, kind=None):
         found = self.events.read(task_id, 0, 1000)['events']
         return [e for e in found if kind is None or e['kind'] == kind]
+
+    def subagent(self, task_id='c1', parent_id='r1'):
+        """A member row of `parent_id`: never a research root of its own."""
+        task = self.store.add_task(task_id, sources={'crossref': 'allow'})
+        task.update(role='researcher', parent_task_id=parent_id, access='read', team_id='t', member_id='m1')
+        return task
 
 
 # A finished report: a title, findings with [n] citations and a numbered References list (only reports are saved).
@@ -150,49 +154,47 @@ class ToolListTests(ResearchCase):
         seen = {}
 
         def parent(session, text, ctx):
-            seen['parent'] = ([t['name'] for t in ctx.tools()], ctx.access, ctx.workspaces, ctx.primary_workspace,
+            seen['parent'] = ([t['name'] for t in ctx.tools()], ctx.access, ctx.primary_workspace,
                               ctx.scratch, ctx.research_only)
             return answering(self.results, [])(session, text, ctx)
         self.make(parent)
         self.store.add_research_task('r1')
         self.run_task()
-        names, access, workspaces, primary, scratch, research_only = seen['parent']
+        names, access, primary, scratch, research_only = seen['parent']
         self.assertEqual(names, ['propose_team', 'team_status', 'wait_for', 'message_member']
                          + list(mcp_bridge.RESEARCH_TOOL_NAMES) + ['research_corpus', 'claims_pending', 'record_claim_support',
                                                                    'table_pending', 'record_table_cells', 'save_report'])
-        self.assertEqual((access, workspaces, research_only), ('read', {}, True))
+        self.assertEqual((access, research_only), ('read', True))
         self.assertEqual(primary, str(self.root / 'research-runs' / 'r1'))
         self.assertEqual(scratch, primary)
         self.assertTrue(os.path.isdir(scratch))
         self.assertFalse(os.path.exists(os.path.join(scratch, '.git')))
-        self.assertEqual(self.workspaces.prepared, [])
-        self.assertEqual(self.workspaces.published, [])
+        self.assertFalse((self.root / 'workspaces').exists())
 
-    def test_project_task_with_research_on_gets_research_tools_and_without_does_not(self):
+    def test_research_tools_follow_the_scope_sources(self):
         seen = []
 
         def parent(session, text, ctx):
             seen.append(([t['name'] for t in ctx.tools()], ctx.research_only, ctx.scratch))
             return answering(self.results, [])(session, text, ctx)
         self.make(parent)
-        plain = self.store.add_task('t1', 'p1')
+        plain = self.store.add_task('t1')  # No research key.
         plain.update(role='orchestrator')
-        self.run_task('t1', 'p1')
-        task = self.store.add_task('t2', 'p1')
+        self.run_task('t1')
+        task = self.store.add_task('t2', sources={'crossref': 'ask', 'arxiv': 'off'})
         task.update(role='orchestrator')
-        task['scope']['research'] = {'sources': {'crossref': 'ask', 'arxiv': 'off'}}
-        task['scope_approval']['scope_digest'] = self.scope.digest(task['scope'])
-        self.run_task('t2', 'p1')
-        self.assertEqual(seen[0], (['propose_team', 'team_status', 'wait_for', 'message_member'], False, None))
-        self.assertEqual(seen[1][0][4:], list(mcp_bridge.RESEARCH_TOOL_NAMES))
-        off = self.store.add_task('t3', 'p1')
-        off['scope']['research'] = {'sources': {'crossref': 'off'}}
-        off['scope_approval']['scope_digest'] = self.scope.digest(off['scope'])
+        self.run_task('t2')
+        self.assertEqual(seen[0], (['propose_team', 'team_status', 'wait_for', 'message_member'], True,
+                                   str(self.root / 'research-runs' / 't1')))
+        self.assertEqual(seen[1][0][4:], list(mcp_bridge.RESEARCH_TOOL_NAMES)
+                         + ['research_corpus', 'claims_pending', 'record_claim_support', 'table_pending',
+                            'record_table_cells', 'save_report'])
+        self.store.add_task('t3', sources={'crossref': 'off'})
         names = []
         self.parent_runtime.script = lambda s, t, ctx: (names.append([x['name'] for x in ctx.tools()]),
                                                         default_script(s, t, ctx))[1]
         self.child_runtime.script = self.parent_runtime.script
-        self.run_task('t3', 'p1')
+        self.run_task('t3')
         self.assertEqual(names, [[]])
 
     def test_unknown_and_unoffered_tools_are_refused(self):
@@ -206,8 +208,8 @@ class ToolListTests(ResearchCase):
                     errors.append(str(error))
             return default_script(session, text, ctx)
         self.make(parent, child=parent)
-        self.store.add_task('t1', 'p1')  # No research key, not an Orchestrator.
-        self.run_task('t1', 'p1')
+        self.store.add_task('t1')  # No research key, not an Orchestrator.
+        self.run_task('t1')
         self.assertEqual(errors, ['Unknown tool.', 'Unknown tool.'])
         self.assertEqual(self.research.calls, [])
 
@@ -254,7 +256,7 @@ class CallTests(ResearchCase):
     def test_an_asked_source_waits_for_the_user(self):
         self.make(answering(self.results, [('research_search', {'query': 'q', 'sources': ['crossref']})]))
         self.store.add_research_task('r1', rules={'research': 'ask'})
-        self.sched.submit('r1', None, 'go', None)
+        self.sched.submit('r1', 'go', None)
         wait_for(lambda: self.events_of('r1', 'ask'), message='ask')
         ask = self.events_of('r1', 'ask')[0]['data']
         self.assertEqual(ask['request'], {'category': 'research', 'source': 'crossref', 'tool': 'research_search'})
@@ -321,7 +323,7 @@ class CallTests(ResearchCase):
             return answering(self.results, [])(session, text, ctx)
         self.make(parent, child=child)
         self.store.add_research_task('r1')
-        self.sched.submit('r1', None, 'go', None)
+        self.sched.submit('r1', 'go', None)
         wait_for(lambda: self.events_of('r1', 'team_proposed'), message='proposal')
         team = self.events_of('r1', 'team_proposed')[0]['data']
         self.sched.orchestrator.answer({'task_id': 'r1', 'team_id': team['team_id'], 'decision': 'approve'})
@@ -333,7 +335,6 @@ class CallTests(ResearchCase):
         self.assertIn(children[0]['id'], self.store.state['research']['tasks'])
         self.assertTrue(os.path.isdir(self.root / 'research-runs' / children[0]['id']))
         self.assertEqual(self.store.task('r1')['agent']['research_usage']['calls'], {'crossref': 1})
-        self.assertEqual(self.locks.holders(), {})
 
 
 class NoProjectTests(ResearchCase):
@@ -346,7 +347,7 @@ class NoProjectTests(ResearchCase):
         self.store.add_research_task('r1')
         self.run_task()
         self.assertEqual(self.results[0]['error']['message'],
-                         'Research tasks have no project to write to. Use a project task for code.')
+                         'Unknown role. Use one of: researcher, reviewer, writer, citation_checker. Every member only reads.')
         self.assertEqual(self.events_of('r1', 'team_proposed'), [])
 
     def test_no_scratch_root_fails_closed(self):
@@ -482,22 +483,26 @@ class OutputTests(ResearchCase):
         self.assertEqual([r['error']['code'] for r in self.results], ['invalid_request'] * 3)
         self.assertIn('This is not a finished report', self.results[2]['error']['message'])  # A status reply is refused.
         self.assertFalse((self.outputs() / 'report.md').exists())
-        task = self.store.add_task('t2', 'p1')
-        task.update(role='orchestrator')
-        task['scope']['research'] = {'sources': {'crossref': 'allow'}}
-        task['scope_approval']['scope_digest'] = self.scope.digest(task['scope'])
-        self.parent_runtime.script = lambda s, t, ctx: (names.append([x['name'] for x in ctx.tools()]),
-                                                        default_script(s, t, ctx))[1]
-        self.run_task('t2', 'p1')
-        self.assertNotIn('save_report', names[-1])
-        self.assertNotIn('research_corpus', names[-1])
+        self.subagent()
+        self.child_runtime.script = lambda s, t, ctx: (names.append([x['name'] for x in ctx.tools()]),
+                                                       default_script(s, t, ctx))[1]
+        self.run_task('c1')
+        self.assertNotIn('save_report', names[-1])  # A member never saves the report.
+        self.assertIn('research_corpus', names[-1])
 
-    def test_project_tasks_and_children_write_no_outputs(self):
-        self.make(answering(self.results, []))
-        task = self.store.add_task('t1', 'p1')
-        task.update(role='orchestrator')
-        self.run_task('t1', 'p1')
-        self.assertFalse(self.outputs('t1').exists())
+    def test_members_write_no_outputs(self):
+        def child(session, text, ctx):
+            try:
+                ctx.call_tool(*saving(GOOD_REPORT))
+            except ValueError as error:
+                self.results.append(str(error))
+            return default_script(session, text, ctx)
+        self.make(answering(self.results, []), child=child)
+        self.store.add_research_task('r1')
+        self.subagent()
+        self.run_task('c1')
+        self.assertEqual(self.results, ['Unknown tool.'])  # save_report is never offered to a member.
+        self.assertFalse(self.outputs('c1').exists())
 
     def test_failed_turns_write_no_outputs(self):
         def parent(session, text, ctx):
@@ -546,7 +551,7 @@ class CorpusTests(ResearchCase):
             return answering(self.results, [('research_search', {'query': 'own query'})])(session, text, ctx)
         self.make(parent, child=child)
         self.store.add_research_task('r1')
-        self.sched.submit('r1', None, 'go', None)
+        self.sched.submit('r1', 'go', None)
         wait_for(lambda: self.events_of('r1', 'team_proposed'), message='proposal')
         team = self.events_of('r1', 'team_proposed')[0]['data']
         self.sched.orchestrator.answer({'task_id': 'r1', 'team_id': team['team_id'], 'decision': 'approve'})
@@ -569,12 +574,12 @@ class CorpusTests(ResearchCase):
         self.assertEqual(rebuilt['papers'][0]['found'][0]['query'], 'deep learning')
         self.assertTrue((self.root / 'tasks' / 'r1' / 'corpus.json').exists())
 
-    def test_project_tasks_have_no_corpus(self):
+    def test_members_have_no_corpus_of_their_own(self):
         self.make(answering(self.results, []))
-        task = self.store.add_task('t1', 'p1')
-        task.update(role='orchestrator')
+        self.store.add_research_task('r1')
+        self.subagent()
         with self.assertRaisesRegex(ValueError, 'Only research tasks have a corpus.'):
-            self.sched.corpus('t1')
+            self.sched.corpus('c1')
 
     def test_agents_read_the_corpus_without_calling_a_source(self):
         self.make(answering(self.results, [('research_search', {'query': 'deep learning'}),
@@ -675,7 +680,7 @@ class ClaimCheckTests(ResearchCase):
         self.assertEqual((claim['verdict'], claim['reason']),
                          ('cannot_tell', "Open-access full text is not allowed by this task's scope."))
 
-    def test_no_report_or_no_citations_and_project_tasks_are_refused(self):
+    def test_no_report_or_no_citations_and_members_are_refused(self):
         self.make(answering(self.results, [saving(GOOD_REPORT.replace(' [1]', ''))]))
         self.store.add_research_task('r1')
         with self.assertRaisesRegex(ValueError, 'no saved report'):
@@ -686,9 +691,9 @@ class ClaimCheckTests(ResearchCase):
         self.parent_runtime.script = answering(self.results, [('claims_pending', {})])
         self.run_task(text='x')
         self.assertIn('No claim check has started', self.results[-1]['error']['message'])
-        task = self.store.add_task('t1', 'p1')
+        self.subagent()
         with self.assertRaisesRegex(ValueError, 'Only research tasks'):
-            self.sched.claims_start('t1')
+            self.sched.claims_start('c1')
 
 
 
@@ -736,9 +741,9 @@ class EvidenceTableTests(ResearchCase):
             self.sched.table_start('r1', [], 'cited')
         self.run_task()
         self.assertIn('There is no evidence table yet', self.results[-1]['error']['message'])
-        self.store.add_task('t1', 'p1')
+        self.subagent()
         with self.assertRaisesRegex(ValueError, 'Only research tasks'):
-            self.sched.table('t1')
+            self.sched.table('c1')
 
 
 if __name__ == '__main__':

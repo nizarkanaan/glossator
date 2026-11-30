@@ -39,17 +39,14 @@ def run_dir(app_data):
 
 
 def own_folders(ctx):
-    """The folders a session may read: its task workspaces, or the scratch run folder of a task without a project
-    (research/tasks.md). `deny_paths` keeps these readable."""
-    found = list(getattr(ctx, 'workspaces', {}).values())
+    """The folders a session may read: the task's scratch run folder (research/tasks.md). `deny_paths` keeps it
+    readable."""
     scratch = getattr(ctx, 'scratch', None)
-    if isinstance(scratch, str) and scratch and scratch not in found:
-        found.append(scratch)
-    return found
+    return [scratch] if isinstance(scratch, str) and scratch else []
 
 
 def research_only(ctx):
-    """Whether the session belongs to a task without a project: no files, no commands, research tools only."""
+    """Whether the session belongs to a research task: no files, no commands, research tools only. Every task is."""
     return getattr(ctx, 'research_only', False) is True
 
 
@@ -64,7 +61,7 @@ def deny_paths(workspaces, *, home, app_data=None, credential_paths=CREDENTIAL_P
     """Paths a task's sandboxed commands must not read (scope.md, known limit 0B-8).
 
     Credential locations under `home`, `extra` paths, and all of Glossator's data (`app_data`) except the task's
-    own workspaces and the folders that lead to them: other tasks' clones, events, audit, state, the Codex home.
+    own folders and the folders that lead to them: other tasks' folders, events, audit, state, the Codex home.
     Folders are listed when the session starts. Nothing returned contains or equals one of `workspaces`.
     """
     found = [str(Path(home) / p) for p in credential_paths] + [str(p) for p in extra]

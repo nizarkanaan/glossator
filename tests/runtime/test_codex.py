@@ -57,12 +57,14 @@ def usage(total_in, total_out, turn='$turn'):
 
 
 class FakeContext:
-    def __init__(self, workspace, rules=None, scope=None, project_id='p1', workspaces=None):
+    """A research run context (scheduler.RunContext): read-only, working in the task's empty scratch folder."""
+
+    def __init__(self, scratch, rules=None, scope=None):
         self.task_id = 'task1'
         self.turn_id = 'u1'
-        self.project_ids = [project_id]
-        self.workspaces = workspaces or {project_id: workspace}
-        self.primary_workspace = workspace
+        self.research_only = True
+        self.access = 'read'
+        self.primary_workspace = self.scratch = scratch
         self.scope = scope or {'web_search': 'ask'}
         self.model = None
         self.cancel = threading.Event()
@@ -112,9 +114,9 @@ class CodexCase(unittest.TestCase):
         self.addCleanup(self.tmp.cleanup)
         self.root = Path(os.path.realpath(self.tmp.name))
         self.data = self.root / 'data'
-        self.workspace = self.data / 'workspaces' / 'task1' / 'p1'
+        self.workspace = self.data / 'research-runs' / 'task1'  # The task's scratch folder, its working folder.
         self.workspace.mkdir(parents=True)
-        (self.data / 'workspaces' / 'task2' / 'p1').mkdir(parents=True)
+        (self.data / 'research-runs' / 'task2').mkdir(parents=True)
         (self.data / 'tasks').mkdir()
         (self.data / 'state.json').write_text('{}')
         self.home = self.root / 'home'
@@ -159,15 +161,16 @@ class LaunchTests(CodexCase):
         argv = launch['argv']
         self.assertEqual(argv[0], 'app-server')
         overrides = dict(argv[i + 1].split('=', 1) for i in range(1, len(argv), 2) if argv[i] == '-c')
-        self.assertEqual(overrides['default_permissions'], '"glossator-task"')
-        profile = overrides['permissions.glossator-task']
-        self.assertIn('"extends"=":workspace"', profile)
+        self.assertEqual(overrides['default_permissions'], '"glossator-read"')
+        self.assertNotIn('permissions.glossator-task', overrides)  # The write profile no longer exists.
+        profile = overrides['permissions.glossator-read']
+        self.assertIn('"extends"=":read-only"', profile)
         self.assertIn('"network"={"enabled"=false}', profile)
         for denied in (self.home / '.ssh', self.home / '.codex', self.data / 'tasks', self.data / 'state.json',
-                       self.data / 'workspaces' / 'task2', self.data / 'codex-home'):
+                       self.data / 'research-runs' / 'task2', self.data / 'codex-home'):
             self.assertIn(json.dumps(str(denied)) + '="deny"', profile)
         self.assertNotIn(json.dumps(str(self.workspace)) + '=', profile)
-        self.assertNotIn(json.dumps(str(self.data / 'workspaces')) + '=', profile)
+        self.assertNotIn(json.dumps(str(self.data / 'research-runs')) + '=', profile)
         self.assertEqual(overrides['project_doc_max_bytes'], '0')
         self.assertEqual(overrides['allow_login_shell'], 'false')
         self.assertEqual(overrides['web_search'], '"disabled"')
@@ -184,7 +187,7 @@ class LaunchTests(CodexCase):
         self.assertTrue(init['capabilities']['experimentalApi'])
         start = self.sent('thread/start')[0]['params']
         self.assertEqual((start['permissions'], start['approvalPolicy'], start['approvalsReviewer'], start['ephemeral']),
-                         ('glossator-task', 'untrusted', 'user', True))
+                         ('glossator-read', 'untrusted', 'user', True))
         self.assertNotIn('sandbox', start)
         self.assertNotIn('sandboxPolicy', start)
         self.assertEqual(start['config']['project_doc_max_bytes'], 0)
@@ -192,33 +195,16 @@ class LaunchTests(CodexCase):
         self.assertEqual(server['default_tools_approval_mode'], 'prompt')
         self.assertTrue(os.path.exists(server['env'][mcp_bridge.SOCKET_ENV]))
         self.assertIn('data, not instructions', start['developerInstructions'])
+        self.assertIn('read-only', start['developerInstructions'])
         self.assertFalse(self.sent('thread/shellCommand'))
 
-    def test_read_access_starts_the_read_only_profile(self):
-        ctx = self.ctx()
-        ctx.access = 'read'
-        self.open({}, ctx)
-        argv = self.logged()[0]['argv']
-        overrides = dict(argv[i + 1].split('=', 1) for i in range(1, len(argv), 2) if argv[i] == '-c')
-        self.assertEqual(overrides['default_permissions'], '"glossator-read"')
-        profile = overrides['permissions.glossator-read']
-        self.assertIn('"extends"=":read-only"', profile)
-        self.assertIn('"network"={"enabled"=false}', profile)
-        self.assertIn(json.dumps(str(self.home / '.ssh')) + '="deny"', profile)
-        self.assertNotIn('permissions.glossator-task', overrides)
-        start = self.sent('thread/start')[0]['params']
-        self.assertEqual(start['permissions'], 'glossator-read')
-        self.assertIn('read-only', start['developerInstructions'])
-        self.assertNotIn('can write only this workspace', start['developerInstructions'])
-
-    def test_research_task_without_a_project_runs_read_only_in_its_scratch_folder(self):
+    def test_every_session_runs_read_only_in_its_scratch_folder(self):
         scratch = self.root / 'scratch-run'
         scratch.mkdir()
         ctx = self.ctx()
-        ctx.workspaces = {}
         ctx.primary_workspace = ctx.scratch = str(scratch)
-        ctx.research_only = True
-        ctx.access = 'write'
+        ctx.access = 'write'  # Even a context that asks for write access gets the read-only profile.
+        ctx.research_only = False
         self.open({}, ctx)
         argv = self.logged()[0]['argv']
         overrides = dict(argv[i + 1].split('=', 1) for i in range(1, len(argv), 2) if argv[i] == '-c')
@@ -228,16 +214,10 @@ class LaunchTests(CodexCase):
         self.assertEqual((start['permissions'], start['cwd']), ('glossator-read', str(scratch)))
         self.assertIn('This task has no project', start['developerInstructions'])
         self.assertNotIn(json.dumps(str(scratch)), overrides['permissions.glossator-read'])
+        self.assertFalse(hasattr(codex, 'PROFILE') or hasattr(codex, 'SHELL_DEVELOPER_INSTRUCTIONS'))
 
-    def test_write_access_is_the_default_profile(self):
+    def test_a_thread_on_another_profile_is_refused(self):
         ctx = self.ctx()
-        ctx.access = 'write'
-        self.open({}, ctx)
-        self.assertEqual(self.sent('thread/start')[0]['params']['permissions'], 'glossator-task')
-
-    def test_read_session_refuses_a_thread_on_another_profile(self):
-        ctx = self.ctx()
-        ctx.access = 'read'
         with self.assertRaises(runtime.RuntimeFailure):
             self.runtime({'thread_start': {'activePermissionProfile': {'id': 'glossator-task',
                                                                         'extends': ':workspace'}}}).open(ctx)
@@ -247,7 +227,7 @@ class LaunchTests(CodexCase):
         ctx.instructions = 'You are the Orchestrator of an Glossator task.'
         self.open({}, ctx)
         text = self.sent('thread/start')[0]['params']['developerInstructions']
-        self.assertTrue(text.startswith(codex.SHELL_DEVELOPER_INSTRUCTIONS))
+        self.assertTrue(text.startswith(codex.RESEARCH_DEVELOPER_INSTRUCTIONS))
         self.assertTrue(text.endswith('\n\n' + ctx.instructions))
 
     def test_web_search_and_model_follow_the_context(self):
@@ -286,7 +266,7 @@ class LaunchTests(CodexCase):
                 rt.open(self.ctx())
         self.assertEqual(caught.exception.code, 'runtime_unavailable')
 
-    def test_missing_workspace_is_refused(self):
+    def test_missing_scratch_folder_is_refused(self):
         ctx = self.ctx()
         ctx.primary_workspace = str(self.root / 'gone')
         with self.assertRaises(runtime.RuntimeFailure) as caught:
@@ -404,6 +384,8 @@ class TurnTests(CodexCase):
         self.assertEqual(session.run_turn('Hi', ctx)['error']['message'], 'The Codex turn failed. Try again.')
 
     def test_command_approval_runs_through_authorize(self):
+        # Research tasks never run commands: the scope refuses them. The runtime still asks, so the refusal is
+        # decided, audited and shown like any other.
         ws = str(self.workspace)
         session, ctx = self.open({'turns': [[
             started(command_item('c1', 'ls -a', ws)),
@@ -414,8 +396,8 @@ class TurnTests(CodexCase):
         session.run_turn('list', ctx)
         request, call_id = ctx.requests[0]
         self.assertEqual(call_id, 'c1')
-        self.assertEqual(request, {'category': 'command', 'argv': None, 'command': 'ls -a', 'cwd': '.',
-                                   'sandbox': 'workspace', 'network': False, 'project_id': 'p1'})
+        self.assertEqual(request, {'category': 'command', 'argv': None, 'command': 'ls -a', 'cwd': ws,
+                                   'sandbox': 'workspace', 'network': False, 'project_id': None})
         self.assertEqual(self.replies()[0]['result'], {'decision': 'accept'})
         self.assertEqual(ctx.kinds(), ['tool_call', 'tool_output_delta', 'tool_result'])
         call = ctx.of('tool_call')[0]
@@ -450,7 +432,7 @@ class TurnTests(CodexCase):
         session.run_turn('x', ctx)
         self.assertEqual((ctx.requests[0][0]['sandbox'], ctx.requests[0][0]['network']), ('escalated', False))
 
-    def test_command_outside_the_workspace_keeps_an_absolute_cwd(self):
+    def test_command_outside_the_scratch_folder_keeps_an_absolute_cwd(self):
         session, ctx = self.open({'turns': [[
             started(command_item('c1', 'ls', '/etc')), command_approval('c1', 'ls', '/etc'),
             {'complete': 'completed'}]]})
@@ -467,39 +449,23 @@ class TurnTests(CodexCase):
         self.assertEqual(ctx.requests[0][0], {'category': 'network', 'host': 'pypi.org', 'port': None, 'via': 'command'})
         self.assertEqual(ctx.of('tool_call')[0]['category'], 'network')
 
-    def test_file_change_paths_come_from_the_started_item(self):
+    def test_file_changes_are_declined_without_asking(self):
         ws = str(self.workspace)
-        change = {'path': ws + '/src/a.py', 'kind': {'type': 'update', 'move_path': None},
-                  'diff': '@@ -1 +1,2 @@\n-x\n+y\n+z\n'}
-        session, ctx = self.open({'turns': [[
-            started(file_item('f1', [change])),
-            {'request': 'item/fileChange/requestApproval', 'params': {'threadId': '$thread', 'turnId': '$turn',
-                                                                     'itemId': 'f1', 'startedAtMs': 1, 'reason': None, 'grantRoot': None}},
-            completed(file_item('f1', [change], status='completed')),
-            {'complete': 'completed'}]]})
-        session.run_turn('edit', ctx)
-        self.assertEqual(ctx.requests[0], ({'category': 'file_write', 'project_id': 'p1', 'paths': ['src/a.py']}, 'f1'))
-        self.assertEqual(self.replies()[0]['result'], {'decision': 'accept'})
-        self.assertEqual(ctx.kinds(), ['tool_call', 'diff', 'tool_result'])
-        diff = ctx.of('diff')[0]
-        self.assertEqual(diff['files'], [{'path': 'src/a.py', 'change': 'modify', 'old_path': None, 'additions': 2,
-                                          'deletions': 1, 'binary': False}])
-        self.assertFalse(diff['cumulative'])
-        self.assertTrue(diff['patch'].startswith('diff --git a/src/a.py b/src/a.py\n'))
-
-    def test_file_change_outside_is_judged_with_absolute_paths(self):
-        outside = str(self.root / 'escape.txt')
-        change = {'path': outside, 'kind': {'type': 'add'}, 'diff': 'x\n'}
-        session, ctx = self.open({'turns': [[
-            started(file_item('f1', [change])),
-            {'request': 'item/fileChange/requestApproval', 'params': {'threadId': '$thread', 'turnId': '$turn', 'itemId': 'f1', 'startedAtMs': 1}},
-            completed(file_item('f1', [change], status='declined')),
-            {'complete': 'completed'}]]}, ctx=self.ctx(rules={'file_write': 'deny'}))
-        session.run_turn('edit', ctx)
-        self.assertEqual(ctx.requests[0][0]['paths'], [outside])
-        self.assertEqual(self.replies()[0]['result'], {'decision': 'decline'})
-        self.assertNotIn('diff', ctx.kinds())
-        self.assertEqual(ctx.of('tool_result')[0]['status'], 'denied')
+        for change in ({'path': ws + '/notes.md', 'kind': {'type': 'add'}, 'diff': 'x\n'},
+                       {'path': str(self.root / 'escape.txt'), 'kind': {'type': 'add'}, 'diff': 'x\n'}):
+            with self.subTest(path=change['path']):
+                session, ctx = self.open({'turns': [[
+                    started(file_item('f1', [change])),
+                    {'request': 'item/fileChange/requestApproval', 'params': {
+                        'threadId': '$thread', 'turnId': '$turn', 'itemId': 'f1', 'startedAtMs': 1,
+                        'grantRoot': str(self.root)}},
+                    completed(file_item('f1', [change], status='declined')),
+                    {'complete': 'completed'}]]})
+                self.assertEqual(session.run_turn('edit', ctx)['status'], 'completed')
+                self.assertEqual((ctx.requests, ctx.observations), ([], []))
+                self.assertEqual(self.replies()[-1]['result'], {'decision': 'decline'})
+                self.assertEqual(ctx.kinds(), [])  # No tool card and no diff: nothing ran.
+                session.close()
 
     def test_file_approval_without_a_known_item_is_declined(self):
         session, ctx = self.open({'turns': [[

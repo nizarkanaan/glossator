@@ -27,7 +27,7 @@ def request(source='crossref', tool='research_search'):
 
 
 def decide(document, req):
-    return scope.decide(document, approval_for(document), req, workspace_roots={}, now=NOW)
+    return scope.decide(document, approval_for(document), req, now=NOW)
 
 
 class ValidateTests(unittest.TestCase):
@@ -79,7 +79,7 @@ class DecideTests(unittest.TestCase):
 
     def test_unapproved_scope_still_asks_for_approval(self):
         document = research_scope({'crossref': 'allow'})
-        result = scope.decide(document, None, request(), workspace_roots={}, now=NOW)
+        result = scope.decide(document, None, request(), now=NOW)
         self.assertEqual(result['ask']['reason'], 'scope_unapproved')
 
 
@@ -88,7 +88,7 @@ class AmendTests(unittest.TestCase):
         document = research_scope({'unpaywall': 'ask', 'crossref': 'allow'})
         approval = approval_for(document)
         req = request('unpaywall', 'research_fulltext')
-        asked = scope.decide(document, approval, req, workspace_roots={}, now=NOW)['ask']
+        asked = scope.decide(document, approval, req, now=NOW)['ask']
         outcome = scope.apply_answer(document, approval, dict(asked, ask_id='a1'),
                                      {'ask_id': 'a1', 'request_digest': asked['request_digest'],
                                       'decision': 'add_to_scope', 'scope_digest': asked['patched_scope_digest']},
@@ -96,7 +96,7 @@ class AmendTests(unittest.TestCase):
         self.assertEqual(outcome['change'], 'amended')
         self.assertEqual(outcome['scope']['research']['sources'], {'unpaywall': 'allow', 'crossref': 'allow'})
         self.assertEqual(outcome['scope']['version'], document['version'] + 1)
-        self.assertEqual(scope.decide(outcome['scope'], outcome['approval'], req, workspace_roots={},
+        self.assertEqual(scope.decide(outcome['scope'], outcome['approval'], req,
                                       now=NOW)['decision'], 'allow')
 
     def test_patches_never_turn_on_an_off_source(self):
@@ -112,16 +112,13 @@ class DefaultTests(unittest.TestCase):
     def test_defaults_allow_every_usable_source(self):
         expected = {'semantic_scholar': 'allow', 'openalex': 'allow', 'arxiv': 'allow', 'crossref': 'allow',
                     'unpaywall': 'off', 'fulltext': 'ask'}  # Open-access full text asks first.
-        project = scope.project_default('p1', research_sources=USABLE)
-        self.assertEqual(project['research'], {'sources': expected})
-        task = {'id': 't1', 'token_budget': 1000}
-        self.assertEqual(scope.default(task, ['p1'], research_sources=USABLE)['research'], {'sources': expected})
-        self.assertNotIn('research', scope.project_default('p1'))
-        self.assertNotIn('research', scope.default(task, ['p1']))
+        self.assertEqual(scope.research_default(research_sources=USABLE)['research'], {'sources': expected})
+        self.assertEqual(scope.research_block(None), None)  # Research sources not in this build: no key.
+        self.assertEqual(scope.research_block({}), {'sources': {}})
 
     def test_research_default_has_no_project_files_commands_or_network(self):
         document = scope.research_default(research_sources=USABLE)
-        self.assertIs(scope.validate(document, project_ids=[]), document)
+        self.assertIs(scope.validate(document), document)
         self.assertEqual(document['projects'], [])
         self.assertEqual(document['commands'], {'workspace': 'deny', 'allow': [], 'deny': []})
         self.assertEqual(document['network'], {'default': 'deny', 'allow_hosts': [], 'deny_hosts': []})
@@ -137,7 +134,7 @@ class DefaultTests(unittest.TestCase):
         approval = approval_for(document)
         command = {'category': 'command', 'argv': ['ls'], 'command': None, 'cwd': '.', 'sandbox': 'workspace',
                    'network': False, 'project_id': None}
-        self.assertEqual(scope.decide(document, approval, command, workspace_roots={}, now=NOW)['decision'], 'deny')
+        self.assertEqual(scope.decide(document, approval, command, now=NOW)['decision'], 'deny')
 
 
 class AuditTests(unittest.TestCase):

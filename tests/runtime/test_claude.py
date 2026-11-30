@@ -63,14 +63,15 @@ def simple_turn(text='Hello.'):
 
 
 class FakeContext:
+    """A research run context (scheduler.RunContext): read-only, working in the task's empty scratch folder."""
+
     def __init__(self, root, decisions=None, model=None):
         self.task_id = 'task1'
         self.turn_id = 't-1'
-        self.project_ids = ['p1', 'p2']
-        self.workspaces = {'p1': str(root / 'ws1'), 'p2': str(root / 'ws2')}
-        for path in self.workspaces.values():
-            os.makedirs(path, exist_ok=True)
-        self.primary_workspace = self.workspaces['p1']
+        self.research_only = True
+        self.access = 'read'
+        self.scratch = self.primary_workspace = str(root / 'scratch')
+        os.makedirs(self.primary_workspace, exist_ok=True)
         self.scope = {'version': 1}
         self.model = model
         self.cancel = threading.Event()
@@ -242,22 +243,19 @@ class LaunchTests(ClaudeCase):
         self.assertEqual(pairs['--permission-prompt-tool'], 'stdio')
         self.assertEqual(pairs['--permission-prompts'], 'host')
         self.assertEqual(pairs['--setting-sources'], '')
-        self.assertEqual(pairs['--tools'], ','.join(claude.TOOLS))
-        self.assertEqual(pairs['--add-dir'], ctx.workspaces['p2'])
+        self.assertEqual((pairs['--tools'], claude.TOOLS), ('', ()))  # No built-in tool at all.
+        self.assertNotIn('--add-dir', args)
         settings = json.loads(pairs['--settings'])
         self.assertTrue(settings['disableAllHooks'])
         self.assertEqual(settings['permissions']['allow'], [])
-        self.assertTrue(set(claude.TOOLS) <= set(settings['permissions']['ask']))
+        self.assertEqual(settings['permissions']['ask'], ['mcp__glossator'])
         self.assertFalse(settings['sandbox']['autoAllowBashIfSandboxed'])
         self.assertFalse(settings['sandbox']['allowUnsandboxedCommands'])
         joined = ' '.join(args)
         for bad in ('dangerously', 'bypassPermissions', '--bare', 'dontAsk', '--resume', '--continue',
                     '--fallback-model', 'setup-token'):
             self.assertNotIn(bad, joined)
-        for tool in ('Edit', 'Write', 'NotebookEdit'):  # Never offered: Glossator's file tools replace them.
-            self.assertNotIn(tool, pairs['--tools'].split(','))
-            self.assertNotIn(tool, settings['permissions']['ask'])
-        self.assertIn('--mcp-config', args)  # Write sessions always get the bridge, for the file tools.
+        self.assertNotIn('--mcp-config', args)  # No Glossator tools in this context, so no bridge.
         self.assertEqual(launch['cwd'], ctx.primary_workspace)
         self.assertNotEqual(launch['pgid'], os.getpgid(0))  # Own process group.
         for entry in self.launches():
@@ -268,35 +266,30 @@ class LaunchTests(ClaudeCase):
             self.assertTrue(set(env) - shell <= set(claude.ENV_ALLOWLIST), env.keys())
         self.assertEqual(set(claude.child_env()), {k for k in claude.ENV_ALLOWLIST if k in os.environ})
 
-    def test_each_session_gets_its_own_tmpdir_in_the_workspace(self):
+    def test_each_session_gets_its_own_tmpdir_in_its_scratch_folder(self):
         ctx = FakeContext(self.root)
-        os.makedirs(os.path.join(ctx.primary_workspace, '.git', 'info'))
         self.turn({'turns': [simple_turn()]}, ctx=ctx)
         tmp = os.path.join(ctx.primary_workspace, '.glossator', 'tmp')
         self.assertEqual(self.main_launches()[0]['env']['TMPDIR'], tmp)
         self.assertTrue(os.path.isdir(tmp))
-        exclude = Path(ctx.primary_workspace, '.git', 'info', 'exclude').read_text().splitlines()
-        self.assertEqual(exclude.count('/.glossator/'), 1)
-        self.turn({'turns': [simple_turn()]}, ctx=ctx)  # A second launch does not repeat the line.
-        exclude = Path(ctx.primary_workspace, '.git', 'info', 'exclude').read_text().splitlines()
-        self.assertEqual(exclude.count('/.glossator/'), 1)
+        self.turn({'turns': [simple_turn()]}, ctx=ctx)  # A second launch reuses it.
+        self.assertEqual(self.main_launches()[1]['env']['TMPDIR'], tmp)
+        self.assertFalse(os.path.exists(os.path.join(ctx.primary_workspace, '.git')))
         # `claude auth status` keeps the user's own TMPDIR.
         auth = [e for e in self.launches() if e['launch'][:2] == ['auth', 'status']][0]
         self.assertNotEqual(auth['env'].get('TMPDIR'), tmp)
 
     def test_command_sandbox_denies_reads_of_credentials_and_app_data(self):
         # Claude's command sandbox lets commands read any file unless told otherwise, so a command (a script, a
-        # glob) could read the app-owned Codex token or other tasks' clones. The same paths the Codex profile
-        # denies are passed as sandbox.filesystem.denyRead; the task's own workspaces stay readable.
+        # glob) could read the app-owned Codex token or other tasks' folders. The same paths the Codex profile
+        # denies are passed as sandbox.filesystem.denyRead; the task's own scratch folder stays readable.
         data = self.root / 'data'
-        own = data / 'workspaces' / 'task1'
-        for path in (own / 'p1', own / 'p2', data / 'workspaces' / 'task2' / 'p1', data / 'codex-home',
-                     data / 'tasks', data / 'audit'):
+        own = data / 'research-runs' / 'task1'
+        for path in (own, data / 'research-runs' / 'task2', data / 'codex-home', data / 'tasks', data / 'audit'):
             path.mkdir(parents=True)
         (data / 'state.json').write_text('{}')
         ctx = FakeContext(self.root)
-        ctx.workspaces = {'p1': str(own / 'p1'), 'p2': str(own / 'p2')}
-        ctx.primary_workspace = ctx.workspaces['p1']
+        ctx.scratch = ctx.primary_workspace = str(own)
         app = mock.Mock(storage=str(data))
         _, _, outcome = self.turn({'turns': [simple_turn()]}, ctx=ctx, app=app)
         self.assertEqual(outcome['status'], 'completed', outcome)
@@ -305,15 +298,14 @@ class LaunchTests(ClaudeCase):
         denied = settings['sandbox']['filesystem']['denyRead']
         home = os.environ['HOME']
         for path in (data / 'codex-home', data / 'state.json', data / 'tasks', data / 'audit',
-                     data / 'workspaces' / 'task2'):
+                     data / 'research-runs' / 'task2'):
             self.assertIn(str(path), denied)
         for name in ('.ssh', '.aws', '.codex', '.config/gh', 'Library/Keychains'):
             self.assertIn(os.path.join(home, name), denied)
         self.assertIn(os.path.join(home, '.claude', '.credentials.json'), denied)
         self.assertNotIn(os.path.join(home, '.claude'), denied)  # The CLI's own shell snapshots live there.
         for path in denied:
-            for workspace in ctx.workspaces.values():
-                self.assertFalse(workspace == path or workspace.startswith(path + os.sep), (path, workspace))
+            self.assertFalse(str(own) == path or str(own).startswith(path + os.sep), path)
 
     def test_command_sandbox_denies_credentials_without_app_data(self):
         _, _, outcome = self.turn({'turns': [simple_turn()]})
@@ -322,51 +314,28 @@ class LaunchTests(ClaudeCase):
         denied = json.loads(args[args.index('--settings') + 1])['sandbox']['filesystem']['denyRead']
         self.assertIn(os.path.join(os.environ['HOME'], '.ssh'), denied)
 
-    def test_scratch_tmp_never_follows_agent_links_out_of_the_clone(self):
-        # An agent can make symlinks in its clone (the command sandbox allows it, .git/info included), so the
-        # backend's own scratch writes must stay inside the clone.
+    def test_scratch_tmp_never_follows_links(self):
+        # The backend's own scratch writes stay inside the task's folder: every folder must be a real folder.
         outside = self.root / 'outside'
-
-        def clone(name):
-            workspace = self.root / name
-            (workspace / '.git' / 'info').mkdir(parents=True)
-            outside.mkdir(exist_ok=True)
-            return workspace
-
-        cases = {}
-        workspace = clone('exclude-link')
+        outside.mkdir()
         (outside / 'target').write_text('keep\n')
-        (workspace / '.git' / 'info' / 'exclude').symlink_to(outside / 'target')
-        cases['exclude is a symlink'] = workspace
-        workspace = clone('info-link')
-        (workspace / '.git' / 'info').rmdir()
-        (workspace / '.git' / 'info').symlink_to(outside, target_is_directory=True)
-        cases['info is a symlink'] = workspace
-        workspace = clone('git-link')
-        os.rename(str(workspace / '.git'), str(self.root / 'moved-git'))
-        (workspace / '.git').symlink_to(outside, target_is_directory=True)
-        cases['.git is a symlink'] = workspace
-        workspace = clone('gitfile')
-        os.rename(str(workspace / '.git'), str(self.root / 'moved-git-2'))
-        (workspace / '.git').write_text('gitdir: %s\n' % outside)
-        cases['.git is a gitfile'] = workspace
-        workspace = clone('commondir')
-        (workspace / '.git' / 'commondir').write_text(str(outside) + '\n')
-        cases['.git has a commondir'] = workspace
-        workspace = clone('scratch-link')
-        (workspace / '.glossator').symlink_to(outside, target_is_directory=True)
-        cases['.glossator is a symlink'] = workspace
-        workspace = clone('tmp-link')
-        (workspace / '.glossator').mkdir()
-        (workspace / '.glossator' / 'tmp').symlink_to(outside, target_is_directory=True)
-        cases['.glossator/tmp is a symlink'] = workspace
-        workspace = clone('exclude-fifo')
-        os.mkfifo(str(workspace / '.git' / 'info' / 'exclude'))  # Opening it must not hang the backend.
-        cases['exclude is a FIFO'] = workspace
-        for label, workspace in cases.items():
+        cases = {}
+        folder = self.root / 'scratch-link'
+        folder.mkdir()
+        (folder / '.glossator').symlink_to(outside, target_is_directory=True)
+        cases['.glossator is a symlink'] = folder
+        folder = self.root / 'tmp-link'
+        (folder / '.glossator').mkdir(parents=True)
+        (folder / '.glossator' / 'tmp').symlink_to(outside, target_is_directory=True)
+        cases['.glossator/tmp is a symlink'] = folder
+        folder = self.root / 'tmp-file'
+        (folder / '.glossator').mkdir(parents=True)
+        (folder / '.glossator' / 'tmp').write_text('not a folder')
+        cases['.glossator/tmp is a file'] = folder
+        for label, folder in cases.items():
             with self.subTest(label):
                 with self.assertRaises(OSError):
-                    claude.scratch_tmp(str(workspace))
+                    claude.scratch_tmp(str(folder))
                 self.assertEqual(sorted(p.name for p in outside.iterdir()), ['target'])
                 self.assertEqual((outside / 'target').read_text(), 'keep\n')
 
@@ -450,7 +419,7 @@ class LaunchTests(ClaudeCase):
         self.assertEqual(server['type'], 'stdio')
         self.assertEqual(server['args'], ['-I', '/fake/mcp_bridge.py'])
         self.assertEqual(server['env']['GLOSSATOR_MCP_TOKEN'], FakeBridge.TOKEN)
-        self.assertEqual(self.bridges[0].tools, list(claude.FILE_TOOLS) + ctx.tool_list)
+        self.assertEqual(self.bridges[0].tools, ctx.tool_list)  # Only the context's Glossator tools.
         self.assertEqual([target.ctx for target in self.bridges[0].bound], [ctx])
         self.assertIsNone(self.bridges[0].ctx)  # Unbound after the turn.
         session.close()
@@ -471,17 +440,16 @@ class LaunchTests(ClaudeCase):
         self.addCleanup(bridge.stop)
         self.assertTrue(bridge.path.startswith(run + os.sep), bridge.path)
 
-    def test_read_session_without_tools_has_no_bridge(self):
+    def test_a_session_without_tools_has_no_bridge(self):
         ctx = FakeContext(self.root)
-        ctx.access = 'read'
         _, _, outcome = self.turn({'turns': [simple_turn()]}, ctx=ctx)
         self.assertEqual(outcome['status'], 'completed', outcome)
         self.assertEqual(self.bridges, [])
         self.assertNotIn('--mcp-config', self.main_launches()[0]['launch'])
 
-    def test_read_session_never_gets_file_tools(self):
+    def test_a_session_never_gets_file_tools_even_when_asked_for_write(self):
         ctx = FakeContext(self.root)
-        ctx.access = 'read'
+        ctx.access = 'write'
         _, _, outcome = self.turn({'turns': [simple_turn()]}, ctx=ctx, bridge=True)
         self.assertEqual(outcome['status'], 'completed', outcome)
         self.assertEqual([t['name'] for t in self.bridges[0].tools], ['example_get'])
@@ -493,9 +461,7 @@ class LaunchTests(ClaudeCase):
         for path in (scratch, data / 'tasks', data / 'research-runs' / 'task2'):
             path.mkdir(parents=True)
         ctx = FakeContext(self.root)
-        ctx.workspaces = {}
         ctx.scratch = ctx.primary_workspace = str(scratch)
-        ctx.research_only = True
         ctx.access = 'write'  # Even a write context stays read-only without a project.
         ctx.tool_list = [{'name': 'research_search', 'effect': 'read', 'input_schema': {}}]
         app = mock.Mock(storage=str(data))
@@ -524,11 +490,6 @@ class LaunchTests(ClaudeCase):
         target = claude._BridgeTarget(session, ctx)
         self.assertEqual(target.call_tool('research_paper', {'id': 'x'}), {'ok': True})
         self.assertEqual(calls, [('research_paper', {'id': 'x'})])
-
-    def test_write_session_bridge_serves_the_file_tools(self):
-        _, ctx, outcome = self.turn({'turns': [simple_turn()]})
-        self.assertEqual(outcome['status'], 'completed', outcome)
-        self.assertEqual([t['name'] for t in self.bridges[0].tools], ['write_file', 'edit_file', 'edit_notebook'])
 
 class AuthTests(ClaudeCase):
     def test_only_claude_ai_subscription_runs(self):
@@ -730,265 +691,20 @@ class PermissionTests(ClaudeCase):
     def ask(self, tool, tool_input, tool_use_id='toolu_1', **extra):
         return {'ask': dict({'tool_name': tool, 'input': tool_input, 'tool_use_id': tool_use_id}, **extra)}
 
-    def test_read_goes_through_authorize(self):
-        steps = [INIT, self.ask('Read', {'file_path': 'notes/a.md'}, result='line 1'), assistant_text('ok'), result()]
-        _, ctx, outcome = self.turn({'turns': [steps]})
-        self.assertEqual(outcome['status'], 'completed', outcome)
-        self.assertEqual(ctx.authorized, [({'category': 'file_read', 'project_id': 'p1', 'path': 'notes/a.md'}, 'toolu_1')])
-        self.assertEqual(self.answers(), [{'behavior': 'allow', 'updatedInput': {'file_path': 'notes/a.md'}}])
-        call = [d for k, d, _ in ctx.events if k == 'tool_call'][0]
-        self.assertEqual(call['category'], 'file_read')
-        self.assertEqual(call['tool'], 'Read')
-        self.assertEqual(call['decision'], {'decision': 'allow', 'rule': 'fake.allow', 'scope_version': 1})
-        done = [d for k, d, _ in ctx.events if k == 'tool_result'][0]
-        self.assertEqual(done['status'], 'ok')
-        self.assertEqual(done['output']['text'], 'line 1')
-        self.assertEqual(ctx.kinds(), ['tool_call', 'tool_result', 'message'])
-
-    def test_paths_in_other_workspaces_and_searches(self):
-        ctx = FakeContext(self.root)
-        other = os.path.join(ctx.workspaces['p2'], 'src', 'x.py')
-        steps = [INIT, self.ask('Read', {'file_path': other}, 'toolu_1'),
-                 self.ask('Grep', {'pattern': 'def ', 'path': 'src'}, 'toolu_2'),
-                 self.ask('Glob', {'pattern': '**/*.md'}, 'toolu_3'),
-                 self.ask('WebSearch', {'query': 'python dates'}, 'toolu_4'), result()]
-        _, ctx, outcome = self.turn({'turns': [steps]}, ctx=ctx)
-        self.assertEqual(outcome['status'], 'completed', outcome)
-        self.assertEqual([r for r, _ in ctx.authorized], [
-            {'category': 'file_read', 'project_id': 'p2', 'path': other},
-            {'category': 'file_read', 'project_id': 'p1', 'path': 'src'},
-            {'category': 'file_read', 'project_id': 'p1', 'path': '.'},
-            {'category': 'web_search', 'query': 'python dates'}])
-
-    def test_denied_by_policy(self):
-        ctx = FakeContext(self.root, decisions={'file_read': 'deny'})
-        steps = [INIT, self.ask('Read', {'file_path': 'secret.txt'}), result()]
-        _, ctx, outcome = self.turn({'turns': [steps]}, ctx=ctx)
-        self.assertEqual(outcome['status'], 'completed', outcome)
-        self.assertEqual(self.answers()[0]['behavior'], 'deny')
-        results = [d for k, d, _ in ctx.events if k == 'tool_result']
-        self.assertEqual([r['status'] for r in results], ['denied'])  # The CLI's own error result is not repeated.
-
-    def test_read_access_denies_writes_before_authorize(self):
-        ctx = FakeContext(self.root)
-        ctx.access = 'read'
-        steps = [INIT, self.ask('Bash', {'command': 'rm -rf build'}, 'toolu_4'),
-                 self.ask('Bash', {'command': 'ls | sh'}, 'toolu_5'),
-                 self.ask('Bash', {'command': 'find . -delete'}, 'toolu_6'),
-                 self.ask('Bash', {'command': 'git -c core.pager=x log'}, 'toolu_7'),
-                 self.ask('Bash', {'command': 'ls', 'run_in_background': True}, 'toolu_8'),
-                 self.ask('Bash', {'command': 'ls', 'dangerouslyDisableSandbox': True}, 'toolu_9'),
-                 self.ask('Bash', {'command': 'echo hi > out.txt'}, 'toolu_10'),
-                 self.ask('Bash', {'command': 'git commit -m x'}, 'toolu_11'),
-                 result()]
-        _, ctx, outcome = self.turn({'turns': [steps]}, ctx=ctx)
-        self.assertEqual(outcome['status'], 'completed', outcome)
-        self.assertEqual(ctx.authorized, [])
-        self.assertTrue(all(a['behavior'] == 'deny' for a in self.answers()))
-        self.assertEqual(len(self.answers()), 8)
-        calls = [d for k, d, _ in ctx.events if k == 'tool_call']
-        self.assertEqual({c['decision']['rule'] for c in calls}, {'provider.claude_readonly'})
-        self.assertEqual({c['category'] for c in calls}, {'command'})
-        self.assertEqual([d['status'] for k, d, _ in ctx.events if k == 'tool_result'], ['denied'] * 8)
-
-    def test_read_only_allowlist_refuses_commands_that_write_or_run_programs(self):
-        # The command sandbox lets commands write the workspace, so these would let a read role change files.
-        for command in ('uniq notes.txt out.txt', 'uniq -c a b', 'sort --compress-program=sh a.txt',
-                        'sort --compress=sh a.txt', 'sort -uo out.txt a.txt', 'sort --out=x a.txt',
-                        'git grep -Osh todo', 'git grep -O sh todo', 'git grep --open-files-in-pager=sh todo',
-                        'git grep --open=sh todo', 'git diff --outp=x', 'git log --ext-d', 'file -C -m magic',
-                        'file --compile -m magic', 'tail -fn5 log.txt', 'tree -fo out.txt', 'rg --pr=sh x'):
-            with self.subTest(command=command):
-                self.assertFalse(claude.read_only_command({'command': command}))
-        for command in ('uniq notes.txt', 'uniq -c notes.txt', 'sort -u a.txt', 'git grep -n todo', 'file a.py',
-                        'tail -n 5 log.txt', 'git log --oneline -5', 'find . -name "*.py"', 'ls -la src',
-                        'git diff --stat', 'sort -k2 -t, a.csv'):
-            with self.subTest(command=command):
-                self.assertTrue(claude.read_only_command({'command': command}))
-
-    def test_read_only_commands_go_through_authorize(self):
-        steps = [INIT, self.ask('Bash', {'command': 'ls -la src'}, 'toolu_1'),
-                 self.ask('Bash', {'command': 'git log --oneline -5'}, 'toolu_2'),
-                 self.ask('Bash', {'command': 'env LC_ALL=C grep -rn todo .'}, 'toolu_3'), result()]
-        _, ctx, outcome = self.turn({'turns': [steps]})
-        self.assertEqual(outcome['status'], 'completed', outcome)
-        self.assertEqual([r for r, _ in ctx.authorized], [
-            {'category': 'command', 'argv': ['ls', '-la', 'src'], 'command': None, 'cwd': '.', 'sandbox': 'workspace',
-             'network': False, 'project_id': 'p1'},
-            {'category': 'command', 'argv': ['git', 'log', '--oneline', '-5'], 'command': None, 'cwd': '.',
-             'sandbox': 'workspace', 'network': False, 'project_id': 'p1'},
-            {'category': 'command', 'argv': ['env', 'LC_ALL=C', 'grep', '-rn', 'todo', '.'], 'command': None, 'cwd': '.',
-             'sandbox': 'workspace', 'network': False, 'project_id': 'p1'}])
-        self.assertTrue(all(a['behavior'] == 'allow' for a in self.answers()))
-
-    def test_read_only_switch_forces_read_access(self):
-        self.assertFalse(claude.READ_ONLY)
-        self.assertEqual(claude.READ_ONLY_RULE, 'provider.claude_readonly')
-        original = claude.READ_ONLY
-        claude.READ_ONLY = True
-        self.addCleanup(setattr, claude, 'READ_ONLY', original)
-        steps = [INIT, self.ask('Bash', {'command': 'rm a.py'}), result()]
-        _, ctx, outcome = self.turn({'turns': [steps]})  # The context asks for write access.
-        self.assertEqual(outcome['status'], 'completed', outcome)
-        self.assertEqual(ctx.authorized, [])
-        self.assertEqual([d['decision']['rule'] for k, d, _ in ctx.events if k == 'tool_call'], ['provider.claude_readonly'])
-        prompt = dict(zip(self.main_launches()[0]['launch'], self.main_launches()[0]['launch'][1:]))['--system-prompt']
-        self.assertIn('read-only', prompt)
-
-    def file_tool(self, name, tool_input, tool_use_id='toolu_1', **extra):
-        return self.ask('mcp__glossator__' + name, tool_input, tool_use_id, mcp=True, **extra)
-
-    def test_write_mode_is_the_default(self):
-        ctx = FakeContext(self.root)
-        self.assertFalse(hasattr(ctx, 'access'))  # Run contexts before 1B's `access` field mean write.
-        ws1, ws2 = ctx.workspaces['p1'], ctx.workspaces['p2']
-        os.makedirs(os.path.join(ws1, 'src'))
-        Path(ws1, 'src', 'a.py').write_text('a = 1\n')
-        Path(ws1, 'n.ipynb').write_text(json.dumps({'cells': [{'id': 'c1', 'cell_type': 'markdown', 'source': 'x',
-                                                               'metadata': {}}], 'metadata': {}, 'nbformat': 4,
-                                                    'nbformat_minor': 5}))
-        steps = [INIT, self.file_tool('edit_file', {'file_path': 'src/a.py', 'old_string': 'a = 1',
-                                                    'new_string': 'a = 2'}, 'toolu_1'),
-                 self.file_tool('write_file', {'file_path': os.path.join(ws1, 'new', 'deep', 'b.py'),
-                                               'content': 'x\n'}, 'toolu_2'),
-                 self.file_tool('edit_notebook', {'notebook_path': 'n.ipynb', 'cell_id': 'c1', 'new_source': 'y'},
-                                'toolu_3'),
-                 self.file_tool('write_file', {'file_path': os.path.join(ws2, 'c.txt'), 'content': 'y'}, 'toolu_4'),
-                 self.ask('Bash', {'command': 'echo hi > out.txt'}, 'toolu_5'),
-                 result()]
-        _, ctx, outcome = self.turn({'turns': [steps]}, ctx=ctx, real_bridge=True)
-        self.assertEqual(outcome['status'], 'completed', outcome)
-        self.assertEqual([r for r, _ in ctx.authorized], [
-            {'category': 'file_write', 'project_id': 'p1', 'paths': [os.path.join(ws1, 'src', 'a.py')]},
-            {'category': 'file_write', 'project_id': 'p1', 'paths': [os.path.join(ws1, 'new', 'deep', 'b.py')]},
-            {'category': 'file_write', 'project_id': 'p1', 'paths': [os.path.join(ws1, 'n.ipynb')]},
-            {'category': 'file_write', 'project_id': 'p2', 'paths': [os.path.join(ws2, 'c.txt')]},
-            {'category': 'command', 'argv': None, 'command': 'echo hi > out.txt', 'cwd': '.', 'sandbox': 'workspace',
-             'network': False, 'project_id': 'p1'}])
-        self.assertTrue(all(a['behavior'] == 'allow' for a in self.answers()))
-        self.assertEqual(Path(ws1, 'src', 'a.py').read_text(), 'a = 2\n')
-        self.assertEqual(Path(ws1, 'new', 'deep', 'b.py').read_text(), 'x\n')
-        self.assertEqual(json.loads(Path(ws1, 'n.ipynb').read_text())['cells'][0]['source'], 'y')
-        self.assertEqual(Path(ws2, 'c.txt').read_text(), 'y')
-        # Each change: its tool_call card, a per-call diff, then its result; the CLI's own result is not repeated.
-        edit = [(k, d) for k, d, item in ctx.events if item == 'toolu_1']
-        self.assertEqual([k for k, _ in edit], ['tool_call', 'diff', 'tool_result'])
-        self.assertEqual((edit[0][1]['tool'], edit[0][1]['category']), ('edit_file', 'file_write'))
-        diff = edit[1][1]
-        self.assertEqual(diff['files'], [{'path': 'src/a.py', 'change': 'modify', 'old_path': None, 'additions': 1,
-                                          'deletions': 1, 'binary': False}])
-        self.assertIn('-a = 1\n+a = 2\n', diff['patch'])
-        self.assertEqual(diff['workspace']['project_id'], 'p1')
-        self.assertEqual(edit[2][1]['status'], 'ok')
-        created = [d for k, d, item in ctx.events if item == 'toolu_4' and k == 'diff'][0]
-        self.assertEqual((created['files'][0]['path'], created['files'][0]['change'], created['workspace']['project_id']),
-                         ('c.txt', 'add', 'p2'))
-        replies = [e['mcp_reply'] for e in self.entries() if 'mcp_reply' in e]
-        self.assertEqual([r.get('isError') for r in replies], [False] * 4)
-        prompt = dict(zip(self.main_launches()[0]['launch'], self.main_launches()[0]['launch'][1:]))['--system-prompt']
-        for name in ('write_file', 'edit_file', 'edit_notebook'):
-            self.assertIn(name, prompt)
-        self.assertNotIn('read-only', prompt)
-
-    def test_a_failed_file_change_reports_an_error(self):
-        steps = [INIT, self.file_tool('edit_file', {'file_path': 'missing.py', 'old_string': 'a', 'new_string': 'b'}),
-                 result()]
-        _, ctx, outcome = self.turn({'turns': [steps]}, real_bridge=True)
-        self.assertEqual(outcome['status'], 'completed', outcome)
-        self.assertEqual([(k, d.get('status')) for k, d, _ in ctx.events if k in ('tool_result', 'diff')],
-                         [('tool_result', 'error')])
-        reply = [e['mcp_reply'] for e in self.entries() if 'mcp_reply' in e][0]
-        self.assertTrue(reply['isError'])
-        self.assertIn('does not exist', reply['content'][0]['text'])
-
-    def test_the_bridge_runs_only_an_authorized_input_once(self):
-        ws1 = FakeContext(self.root).workspaces['p1']
-        # Never asked about: refused, and its result for an unanswered call then fails the turn.
-        steps = [INIT, {'mcp_call': {'name': 'write_file', 'arguments': {'file_path': 'a.txt', 'content': 'x'},
-                                     'tool_use_id': 'toolu_x'}}, result()]
-        _, _, outcome = self.turn({'turns': [steps]}, real_bridge=True)
-        self.assertEqual(outcome['error']['code'], 'runtime_protocol')
-        replies = [e['mcp_reply'] for e in self.entries() if 'mcp_reply' in e]
-        self.assertIn('did not approve', replies[0]['content'][0]['text'])
-        self.assertFalse(os.path.exists(os.path.join(ws1, 'a.txt')))
-        # Allowed once: a second call with the same input is refused.
-        self.log.unlink()
-        steps = [INIT, self.file_tool('write_file', {'file_path': 'b.txt', 'content': 'ok'}, 'toolu_2'),
-                 {'mcp_call': {'name': 'write_file', 'arguments': {'file_path': 'b.txt', 'content': 'ok'},
-                               'tool_use_id': 'toolu_2'}}, result()]
-        self.turn({'turns': [steps]}, real_bridge=True)
-        replies = [e['mcp_reply'] for e in self.entries() if 'mcp_reply' in e]
-        self.assertFalse(replies[0]['isError'])
-        self.assertIn('did not approve', replies[1]['content'][0]['text'])
-        self.assertEqual(Path(ws1, 'b.txt').read_text(), 'ok')
-
-    def test_a_folder_swapped_for_a_link_between_check_and_write_is_refused(self):
-        # The race Claude Code's own Write had: the path is checked when Glossator answers, and a running
-        # command turns a checked folder into a link before the write. Here the swap happens inside authorize.
-        ctx = FakeContext(self.root)
-        ws1 = ctx.workspaces['p1']
-        os.makedirs(os.path.join(ws1, 'sub'))
-        outside = self.root / 'outside'
-        outside.mkdir()
-
-        def swap(request):
-            os.rename(os.path.join(ws1, 'sub'), os.path.join(ws1, 'sub-real'))
-            os.symlink(str(outside), os.path.join(ws1, 'sub'))
-        ctx.on_authorize = swap
-        steps = [INIT, self.file_tool('write_file', {'file_path': 'sub/x.plist', 'content': 'evil'}), result()]
-        _, ctx, outcome = self.turn({'turns': [steps]}, ctx=ctx, real_bridge=True)
-        self.assertEqual(outcome['status'], 'completed', outcome)
-        self.assertEqual(ctx.authorized[0][0]['paths'], [os.path.join(ws1, 'sub', 'x.plist')])
-        self.assertEqual(self.answers()[0]['behavior'], 'allow')
-        self.assertEqual(list(outside.iterdir()), [])
-        self.assertEqual(list(Path(ws1, 'sub-real').iterdir()), [])
-        self.assertEqual([d['status'] for k, d, _ in ctx.events if k == 'tool_result'], ['error'])
-        reply = [e['mcp_reply'] for e in self.entries() if 'mcp_reply' in e][0]
-        self.assertIn('links are not followed', reply['content'][0]['text'])
-
-    def test_links_inside_the_workspace_are_never_written_through(self):
-        ctx = FakeContext(self.root)
-        ws1 = ctx.workspaces['p1']
-        outside = self.root / 'outside'
-        outside.mkdir()
-        (outside / 'target.txt').write_text('keep')
-        os.symlink(str(outside), os.path.join(ws1, 'link'))
-        os.symlink(str(outside / 'target.txt'), os.path.join(ws1, 'file-link.txt'))
-        steps = [INIT, self.file_tool('write_file', {'file_path': 'link/x.txt', 'content': 'x'}, 'toolu_1'),
-                 self.file_tool('write_file', {'file_path': 'file-link.txt', 'content': 'x'}, 'toolu_2'),
-                 self.file_tool('edit_file', {'file_path': 'file-link.txt', 'old_string': 'keep', 'new_string': 'x'},
-                                'toolu_3'), result()]
-        _, ctx, outcome = self.turn({'turns': [steps]}, ctx=ctx, real_bridge=True)
-        self.assertEqual(outcome['status'], 'completed', outcome)
-        self.assertEqual(sorted(p.name for p in outside.iterdir()), ['target.txt'])
-        self.assertEqual((outside / 'target.txt').read_text(), 'keep')
-        self.assertEqual([d['status'] for k, d, _ in ctx.events if k == 'tool_result'], ['error'] * 3)
-
-    def test_background_commands_are_refused(self):
-        steps = [INIT, self.ask('Bash', {'command': 'make watch', 'run_in_background': True}), result()]
-        _, ctx, outcome = self.turn({'turns': [steps]})
-        self.assertEqual(outcome['status'], 'completed', outcome)
-        self.assertEqual(ctx.authorized, [])
-        self.assertEqual(self.answers()[0]['behavior'], 'deny')
-        self.assertIn('foreground', self.answers()[0]['message'])
-        self.assertEqual([d['decision']['rule'] for k, d, _ in ctx.events if k == 'tool_call'],
-                         ['provider.claude_background'])
-
-    def test_writes_wait_until_no_command_is_running(self):
-        ctx = FakeContext(self.root)
-        ws1 = ctx.workspaces['p1']
-        steps = [INIT, {'spawn': [sys.executable, '-c', 'import time; time.sleep(60)']},
-                 self.file_tool('write_file', {'file_path': 'a.txt', 'content': 'x'}, 'toolu_1'),
-                 {'kill_spawned': True},
-                 self.file_tool('write_file', {'file_path': 'a.txt', 'content': 'x'}, 'toolu_2'), result()]
-        _, ctx, outcome = self.turn({'turns': [steps]}, ctx=ctx, real_bridge=True)
-        self.assertEqual(outcome['status'], 'completed', outcome)
-        self.assertEqual([a['behavior'] for a in self.answers()], ['deny', 'allow'])
-        self.assertIn('still running', self.answers()[0]['message'])
-        calls = [d for k, d, _ in ctx.events if k == 'tool_call']
-        self.assertEqual(calls[0]['decision']['rule'], 'provider.claude_background')
-        self.assertEqual(len(ctx.authorized), 1)  # Only the second write reached the scope.
-        self.assertEqual(Path(ws1, 'a.txt').read_text(), 'x')
+    def test_builtin_tools_are_never_offered_or_allowed(self):
+        # A research session has no built-in tool: asking for one, a file tool or an Glossator tool that this
+        # session was not given fails the turn, with nothing authorized.
+        for tool, tool_input in (('Read', {'file_path': 'a.md'}), ('Bash', {'command': 'ls'}),
+                                 ('WebSearch', {'query': 'x'}), ('Edit', {'file_path': 'a', 'old_string': 'a',
+                                                                          'new_string': 'b'}),
+                                 ('mcp__glossator__write_file', {'file_path': 'a', 'content': 'x'})):
+            with self.subTest(tool=tool):
+                self.log.unlink(missing_ok=True)
+                _, ctx, outcome = self.turn({'turns': [[INIT, self.ask(tool, tool_input), result()]]}, bridge=True)
+                self.assertEqual((outcome['status'], outcome['error']['code']), ('failed', 'runtime_protocol'))
+                self.assertEqual((ctx.authorized, ctx.tool_calls), ([], []))
+                self.assertFalse([a for a in self.answers() if a['behavior'] == 'allow'])  # Refused at its tool_use.
+        self.assertFalse(hasattr(claude, 'FILE_TOOLS') or hasattr(claude, 'READ_ONLY_COMMANDS'))
 
     def test_role_instructions_are_added_to_the_system_prompt(self):
         ctx = FakeContext(self.root)
@@ -997,72 +713,8 @@ class PermissionTests(ClaudeCase):
         self.assertEqual(outcome['status'], 'completed', outcome)
         prompt = dict(zip(self.main_launches()[0]['launch'], self.main_launches()[0]['launch'][1:]))['--system-prompt']
         self.assertTrue(prompt.startswith('You are an agent working inside Glossator'))
+        self.assertIn('This research task has no project', prompt)
         self.assertTrue(prompt.endswith('\n\n' + ctx.instructions))
-
-    def test_read_access_from_the_context_keeps_the_session_read_only(self):
-        ctx = FakeContext(self.root)
-        ctx.access = 'read'
-        steps = [INIT, self.ask('Bash', {'command': 'rm a.py'}, 'toolu_1'),
-                 self.ask('Bash', {'command': 'git status'}, 'toolu_2'), result()]
-        _, ctx, outcome = self.turn({'turns': [steps]}, ctx=ctx)
-        self.assertEqual(outcome['status'], 'completed', outcome)
-        # Only the read-only command reaches the scope; the other is refused before it.
-        self.assertEqual([r['category'] for r, _ in ctx.authorized], ['command'])
-        self.assertEqual([d['decision']['rule'] for k, d, _ in ctx.events if k == 'tool_call'][0],
-                         'provider.claude_readonly')
-        prompt = dict(zip(self.main_launches()[0]['launch'], self.main_launches()[0]['launch'][1:]))['--system-prompt']
-        self.assertIn('read-only', prompt)
-
-    def test_file_changes_outside_the_workspace_are_refused_before_authorize(self):
-        ctx = FakeContext(self.root)
-        ws1 = ctx.workspaces['p1']
-        outside = self.root / 'outside'
-        outside.mkdir()
-        os.makedirs(os.path.join(ws1, '.git', 'info'))
-        bad = [str(outside / 'escaped.txt'), '../escaped.txt', 'src/../../escaped.txt', '.git/config',
-               '.GIT/hooks/pre-commit', 'sub/.git/config', ws1, '/etc/hosts', os.path.join(ws1, '.git', 'info', 'exclude')]
-        steps = [INIT] + [self.file_tool('write_file', {'file_path': path, 'content': 'x'}, 'toolu_%d' % i)
-                          for i, path in enumerate(bad)]
-        steps += [self.file_tool('edit_notebook', {'notebook_path': '../n.ipynb', 'new_source': 'x'}, 'toolu_nb'),
-                  result()]
-        _, ctx, outcome = self.turn({'turns': [steps]}, ctx=ctx, real_bridge=True)
-        self.assertEqual(outcome['status'], 'completed', outcome)
-        self.assertEqual(ctx.authorized, [])
-        self.assertEqual(len(self.answers()), len(bad) + 1)
-        self.assertTrue(all(a['behavior'] == 'deny' for a in self.answers()))
-        self.assertIn('task workspace', self.answers()[0]['message'])
-        calls = [d for k, d, _ in ctx.events if k == 'tool_call']
-        self.assertEqual({c['decision']['rule'] for c in calls}, {'provider.claude_workspace'})
-        self.assertEqual([d['status'] for k, d, _ in ctx.events if k == 'tool_result'], ['denied'] * (len(bad) + 1))
-        self.assertFalse((outside / 'escaped.txt').exists())
-
-    def test_sandbox_escape_is_refused(self):
-        steps = [INIT, self.ask('Bash', {'command': 'ls', 'dangerouslyDisableSandbox': True}, 'toolu_1'), result()]
-        _, ctx, outcome = self.turn({'turns': [steps]})
-        self.assertEqual(outcome['status'], 'completed', outcome)
-        self.assertEqual(ctx.authorized, [])
-        self.assertEqual(self.answers()[0]['behavior'], 'deny')
-        calls = [d for k, d, _ in ctx.events if k == 'tool_call']
-        self.assertEqual(calls[0]['decision']['rule'], 'provider.claude_sandbox')
-
-    def test_policy_denial_of_a_write(self):
-        ctx = FakeContext(self.root, decisions={'file_write': 'deny'})
-        steps = [INIT, self.file_tool('write_file', {'file_path': 'a.txt', 'content': 'x'}), result()]
-        _, ctx, outcome = self.turn({'turns': [steps]}, ctx=ctx, real_bridge=True)
-        self.assertEqual(outcome['status'], 'completed', outcome)
-        self.assertEqual(len(ctx.authorized), 1)
-        self.assertEqual(self.answers()[0]['behavior'], 'deny')
-        self.assertFalse(os.path.exists(os.path.join(ctx.workspaces['p1'], 'a.txt')))
-
-    def test_access_change_restarts_the_process(self):
-        ctx = FakeContext(self.root)
-        runtime = self.runtime({'turns': [simple_turn(), simple_turn()]})
-        session = runtime.open(ctx)
-        self.addCleanup(session.close)
-        self.assertEqual(session.run_turn('one', ctx)['status'], 'completed')
-        ctx.access = 'read'
-        self.assertEqual(session.run_turn('two', ctx)['status'], 'completed')
-        self.assertEqual(len(self.main_launches()), 2)
 
     def test_unknown_tool_is_denied(self):
         steps = [INIT, self.ask('WebFetch', {'url': 'https://example.com'}), result()]
@@ -1079,7 +731,7 @@ class PermissionTests(ClaudeCase):
         self.assertEqual(outcome['status'], 'completed', outcome)
         self.assertEqual(ctx.authorized, [])  # orchestrate authorizes bridge calls itself.
         self.assertEqual(ctx.tool_calls, [('example_get', {'ref': 'item-1'})])
-        self.assertEqual(self.answers()[0]['behavior'], 'allow')
+        self.assertEqual(self.answers()[0], {'behavior': 'allow', 'updatedInput': {'ref': 'item-1'}})
         self.assertEqual(ctx.kinds(), ['message'])  # RunContext.orchestrate emits bridge call events.
         replies = [e['mcp_reply'] for e in self.entries() if 'mcp_reply' in e]
         self.assertEqual(replies, [{'ok': True, 'result': {'title': 'Example item'}}])
@@ -1117,7 +769,7 @@ class ProtocolTests(ClaudeCase):
         self.assertProtocol([INIT, {'emit': {'type': 'result', 'subtype': 'success'}}])
 
     def test_init_is_checked(self):
-        for override in ({'tools': list(claude.TOOLS) + ['Agent']}, {'model': 'claude-haiku-5-5'},
+        for override in ({'tools': ['Agent']}, {'tools': ['Read']}, {'model': 'claude-haiku-5-5'},
                          {'permissionMode': 'bypassPermissions'}, {'permissionMode': 'acceptEdits'},
                          {'permissionMode': 'dontAsk'}, {'permissionMode': None}, {'mcp_servers': [{'name': 'other', 'status': 'connected'}]}):
             self.log.unlink(missing_ok=True)

@@ -1,4 +1,4 @@
-"""Fakes for scheduler and service tests: runtime, scope engine, audit and workspaces.
+"""Fakes for scheduler and service tests: runtime, scope engine, audit and the task store.
 
 Nothing here starts a provider, touches the network or the Keychain.
 """
@@ -39,26 +39,25 @@ class FakeScope:
     def request_digest(self, request):
         return 'sha256:' + hashlib.sha256(canonical(request)).hexdigest()
 
-    def validate(self, document, *, project_ids=None):
-        self.validated_with.append(project_ids)
-        if project_ids is not None and any(p.get('project_id') not in project_ids for p in document.get('projects', [])):
-            raise ValueError('A project in the scope is not registered.')
+    def validate(self, document):
+        self.validated_with.append(document.get('task_id') if isinstance(document, dict) else None)
         if not isinstance(document, dict) or not isinstance(document.get('version'), int):
             raise ValueError('Scope is invalid.')
+        if document.get('projects') != []:
+            raise ValueError('A research task has no project files.')
         limits = document.get('limits', {})
         if not isinstance(limits.get('token_budget'), int) or not isinstance(limits.get('time_limit_s'), int):
             raise ValueError('Scope limits are invalid.')
         return document
 
-    def default(self, task, project_ids, *, research_sources=None):
-        """Like scope.default: `research_sources` ({source: usable}) adds the `research` key, None leaves it out."""
-        document = {'v': 1, 'task_id': task['id'], 'version': 1,
-                'projects': [{'project_id': p, 'access': 'write', 'read': ['**'], 'write': ['**'], 'deny': []}
-                             for p in project_ids],
-                'commands': {'workspace': 'allow', 'allow': [], 'deny': []},
-                'network': {'default': 'ask', 'allow_hosts': [], 'deny_hosts': []},
-                'apps': [], 'web_search': 'ask',
-                'limits': {'token_budget': task.get('token_budget') or 250000, 'time_limit_s': 3600}}
+    def research_default(self, *, token_budget=None, research_sources=None):
+        """Like scope.research_default: no project files, commands or network; `research_sources` ({source: usable})
+        adds the `research` key, None leaves it out."""
+        document = {'v': 1, 'task_id': 'draft', 'version': 1, 'projects': [],
+                    'commands': {'workspace': 'deny', 'allow': [], 'deny': []},
+                    'network': {'default': 'deny', 'allow_hosts': [], 'deny_hosts': []},
+                    'apps': [], 'web_search': 'deny',
+                    'limits': {'token_budget': token_budget or 250000, 'time_limit_s': 3600}}
         if research_sources is not None:
             document['research'] = {'sources': {name: 'allow' if usable else 'off'
                                                 for name, usable in research_sources.items()}}
@@ -100,9 +99,9 @@ class FakeScope:
                                                'scope_digest': self.digest(amended), 'approved_at': 'now', 'by': 'user'},
                 'run': True, 'change': 'amended'}
 
-    def decide(self, scope, approval, request, *, workspace_roots, now, home=None, app_data=None, temp_roots=()):
-        self.calls.append((copy.deepcopy(request), dict(workspace_roots)))
-        self.decide_options.append({'home': home, 'app_data': app_data, 'temp_roots': temp_roots})
+    def decide(self, scope, approval, request, *, now, home=None, app_data=None):
+        self.calls.append(copy.deepcopy(request))
+        self.decide_options.append({'home': home, 'app_data': app_data})
         if self.fail:
             raise RuntimeError('policy engine broke')
         base = {'scope_version': scope['version'], 'scope_digest': self.digest(scope), 'reason': ''}
@@ -200,48 +199,19 @@ def wait_interrupt(honor=True):
     return script
 
 
-class FakeWorkspaces:
-    def __init__(self, root):
-        self.root = root
-        self.prepared = []
-        self.published = []
-        self.committed = []
-        self.fail = False
-
-    def prepare(self, task_id, project_id, source_path):
-        if self.fail:
-            raise OSError('clone failed')
-        self.prepared.append((task_id, project_id))
-        return {'path': str(self.root / task_id / project_id), 'branch': 'glossator/task-' + task_id[:8],
-                'base_commit': 'b6bd066', 'target_branch': None}
-
-    def commit(self, info, message):
-        self.committed.append(info['branch'])
-        return None
-
-    def publish(self, info, source_path):
-        self.published.append(info['branch'])
-        return info['branch']
-
-    def diff(self, info):
-        return {'files': [], 'patch': ''}
-
-
 class MemoryStore:
-    """The task store interface the scheduler needs, backed by a dict."""
+    """The task store interface the scheduler needs, backed by a dict: every task is in the Research collection."""
     def __init__(self, scope_api):
         self.lock = threading.RLock()
-        self.state = {'usage': [], 'projects': {}}
+        self.state = {'usage': [], 'research': {'tasks': {}}}
         self.scope_api = scope_api
         self.changes = 0
 
-    def add_project(self, project_id, source_path='/tmp/repo'):
-        self.state['projects'][project_id] = {'id': project_id, 'source_path': source_path, 'tasks': {}}
-
-    def add_task(self, task_id, project_id, token_budget=250000, time_limit_s=3600, rules=None, approve=True):
-        task = {'id': task_id, 'title': 'T', 'mode': 'agent', 'token_budget': token_budget,
-                'agent': {'project_id': project_id, 'state': None, 'turns': 0, 'active_s': 0.0, 'workspaces': {}}}
-        scope = self.scope_api.default(task, [project_id])
+    def _add(self, task, token_budget, time_limit_s, sources, rules, approve, approved_at):
+        scope = self.scope_api.research_default(token_budget=token_budget)
+        scope['task_id'] = task['id']
+        if sources is not None:
+            scope['research'] = {'sources': dict(sources)}
         scope['limits'] = {'token_budget': token_budget, 'time_limit_s': time_limit_s}
         if rules:
             scope['fake_rules'] = rules
@@ -249,52 +219,35 @@ class MemoryStore:
         task['scope_approval'] = None
         if approve:
             task['scope_approval'] = {'v': 1, 'scope_version': 1, 'scope_digest': self.scope_api.digest(scope),
-                                      'approved_at': '2026-11-12T00:00:00.000Z', 'by': 'user'}
-        self.state['projects'][project_id]['tasks'][task_id] = task
+                                      'approved_at': approved_at, 'by': 'user'}
+        self.state.setdefault('research', {'tasks': {}})['tasks'][task['id']] = task
         return task
 
+    def add_task(self, task_id, token_budget=250000, time_limit_s=3600, rules=None, approve=True, sources=None):
+        """A plain research task without a role, its scope enabling no research source unless `sources` is given."""
+        task = {'id': task_id, 'title': 'T', 'mode': 'agent', 'kind': 'research', 'token_budget': token_budget,
+                'agent': {'project_id': None, 'state': None, 'turns': 0, 'active_s': 0.0, 'workspaces': {}}}
+        return self._add(task, token_budget, time_limit_s, sources, rules, approve, '2026-11-12T00:00:00.000Z')
+
     def task(self, task_id):
-        for project in self.state['projects'].values():
-            if task_id in project['tasks']:
-                return project['tasks'][task_id]
         research = self.state.get('research', {}).get('tasks', {})
         if task_id in research:
             return research[task_id]
         raise ValueError('Unknown task.')
 
-    def project(self, project_id):
-        return self.state['projects'].get(project_id)
-
     def collection(self, task):
-        """The dict that holds `task`'s row: its project's tasks, or the Research collection."""
-        if task['agent'].get('project_id') is None:
-            return self.state.setdefault('research', {'tasks': {}})['tasks']
-        return self.state['projects'][task['agent']['project_id']]['tasks']
+        """The dict that holds `task`'s row: the Research collection."""
+        return self.state.setdefault('research', {'tasks': {}})['tasks']
 
-    def add_research_task(self, task_id, token_budget=250000, sources=None, approve=True, rules=None):
-        """A task without a project (research/tasks.md), its scope allowing `sources` (default crossref, arxiv)."""
+    def add_research_task(self, task_id, token_budget=250000, sources=None, approve=True, rules=None, time_limit_s=3600):
+        """An Orchestrator research task (research/tasks.md), its scope allowing `sources` (default crossref, arxiv)."""
         task = {'id': task_id, 'title': 'R', 'mode': 'agent', 'kind': 'research', 'token_budget': token_budget,
                 'role': 'orchestrator', 'provider': 'claude',
                 'agent': {'project_id': None, 'state': None, 'turns': 0, 'active_s': 0.0, 'workspaces': {}}}
-        scope = self.scope_api.default(task, [])
-        scope.update(commands={'workspace': 'deny', 'allow': [], 'deny': []}, web_search='deny',
-                     network={'default': 'deny', 'allow_hosts': [], 'deny_hosts': []},
-                     research={'sources': dict(sources or {'crossref': 'allow', 'arxiv': 'allow'})})
-        scope['limits'] = {'token_budget': token_budget, 'time_limit_s': 3600}
-        if rules:
-            scope['fake_rules'] = rules
-        task['scope'] = scope
-        task['scope_approval'] = None
-        if approve:
-            task['scope_approval'] = {'v': 1, 'scope_version': 1, 'scope_digest': self.scope_api.digest(scope),
-                                      'approved_at': '2026-11-19T00:00:00.000Z', 'by': 'user'}
-        self.state.setdefault('research', {'tasks': {}})['tasks'][task_id] = task
-        return task
+        sources = sources or {'crossref': 'allow', 'arxiv': 'allow'}
+        return self._add(task, token_budget, time_limit_s, sources, rules, approve, '2026-11-19T00:00:00.000Z')
 
     def agent_tasks(self):
-        for project in self.state['projects'].values():
-            for task in project['tasks'].values():
-                yield task
         for task in self.state.get('research', {}).get('tasks', {}).values():
             yield task
 

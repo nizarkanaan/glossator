@@ -8,13 +8,12 @@ Fakes, and only these:
 - the Swift side of the bridge, played by tests/research-e2e-ui.mjs: it sends `bridge_hello`, keeps a fake Keychain
   and answers `keychain` and `save_panel` lines on stdin, so nothing here holds a key.
 
-Run by tests/research-e2e-ui.mjs as `python3 research_backend.py <scratch root>`. Stdin lines `#release` (project
-team) and `#release-research` (research team) let waiting subagents finish once the browser has seen them running
-at once; every other line goes to the router.
+Run by tests/research-e2e-ui.mjs as `python3 research_backend.py <scratch root>`. The stdin line `#release-research`
+lets waiting subagents finish once the browser has seen them running at once; `#release` (the project team of
+earlier versions) is ignored; every other line goes to the router.
 """
 import json
 from pathlib import Path
-import subprocess
 import sys
 import threading
 import urllib.parse
@@ -22,20 +21,16 @@ import urllib.parse
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'app/backend'))
 sys.path.insert(0, str(ROOT / 'tests'))
-import service  # noqa: E402  (first: it puts pilot/ on the path for projects)
-import projects  # noqa: E402
+import service  # noqa: E402
 from research import http as research_http  # noqa: E402
 from agent_fakes import FakeRuntime  # noqa: E402
 
 FIXTURES = ROOT / 'tests/research/fixtures'
 ROUTING = {'v': 1, 'orchestrator': {'provider': 'claude', 'model': None},
            'roles': {'researcher': {'provider': 'codex', 'model': None},
-                     'implementer': {'provider': 'claude', 'model': None},
                      'reviewer': {'provider': 'codex', 'model': None},
-                     'tester': {'provider': 'claude', 'model': None},
                      'writer': {'provider': 'claude', 'model': None},
                      'citation_checker': {'provider': 'codex', 'model': None}}}
-GIT = ['git', '-c', 'user.name=T', '-c', 'user.email=t@example.invalid', '-c', 'core.hooksPath=/dev/null']
 
 # The references the demo checks: one of each citation report status the fixtures can produce.
 REFERENCES = [
@@ -48,7 +43,6 @@ REFERENCES = [
 
 root = Path(sys.argv[1]).resolve()
 out_lock = threading.Lock()
-release = threading.Event()
 release_research = threading.Event()
 
 
@@ -57,10 +51,6 @@ def emit(message):
     with out_lock:
         sys.stdout.write(line + '\n')
         sys.stdout.flush()
-
-
-def git(*args, cwd):
-    return subprocess.run(GIT + ['-C', str(cwd)] + list(args), check=True, capture_output=True, text=True)
 
 
 # Fake research HTTP ---------------------------------------------------------------------------------------------
@@ -145,15 +135,6 @@ class FixtureTransport:
 transport = FixtureTransport()
 
 
-# A disposable repository for the project task: `main` is checked out.
-repo = root / 'repo'
-repo.mkdir()
-subprocess.run(GIT + ['init', '-q', '-b', 'main', str(repo)], check=True)
-(repo / 'parser.py').write_text('def parse(x):\n    return x\n')
-git('add', '.', cwd=repo)
-git('commit', '-qm', 'base', cwd=repo)
-
-
 class Provider:
     def status(self):
         return {'ready': True, 'message': 'End-to-end harness (fake runtimes)'}
@@ -224,22 +205,7 @@ def verify_references(ctx, text):
     return done()
 
 
-def coding(ctx, text):
-    say(ctx, 'I will propose a team for: ' + text, 'a')
-    proposed = ctx.call_tool('propose_team', {
-        'summary': 'Map the parser, then add input validation.',
-        'members': [{'role': 'researcher', 'brief': 'Map where parse() is called.'},
-                    {'role': 'implementer', 'brief': 'Add input validation to parse().'}]})
-    if proposed.get('status') in ('approved', 'changed'):
-        waited = ctx.call_tool('wait_for', {'team_id': proposed['team_id'], 'timeout_s': 60})
-        states = ', '.join(m['member_id'] + ' ' + m['state'] for m in waited.get('members', []))
-        say(ctx, 'Team finished: ' + states, 'b')
-    return done()
-
-
 def orchestrator_turn(session, text, ctx):
-    if not ctx.research_only:
-        return coding(ctx, text)
     if 'References:' in text:
         return verify_references(ctx, text)
     return literature_review(ctx, text)
@@ -265,25 +231,8 @@ def research_child(ctx):
     return done(400)
 
 
-def coding_child(ctx):
-    item = 'c-' + ctx.turn_id[:10]
-    ctx.emit('message_delta', {'role': 'assistant', 'text_delta': ctx.role.capitalize() + ' started'}, item_id=item)
-    if not release.wait(60):
-        return {'status': 'failed', 'usage': None, 'error': {'code': 'harness', 'message': 'Never released'}}
-    if ctx.role == 'implementer':
-        work = Path(ctx.primary_workspace)
-        (work / 'parser.py').write_text('def parse(x):\n    if x is None:\n        raise ValueError("no input")\n'
-                                        '    return x\n')
-        git('commit', '-qam', 'Validate parse() input', cwd=work)
-        ctx.emit('message', {'role': 'assistant', 'text': 'Added validation to parse().', 'final': True}, item_id=item)
-    else:
-        ctx.emit('message', {'role': 'assistant', 'text': 'parse() is called from cli.py only.', 'final': True},
-                 item_id=item)
-    return done(400)
-
-
 def child_turn(session, text, ctx):
-    return research_child(ctx) if ctx.research_only else coding_child(ctx)
+    return research_child(ctx)
 
 
 orchestrator_runtime = FakeRuntime(orchestrator_turn)
@@ -304,10 +253,7 @@ app = service.Application(root / 'data', provider=Provider(), emit=emit, runtime
                           interrupt_grace_s=0.5)
 # The research sources reach the fixtures, never the network; rate-limit waits are skipped.
 app.http = research_http.Http(transport, sleep=lambda seconds: None)
-project = projects.new_project(repo)
 with app.lock:
-    app.state['projects'][project['id']] = project
-    app.state['selected_project_id'] = project['id']
     app.state['routing'] = json.loads(json.dumps(ROUTING))
     # The browser checks the full team and subagent cards, which the default Simple conversation folds.
     app.state['display'] = {'detail': 'detailed'}
@@ -338,13 +284,11 @@ app.extensions['harness_urls'] = harness_urls
 router = service.Router(app, emit)
 for line in sys.stdin:
     if line.strip() == '#release':
-        release.set()
         continue
     if line.strip() == '#release-research':
         release_research.set()
         continue
     router.route(line)
-release.set()
 release_research.set()
 router.close(5)
 app.scheduler.shutdown(5)

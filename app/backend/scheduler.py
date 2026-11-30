@@ -1,22 +1,21 @@
-"""Concurrent agentic tasks: queue, per-task workers, cancel, time limits, locks, events and the run context.
+"""Concurrent agentic tasks: queue, per-task workers, cancel, time limits, events and the run context.
 
 Contract: docs/superpowers/specs/agentic-spaces/scheduler.md and events.md. Runtimes (2A, 2B) implement
 `Runtime.open(ctx) -> Session` with `run_turn`, `interrupt`, `kill` and `close`; this module never starts a
 provider itself. Every public method is thread-safe and returns quickly; long work runs on task threads.
 
 The task store passed as `tasks` provides: `lock` (the application RLock), `state` (with `usage`),
-`task(task_id)`, `project(project_id)`, `agent_tasks()` and `changed(task_id=None)` (persist, then publish
-state at a throttled rate). The scheduler holds `tasks.lock` only to read or change shared state, never
-across a runtime call or a lock wait.
+`task(task_id)`, `collection(task)`, `agent_tasks()` and `changed(task_id=None)` (persist, then publish state at a
+throttled rate). The scheduler holds `tasks.lock` only to read or change shared state, never across a runtime call.
+
+Every task is a research task without a project (research/tasks.md): its runs read only, in an empty app-owned
+scratch folder per task. Events keep their `project_id` field, always null.
 """
 import copy
 import json
 import os
 from pathlib import Path
 import re
-import shutil
-import subprocess
-import tempfile
 import threading
 import time
 import uuid
@@ -31,8 +30,6 @@ from research import evidence as research_evidence
 
 from timeutil import iso_time
 
-shutil_which = shutil.which
-
 V = 1
 MAX_EVENT_BYTES = 64 * 1024
 MAX_BLOB_BYTES = 2 * 1024 * 1024
@@ -40,16 +37,14 @@ MAX_PATCH_CHARS = 48 * 1024
 MAX_MESSAGE_CHARS = 20000
 DEFAULT_MAX_RUNNING = 4
 MAX_RUNNING_RANGE = (1, 16)
-LOCK_TIMEOUT_S = 300
 INTERRUPT_GRACE_S = 10  # 0B measured turn/interrupt ending a turn in about 0.1 s; kill the process group after this long.
-GIT_TIMEOUT_S = 120
 
 QUEUED = 'queued'
-COUNTED = ('starting', 'running', 'waiting_lock')  # Only these count against the time limit.
+COUNTED = ('starting', 'running')  # Only these count against the time limit.
 TERMINAL = ('completed', 'failed', 'cancelled', 'budget_exhausted', 'time_limit', 'interrupted')
+# Unfinished states after a restart. `waiting_lock` (a code task waiting for its project) no longer happens; a saved
+# row that still holds it is recovered like the others.
 RECOVER = ('queued', 'starting', 'running', 'waiting_lock', 'paused_ask', 'paused_scope', 'paused_team', 'cancelling')
-STATES = ('queued', 'starting', 'running', 'waiting_lock', 'paused_ask', 'paused_scope', 'paused_team', 'idle',
-          'cancelling') + TERMINAL
 RUNTIME_KINDS = ('message_delta', 'message', 'reasoning', 'plan_update', 'tool_call', 'tool_output_delta',
                  'tool_result', 'diff')
 ANSWERS = ('allow_once', 'add_to_scope', 'deny', 'text')
@@ -62,14 +57,6 @@ MAX_SAVED_REPORT = 400000  # save_report: characters of Markdown.
 RESEARCH_LISTS = ('papers', 'entries', 'references')  # The list a too-large research result is shortened by.
 
 
-class LockTimeout(ValueError):
-    """A lock wait reached its time limit."""
-
-
-class Cancelled(ValueError):
-    """A wait ended because the task was cancelled or stopped."""
-
-
 def validate_max_running(value):
     if type(value) is not int or not MAX_RUNNING_RANGE[0] <= value <= MAX_RUNNING_RANGE[1]:
         raise ValueError('Parallel tasks must be a whole number from 1 to 16.')
@@ -80,68 +67,6 @@ def _runtime_id(value, name):
     if not isinstance(value, str) or not value or len(value) > 128:
         raise ValueError('Invalid ' + name + ' from the runtime.')
     return value
-
-
-# ---------------------------------------------------------------------------------------------- locks
-
-class Locks:
-    """FIFO in-process locks keyed by `project:<id>` or `app:<ref>`. A task holds at most one at a time."""
-
-    def __init__(self, poll_s=0.05):
-        self._cond = threading.Condition()
-        self._holders = {}
-        self._queues = {}
-        self._held_by_task = {}
-        self._poll_s = poll_s
-
-    def acquire(self, key, task_id, cancel, timeout_s=LOCK_TIMEOUT_S):
-        ticket = (task_id, object())
-        deadline = time.monotonic() + timeout_s
-        with self._cond:
-            if task_id is not None and task_id in self._held_by_task:
-                raise ValueError('A task holds at most one lock at a time.')
-            queue = self._queues.setdefault(key, [])
-            queue.append(ticket)
-            try:
-                while key in self._holders or queue[0] is not ticket:
-                    if cancel is not None and cancel.is_set():
-                        raise Cancelled('Stopped while waiting for ' + key + '.')
-                    left = deadline - time.monotonic()
-                    if left <= 0:
-                        raise LockTimeout('Timed out waiting for ' + key + '.')
-                    self._cond.wait(min(left, self._poll_s))
-            except BaseException:
-                queue.remove(ticket)
-                if not queue:
-                    del self._queues[key]
-                self._cond.notify_all()
-                raise
-            queue.pop(0)
-            if not queue:
-                del self._queues[key]
-            self._holders[key] = task_id
-            if task_id is not None:
-                self._held_by_task[task_id] = key
-
-    def release(self, key, task_id):
-        with self._cond:
-            if key not in self._holders or self._holders[key] != task_id:
-                raise ValueError('This lock is not held by the task.')
-            del self._holders[key]
-            self._held_by_task.pop(task_id, None)
-            self._cond.notify_all()
-
-    def holders(self):
-        with self._cond:
-            return dict(self._holders)
-
-    def waiting(self, key):
-        with self._cond:
-            return [ticket[0] for ticket in self._queues.get(key, [])]
-
-    def wake(self):
-        with self._cond:
-            self._cond.notify_all()
 
 
 # ------------------------------------------------------------------------------------------- events
@@ -301,184 +226,10 @@ class BudgetGate:
         return budget.ledger(self.store.state, task['id'], task.get('token_budget'))
 
 
-# --------------------------------------------------------------------------------------- workspaces
-
-def _git_env():
-    env = {k: v for k, v in os.environ.items() if not k.startswith('GIT_')}
-    env.update(GIT_TERMINAL_PROMPT='0', GIT_CONFIG_NOSYSTEM='1')
-    return env
-
-
-SCRATCH_EXCLUDES = ('/.glossator/', '/.claude/')  # Provider scratch folders never committed from a task clone.
-# The only settings a task clone's own git config keeps. Glossator runs git outside any sandbox in a folder the agent
-# can write, so everything else (fsmonitor, filters, diff programs, aliases, includes, worktree) is dropped before use.
-_BOOL = re.compile(r'^(true|false)$')
-CLONE_CONFIG = (('core', 'repositoryformatversion', re.compile(r'^[01]$')), ('core', 'filemode', _BOOL),
-                ('core', 'bare', re.compile(r'^false$')), ('core', 'logallrefupdates', _BOOL),
-                ('core', 'ignorecase', _BOOL), ('core', 'precomposeunicode', _BOOL), ('core', 'symlinks', _BOOL),
-                ('extensions', 'objectformat', re.compile(r'^(sha1|sha256)$')),
-                ('glossator', 'base-commit', re.compile(r'^[0-9a-f]{40}([0-9a-f]{24})?$')))
-
-
-class Workspaces:
-    """Isolated task clones (scope.md): `<root>/<task_id>/<project_id>`, published back only as the task branch."""
-
-    def __init__(self, root):
-        self.root = Path(root)
-
-    @staticmethod
-    def _git(args, env=None, check=True):
-        # User hooks never run: Glossator's own git calls must not execute repository code.
-        command = ['git', '-c', 'core.hooksPath=/dev/null'] + list(args)
-        return subprocess.run(command, check=check, capture_output=True, text=True, timeout=GIT_TIMEOUT_S,
-                              env=env or _git_env(), stdin=subprocess.DEVNULL)
-
-    def _clone(self, work):
-        """Git options that pin a task clone's own repository, after checking and cleaning its metadata.
-
-        The agent can write its clone, so `.git` must be a real folder of this clone (not a `gitdir:` file, a
-        symlink or a `commondir` redirect into another repository), and its config keeps only `CLONE_CONFIG`.
-        """
-        work = Path(work)
-        git_dir = work / '.git'
-        config = git_dir / 'config'
-        if (git_dir.is_symlink() or not git_dir.is_dir() or os.path.lexists(str(git_dir / 'commondir'))
-                or config.is_symlink() or not config.is_file()):
-            raise ValueError('The task workspace repository was changed, so Glossator will not use it.')
-        listed = self._git(['config', '--file', str(config), '--list', '-z']).stdout
-        values = {}
-        for item in listed.split('\0'):
-            key, _, value = item.partition('\n')
-            values[key.lower()] = value  # The last value of a key wins, as in git.
-        lines, section = [], None
-        for name, key, pattern in CLONE_CONFIG:
-            value = values.get(name + '.' + key)
-            if value is None or not pattern.match(value):
-                continue
-            if name != section:
-                lines.append('[%s]' % name)
-                section = name
-            lines.append('\t%s = %s' % (key, value))
-        text = '\n'.join(lines) + '\n'
-        if config.read_text(encoding='utf-8', errors='replace') != text:
-            fresh = git_dir / ('config.glossator-' + uuid.uuid4().hex)
-            fresh.write_text(text, encoding='utf-8')
-            os.replace(str(fresh), str(config))
-        return ['-c', 'core.fsmonitor=false', '--git-dir=' + str(git_dir), '--work-tree=' + str(work), '-C', str(work)]
-
-    def prepare(self, task_id, project_id, source_path):
-        if not IDENTIFIER.match(task_id) or not IDENTIFIER.match(project_id):
-            raise ValueError('Invalid task or project.')
-        path = self.root / task_id / project_id
-        branch = 'glossator/task-' + task_id[:8]
-        if os.path.lexists(str(path / '.git')):
-            base = self._git(self._clone(path) + ['config', 'glossator.base-commit']).stdout.strip()
-            return {'path': str(path), 'branch': branch, 'base_commit': base, 'target_branch': None}
-        base = self._git(['-C', str(source_path), 'rev-parse', 'HEAD']).stdout.strip()
-        path.parent.mkdir(parents=True, exist_ok=True)
-        partial = path.parent / ('.partial-' + project_id + '-' + uuid.uuid4().hex)
-        try:
-            self._git(['clone', '--quiet', '--local', '--no-checkout', str(source_path), str(partial)])
-            self._git(['-C', str(partial), 'checkout', '--quiet', '-b', branch, base])
-            self._git(['-C', str(partial), 'remote', 'remove', 'origin'])
-            self._git(['-C', str(partial), 'config', 'glossator.base-commit', base])
-            os.rename(str(partial), str(path))  # A half-made clone is never reused.
-        finally:
-            if partial.exists():
-                shutil.rmtree(str(partial), ignore_errors=True)
-        return {'path': str(path), 'branch': branch, 'base_commit': base, 'target_branch': None}
-
-    def commit(self, info, message):
-        """Commit everything the agent changed in its clone to the task branch; the commit ID, or None when clean.
-
-        Only the task clone is touched. Scratch folders (`.glossator/`, `.claude/`) stay out through the clone's
-        `info/exclude`. The user's own git identity is used when the clone has one, else a local Glossator
-        identity. No signing, no hooks and a one-line message, so nothing can add a trailer.
-        """
-        clone = self._clone(info['path'])
-        info_dir = Path(info['path']) / '.git' / 'info'
-        if info_dir.is_symlink() or (info_dir / 'exclude').is_symlink():
-            raise ValueError('The task workspace repository was changed, so Glossator will not use it.')
-        exclude = info_dir / 'exclude'
-        exclude.parent.mkdir(parents=True, exist_ok=True)
-        lines = exclude.read_text(encoding='utf-8').splitlines() if exclude.exists() else []
-        missing = [line for line in SCRATCH_EXCLUDES if line not in lines]
-        if missing:
-            with exclude.open('a', encoding='utf-8') as handle:
-                handle.write('\n' + '\n'.join(missing) + '\n')
-        if not self._git(clone + ['status', '--porcelain', '--untracked-files=all']).stdout.strip():
-            return None
-        identity = []
-        if self._git(clone + ['config', 'user.email'], check=False).returncode != 0:
-            identity = ['-c', 'user.name=Glossator', '-c', 'user.email=glossator@localhost']
-        self._git(clone + ['add', '--all'])
-        self._git(identity + ['-c', 'commit.gpgsign=false'] + clone + ['commit', '--quiet', '--no-verify',
-                                                                        '-m', ' '.join(message.split())])
-        return self._git(clone + ['rev-parse', 'HEAD']).stdout.strip()
-
-    def publish(self, info, source_path):
-        """Write only the task's branch into the user's repository. The chosen name is kept in `info`."""
-        clone = self._clone(info['path'])
-        head = self._git(clone + ['rev-parse', '--verify', 'refs/heads/' + info['branch'] + '^{commit}']).stdout.strip()
-        target = info.get('target_branch')
-        if target:
-            found = self._git(['-C', str(source_path), 'rev-parse', '--verify', '--quiet',
-                               'refs/heads/' + target + '^{commit}'], check=False)
-            published = found.stdout.strip() if found.returncode == 0 else None
-            # Only a fast-forward updates the published branch: a commit the user added there is never dropped.
-            if published and published != head and self._git(
-                    clone + ['merge-base', '--is-ancestor', published, head], check=False).returncode != 0:
-                target = None
-        if not target:
-            target, number = info['branch'], 1
-            while self._git(['-C', str(source_path), 'show-ref', '--verify', '--quiet', 'refs/heads/' + target],
-                            check=False).returncode == 0:
-                number += 1
-                target = info['branch'] + '-' + str(number)
-            info['target_branch'] = target
-        self._git(['-C', str(source_path), 'fetch', '--quiet', '--no-tags', str(Path(info['path']) / '.git'),
-                   'refs/heads/' + info['branch'] + ':refs/heads/' + target])
-        return target
-
-    def diff(self, info):
-        """The whole workspace (committed, staged, unstaged and new files) against the base commit."""
-        clone = self._clone(info['path'])
-        git_dir = Path(info['path']) / '.git'
-        handle, index = tempfile.mkstemp(prefix='glossator-index-', dir=str(git_dir))
-        os.close(handle)
-        try:
-            shutil.copyfile(str(git_dir / 'index'), index)
-            env = dict(_git_env(), GIT_INDEX_FILE=index)  # The agent's own index is never touched.
-            self._git(clone + ['add', '--all'], env=env)
-            common = clone + ['diff', '--cached', '--no-renames', '--no-ext-diff', '--no-textconv', '--no-color']
-            names = self._git(common + ['--name-status', info['base_commit']], env=env).stdout
-            counts = self._git(common + ['--numstat', info['base_commit']], env=env).stdout
-            patch = self._git(common + [info['base_commit']], env=env).stdout
-        finally:
-            os.unlink(index)
-        changes = {'A': 'add', 'M': 'modify', 'D': 'delete'}
-        stats = {}
-        for line in counts.splitlines():
-            parts = line.split('\t', 2)
-            if len(parts) == 3:
-                stats[parts[2]] = parts[:2]
-        files = []
-        for line in names.splitlines():
-            parts = line.split('\t')
-            if len(parts) != 2:
-                continue
-            added, deleted = stats.get(parts[1], ['0', '0'])
-            binary = added == '-'
-            files.append({'path': parts[1], 'change': changes.get(parts[0][:1], 'modify'), 'old_path': None,
-                          'additions': 0 if binary else int(added), 'deletions': 0 if binary else int(deleted),
-                          'binary': binary})
-        return {'files': files, 'patch': patch}
-
-
 # ---------------------------------------------------------------------------------------- recovery
 
 def recover(store, events):
-    """After a restart, unfinished agentic tasks become `interrupted`. Nothing resumes; clones and branches stay."""
+    """After a restart, unfinished agentic tasks become `interrupted`. Nothing resumes; their files stay."""
     changed = []
     with store.lock:
         for task in store.agent_tasks():
@@ -501,19 +252,16 @@ def recover(store, events):
 class RunContext:
     """What a runtime may use during a turn. Everything goes through the scheduler's checks."""
 
-    def __init__(self, scheduler, run, task, workspaces):
+    def __init__(self, scheduler, run, task):
         self._scheduler = scheduler
         self._run = run
         self.task_id = run.task_id
         self.turn_id = run.turn_id
-        self.project_ids = [p.get('project_id') for p in task['scope'].get('projects', [])]
-        self.workspaces = {pid: info['path'] for pid, info in workspaces.items()}
-        # A task without a project (research/tasks.md) has no workspace: its runtime starts in an empty, app-owned
-        # scratch folder, with no file tools (Claude) or a read-only sandbox (Codex).
-        self.research_only = task_rows.is_research(task)
+        # A research task (research/tasks.md) has no project: its runtime starts in an empty, app-owned scratch
+        # folder, its working folder, with no built-in tools (Claude) or a read-only sandbox (Codex).
+        self.research_only = True
         self.scratch = run.scratch
-        self.primary_workspace = (self.workspaces.get(run.project_id) or next(iter(self.workspaces.values()), None)
-                                  or self.scratch)
+        self.primary_workspace = self.scratch
         self.scope = copy.deepcopy(task['scope'])  # For prompts and display only; decisions read the live scope.
         # A model id from the signed-in account's model list (0B-7), or None for the provider default.
         self.model = task.get('model') if isinstance(task.get('model'), str) and task.get('model') else None
@@ -521,8 +269,7 @@ class RunContext:
         self.effort = task.get('effort') if isinstance(task.get('effort'), str) and task.get('effort') else None
         self.cancel = run.cancel
         self.role = run.role
-        # 'read' or 'write': runtimes start read sessions without workspace writes. The Orchestrator reads only.
-        self.access = run.access
+        self.access = 'read'  # Every session reads only.
         # Added system instructions for Orchestrator sessions (orchestration.md "Prompt"), else None.
         self.instructions = scheduler.orchestrator.system_prompt(task) if run.orchestrates else None
         self._offered = tuple(t['name'] for t in self.tools())
@@ -561,18 +308,16 @@ class RunContext:
 
     def tools(self):
         """Tool descriptors for the MCP bridge, built per session: the orchestration tools for the root Orchestrator,
-        then the research tools whenever the scope enables a research source (research/tools.md "Who gets them").
-        Claude's file tools are added by the Claude runtime itself."""
+        then the research tools whenever the scope enables a research source (research/tools.md "Who gets them")."""
         from runtime import mcp_bridge
         found = list(mcp_bridge.ORCHESTRATION_TOOLS) if self._run.orchestrates else []
         if research_enabled(self.scope):
             found += list(mcp_bridge.RESEARCH_TOOLS)
-            if self.research_only:
-                found.append(mcp_bridge.CORPUS_TOOL)
-                found += list(mcp_bridge.CLAIM_TOOLS)
-                found += list(mcp_bridge.TABLE_TOOLS)
-                if self._run.orchestrates:
-                    found.append(mcp_bridge.SAVE_REPORT_TOOL)
+            found.append(mcp_bridge.CORPUS_TOOL)
+            found += list(mcp_bridge.CLAIM_TOOLS)
+            found += list(mcp_bridge.TABLE_TOOLS)
+            if self._run.orchestrates:
+                found.append(mcp_bridge.SAVE_REPORT_TOOL)
         return copy.deepcopy(found)
 
     def observed(self, request, call_id):
@@ -594,22 +339,20 @@ class _Run:
         self.stop_reason = None
         self.started_at = None
         self.counted_since = None
-        self.lock_key = None
         self.reservation = None
         self.provider = 'codex'
         self.last_usage = None
-        self.workspaces = {}
         self.ask = None
         self.ask_answer = None
         self.ask_lock = threading.Lock()
         self.parent_task_id = None
         self.role = None
-        self.access = 'write'
+        self.access = 'read'  # Every run reads only (research/tasks.md).
         self.orchestrates = False
         self.yielded = False  # Waiting on the user or on its children: holds no run slot.
         self.team_wait = None
-        self.scratch = None  # The app-owned run folder of a task without a project.
-        self.research_only = False
+        self.scratch = None  # The task's app-owned scratch folder, its working folder.
+        self.research_only = True
         self.citation_report = None  # The latest `verify_citations` report of this turn (root Orchestrator runs).
         self.citation_report_own = False  # Whether it is the Orchestrator's own, which a member's never replaces.
         self.report_saved = False  # Whether this turn saved report.md with `save_report`.
@@ -668,7 +411,7 @@ READ_ACCESS_RULE = 'access.read'
 
 
 def _writes(request):
-    """Whether a request changes files or leaves the sandbox (what a read-access run may never do)."""
+    """Whether a request changes files or leaves the sandbox, which no run may do: every run reads only."""
     if not isinstance(request, dict):
         return False
     if request.get('category') == 'file_write':
@@ -686,8 +429,8 @@ def _final(decision, rule=None):
 # ------------------------------------------------------------------------------------- scheduler
 
 class Scheduler:
-    def __init__(self, *, max_running, runtime_factory, policy, audit, events, budget_gate, locks, clock,
-                 tasks, workspaces=None, interrupt_grace_s=INTERRUPT_GRACE_S,
+    def __init__(self, *, max_running, runtime_factory, policy, audit, events, budget_gate, clock,
+                 tasks, interrupt_grace_s=INTERRUPT_GRACE_S,
                  monotonic=time.monotonic, tick_s=0.5, decide_options=None, research_dispatch=None, scratch_root=None,
                  research_usage_interval_s=RESEARCH_USAGE_INTERVAL_S, fulltext=None):
         self.max_running = validate_max_running(max_running)
@@ -696,18 +439,16 @@ class Scheduler:
         self.audit = audit
         self.events = events
         self.budget = budget_gate
-        self.locks = locks
         self.clock = clock
         self.store = tasks
         self.lock = tasks.lock
-        self.workspaces = workspaces
         self.interrupt_grace_s = interrupt_grace_s
         self.monotonic = monotonic
         # Extra keyword arguments for policy.decide (coordinator ruling): app_data, home, temp_roots.
         self.decide_options = dict(decide_options or {})
         # research.dispatch(ctx, name, arguments) -> result (stream 1B, wired by the service); None: no sources.
         self.research_dispatch = research_dispatch
-        # `<storage>/research-runs`: tasks without a project run in `<scratch_root>/<task_id>/` (research/tasks.md).
+        # `<storage>/research-runs`: every task runs in `<scratch_root>/<task_id>/` (research/tasks.md).
         self.scratch_root = Path(scratch_root) if scratch_root is not None else None
         self.research_usage_interval_s = research_usage_interval_s
         # fulltext(call, paper, folder) -> (text, error): a paper's open-access text for the claim check, or None.
@@ -728,7 +469,7 @@ class Scheduler:
 
     # -- public API ---------------------------------------------------------------------------------
 
-    def submit(self, task_id, project_id, text, client_id):
+    def submit(self, task_id, text, client_id):
         if not isinstance(text, str) or not text.strip() or len(text) > MAX_MESSAGE_CHARS:
             raise ValueError('Message must contain 1–20,000 characters.')
         if client_id is not None and (not isinstance(client_id, str) or len(client_id) > 128):
@@ -738,21 +479,15 @@ class Scheduler:
                 raise ValueError('Glossator is closing; no new work starts.')
             task = self._task(task_id)
             agent = task['agent']
-            if agent.get('project_id') != project_id:
-                raise ValueError('This task belongs to a different project.')
             if task_id in self._runs or agent.get('state') not in (None, 'idle') + TERMINAL:
                 raise ValueError('This task is already working. Wait or stop it first.')
             if not self.approved(task):
                 raise ValueError('Approve the task scope before starting.')
             agent['turns'] = agent.get('turns', 0) + 1
-            run = _Run(task_id, project_id, text, client_id, 'u%d' % agent['turns'])
+            run = _Run(task_id, agent.get('project_id'), text, client_id, 'u%d' % agent['turns'])
             run.parent_task_id = task.get('parent_task_id')
             run.role = task.get('role')
             run.orchestrates = run.role == 'orchestrator' and run.parent_task_id is None
-            run.access = task.get('access') or ('read' if run.orchestrates else 'write')
-            run.research_only = task_rows.is_research(task)
-            if run.research_only:
-                run.access = 'read'  # A task without a project has nothing to write to (research/tasks.md).
             self._runs[task_id] = run
             if not self._queue and self._open_slots() > 0:
                 self._start(run)
@@ -839,7 +574,7 @@ class Scheduler:
                 totals = self.budget.totals(self._root(task))
                 running.append(dict(self._lineage(run, task), task_id=run.task_id, project_id=run.project_id,
                                     state=task['agent']['state'], started_at=run.started_at,
-                                    tokens={'used': totals['used'], 'budget': totals['budget']}, lock=run.lock_key))
+                                    tokens={'used': totals['used'], 'budget': totals['budget']}))
             queued = [dict(self._lineage(self._runs[t], self._task(t)), task_id=t, project_id=self._runs[t].project_id,
                            position=i + 1) for i, t in enumerate(self._queue)]
             return {'max_running': self.max_running, 'running': running, 'queued': queued}
@@ -1024,14 +759,9 @@ class Scheduler:
 
     def _turn(self, run):
         try:
-            self._prepare_workspaces(run)
-        except Cancelled:
-            return self._end_state(run) or ('cancelled', None)
-        except LockTimeout:
-            self._error(run, 'lock_timeout', 'Timed out waiting for the project to be free.', False)
-            return 'failed', 'lock_timeout'
+            self._prepare_scratch(run)
         except Exception:
-            self._error(run, 'workspace_failed', 'Could not create the task workspace. Check the project repository.', False)
+            self._error(run, 'workspace_failed', "Could not create the task's folder in the app data.", False)
             return 'failed', 'workspace_failed'
         try:
             runtime = self.runtime_factory(run.task_id)
@@ -1048,7 +778,7 @@ class Scheduler:
                 self._error(run, 'budget_exhausted', str(error), False)
                 return 'budget_exhausted', None
             self._emit_budget(run, self.budget.entry(run.reservation))
-            context = RunContext(self, run, task, run.workspaces)
+            context = RunContext(self, run, task)
             if run.cancel.is_set():
                 self.budget.release(run.reservation)  # Nothing was launched.
                 run.reservation = None
@@ -1089,7 +819,6 @@ class Scheduler:
             entry = self.budget.settle(run.reservation, usage if usage is not None else run.last_usage,
                                        'cancelled' if run.stop_reason else 'completed' if status == 'completed' else 'failed')
             self._emit_budget(run, entry)
-        self._publish(run)
         if status == 'completed' and not run.stop_reason:
             self._write_outputs(run)
         ended = self._end_state(run)
@@ -1116,79 +845,16 @@ class Scheduler:
             except Exception:
                 pass  # The session is already gone.
 
-    def _prepare_workspaces(self, run):
-        if run.research_only:
-            # No clone, no branch and no project lock: an empty, app-owned folder that is not a git repository.
-            if self.scratch_root is None:
-                raise ValueError('There is no folder for tasks without a project.')
-            folder = self.scratch_root / run.task_id
-            if not IDENTIFIER.match(run.task_id) or folder.is_symlink():
-                raise ValueError('Invalid run folder.')
-            folder.mkdir(mode=0o700, parents=True, exist_ok=True)
-            run.scratch = str(folder)
-            return
-        with self.lock:
-            task = self._task(run.task_id)
-            saved = task['agent'].setdefault('workspaces', {})
-            wanted = [p.get('project_id') for p in task['scope'].get('projects', [])]
-            sources = {}
-            for project_id in wanted:
-                project = self.store.project(project_id)
-                if project is None:
-                    raise ValueError('A project in the scope is no longer registered.')
-                sources[project_id] = project['source_path']
-        for project_id in wanted:
-            info = saved.get(project_id)
-            if not (info and Path(info['path']).is_dir()):
-                info = self._with_lock(run, 'project:' + project_id,
-                                       lambda: self.workspaces.prepare(run.task_id, project_id, sources[project_id]))
-                with self.lock:
-                    saved[project_id] = info
-                    self.store.changed(run.task_id)
-            run.workspaces[project_id] = info
-
-    def _publish(self, run):
-        for project_id, info in run.workspaces.items():
-            project = self.store.project(project_id)
-            try:
-                if run.access == 'write':
-                    # The agent's edits become a commit on its own task branch, so publishing and Merge carry them.
-                    self.workspaces.commit(info, 'Glossator task %s turn %s' % (run.task_id[:8], run.turn_id))
-                branch = self._with_lock(run, 'project:' + project_id,
-                                         lambda: self.workspaces.publish(info, project['source_path']), cancellable=False)
-                change = self.workspaces.diff(info)
-            except Exception:
-                self._error(run, 'workspace_failed', 'Could not publish the task branch or read its changes.', True)
-                continue
-            patch, blob = change['patch'], None
-            self._emit(run, 'diff', {'call_id': None, 'workspace': {'project_id': project_id, 'branch': branch,
-                                                                    'base_commit': info['base_commit']},
-                                     'files': change['files'], 'patch': patch[:MAX_PATCH_CHARS],
-                                     'truncated': len(patch) > MAX_PATCH_CHARS, 'blob_id': blob, 'cumulative': True},
-                       turn_id=run.turn_id)
-            with self.lock:
-                self.store.changed(run.task_id)
-
-    def _with_lock(self, run, key, action, cancellable=True):
-        """Run `action` holding `key`. Shows `waiting_lock` while another holder has it."""
-        cancel = run.cancel if cancellable else None
-        with self.lock:
-            previous = self._task(run.task_id)['agent'].get('state')
-            run.lock_key = key
-        try:
-            try:
-                self.locks.acquire(key, run.task_id, cancel, timeout_s=0)
-            except LockTimeout:
-                self._set_state(run, 'waiting_lock', detail=key)
-                self.locks.acquire(key, run.task_id, cancel)
-                if not run.cancel.is_set():
-                    self._set_state(run, previous)
-            try:
-                return action()
-            finally:
-                self.locks.release(key, run.task_id)
-        finally:
-            run.lock_key = None
+    def _prepare_scratch(self, run):
+        """The task's empty, app-owned scratch folder, `<scratch_root>/<task_id>`: not a git repository and never a
+        user folder (research/tasks.md)."""
+        if self.scratch_root is None:
+            raise ValueError('There is no folder for research tasks.')
+        folder = self.scratch_root / run.task_id
+        if not IDENTIFIER.match(run.task_id) or folder.is_symlink():
+            raise ValueError('Invalid run folder.')
+        folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+        run.scratch = str(folder)
 
     # -- cancel, limits and usage --------------------------------------------------------------------
 
@@ -1202,7 +868,6 @@ class Scheduler:
                 self._set_state(run, 'cancelling')
             self._cond.notify_all()
             session = run.session
-        self.locks.wake()
         if session is not None:
             try:
                 session.interrupt()
@@ -1270,9 +935,9 @@ class Scheduler:
     # -- policy -------------------------------------------------------------------------------------
 
     def _decide(self, run, task, request):
-        if run.access == 'read' and _writes(request):
-            # Read members (orchestration.md "Shape") never write or leave the sandbox, whatever the scope says:
-            # refused here, so the user is never asked to let a read role write.
+        if _writes(request):
+            # Every run reads only (orchestration.md "Shape"): nothing writes or leaves the sandbox, whatever the
+            # scope says. Refused here, so the user is never asked to let an agent write.
             try:
                 digest = self.policy.digest(task['scope'])
             except Exception:
@@ -1282,7 +947,6 @@ class Scheduler:
                     'scope_version': task['scope'].get('version'), 'scope_digest': digest}
         try:
             decision = self.policy.decide(task['scope'], task.get('scope_approval'), copy.deepcopy(request),
-                                          workspace_roots=dict((k, v['path']) for k, v in run.workspaces.items()),
                                           now=self.clock(), **self.decide_options)
             if not isinstance(decision, dict) or decision.get('decision') not in ('allow', 'ask', 'deny'):
                 raise ValueError('Invalid policy decision.')
@@ -1382,7 +1046,7 @@ class Scheduler:
         if outcome.get('change') != 'amended':
             return
         amended, new_approval = outcome['scope'], outcome['approval']
-        self.policy.validate(amended, project_ids=list(self.store.state['projects']))
+        self.policy.validate(amended)
         digest = self.policy.digest(amended)
         if digest != scope_digest or new_approval.get('scope_digest') != digest:
             raise ValueError('The scope change does not match what was shown.')

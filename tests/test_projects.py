@@ -1,18 +1,14 @@
-"""Project registry: registration, switching, metadata and saved-state migrations."""
-import copy
+"""The saved state: its atomic writer and the migrations from earlier versions, which still fill `projects`."""
 import json
 from pathlib import Path
-import shutil
 import sys
+import tempfile
 import unittest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'app/backend'))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'pilot'))
 
-import test_pilot
 from service import Application
 import projects
-import runner
 import tasks
 
 
@@ -28,7 +24,6 @@ class SaveTests(unittest.TestCase):
     """`projects.save`, the state.json writer: atomic, readable JSON, and never through a symlink."""
 
     def setUp(self):
-        import tempfile
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name).resolve()
@@ -71,80 +66,46 @@ class SaveTests(unittest.TestCase):
         self.assertEqual(json.loads((storage / 'state.json').read_text())['marker'], 'saved')
 
 
-class ProjectTests(unittest.TestCase):
-    setUp = test_pilot.PilotTests.setUp
-    git = test_pilot.PilotTests.git
+class MigrationTests(unittest.TestCase):
+    """Versions 1 to 3 still load: their projects and earlier tasks move into `projects`, kept and never shown."""
 
-    def setup_app(self):
-        self.storage = self.base/'app-data'
-        self.app = Application(self.storage, provider=NoProvider())
-        self.addCleanup(self.app.scheduler.shutdown, 5)
-        self.a = test_pilot.legacy_project(self.app, self.source)['project_id']
-        self.other = self.base/'other'
-        shutil.copytree(self.source, self.other)
-        (self.other/'README.md').write_text('B_SOURCE_MARKER\n')
-        runner.git(self.other,'add','README.md')
-        runner.git(self.other,'commit','-qm','Other project')
-        self.b = test_pilot.legacy_project(self.app, self.other)['project_id']
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.base = Path(tmp.name).resolve()
+        self.source = self.base / 'source'
 
-    def switch(self, project):
-        return self.app.handle('switch_project', {'project_id':project})
-
-    def test_registry_switches_projects_and_deduplicates_paths(self):
-        self.setup_app()
-        self.assertEqual(self.app.public()['project_id'], self.b)
-        self.assertEqual(self.switch(self.a)['project'], 'source')
-        test_pilot.legacy_project(self.app, self.source/'.')
-        self.assertEqual(len(self.app.public()['projects']), 2)
-        self.assertEqual(sorted(p['id'] for p in self.app.public()['projects']), sorted([self.a, self.b]))
-        reopened = Application(self.storage, provider=NoProvider())
-        self.addCleanup(reopened.scheduler.shutdown, 5)
-        self.assertEqual(reopened.public()['project_id'], self.a)
-        with self.assertRaisesRegex(ValueError, 'Unknown project'):
-            self.app.handle('switch_project', {'project_id':'missing'})
-        with self.assertRaises(ValueError):
-            self.app.handle('add_project', {'path':str(self.base/'missing')})
-
-    def test_project_summaries_hold_only_metadata(self):
-        self.setup_app()
-        self.app.handle('update_project',{'project_id':self.b,'name':'Project B','brief':'B_BRIEF_MARKER','priority':'high','next_action':'Compare options'})
-        summary = next(p for p in self.app.public()['projects'] if p['id'] == self.b)
-        self.assertEqual(summary, {'id':self.b,'name':'Project B','brief':'B_BRIEF_MARKER','priority':'high','next_action':'Compare options'})
-        self.assertNotIn('B_SOURCE_MARKER', json.dumps(self.app.public()))
-
-    def test_metadata_validation_is_atomic(self):
-        self.setup_app()
-        before=copy.deepcopy(self.app.public()['projects'])
-        with self.assertRaises(ValueError):
-            self.app.handle('update_project',{'project_id':self.b,'name':'new','priority':'urgent'})
-        self.assertEqual(self.app.public()['projects'],before)
-        with self.assertRaises(ValueError):
-            self.app.handle('update_project',{'project_id':self.b,'brief':'x'*1201})
-        self.assertEqual(self.app.public()['projects'],before)
+    def open(self, storage):
+        app = Application(storage, provider=NoProvider())
+        self.addCleanup(app.scheduler.shutdown, 5)
+        return app
 
     def test_v1_migration_preserves_backup_threads_plan_and_usage(self):
         storage=self.base/'legacy'; storage.mkdir()
-        run=runner.prepare(self.source,storage/'runs')
-        legacy={'version':1,'project_path':str(self.source),'threads':{'workspace':[{'role':'user','text':'Workspace history'}],'project':[{'role':'user','text':'Private history'}]},'pending':{'id':'kept','goal':'Review'},'run_id':run.name,'active':None,'error':'','usage':[{'role':'Researcher','run_id':run.name,'tokens':{}}],'connection':{'ready':True,'message':'Connected'}}
+        run_id='pilot-000000000001'
+        (storage/'runs'/run_id).mkdir(parents=True)
+        (storage/'runs'/run_id/'run.json').write_text(json.dumps({'id':run_id,'goal':'Review the evidence','stage':'researcher'}))
+        legacy={'version':1,'project_path':str(self.source),'threads':{'workspace':[{'role':'user','text':'Workspace history'}],'project':[{'role':'user','text':'Private history'}]},'pending':{'id':'kept','goal':'Review'},'run_id':run_id,'active':None,'error':'','usage':[{'role':'Researcher','run_id':run_id,'tokens':{}}],'connection':{'ready':True,'message':'Connected'}}
         original=json.dumps(legacy).encode(); (storage/'state.json').write_bytes(original)
-        app=Application(storage,provider=NoProvider())
-        self.addCleanup(app.scheduler.shutdown, 5)
+        app=self.open(storage)
         public=app.public()
         self.assertEqual(public['version'],4)
-        project=app.state['projects'][public['project_id']]
+        self.assertEqual((public['projects'],public['research']['tasks'],public['task']),([],[],None))  # Never shown.
+        (project,)=app.state['projects'].values()
+        self.assertEqual(app.state['selected_project_id'],project['id'])
         self.assertEqual(app.state['threads']['workspace'],legacy['threads']['workspace'])  # Kept, no longer shown.
         self.assertEqual(project['thread'],legacy['threads']['project'])
         self.assertTrue(all(t['token_budget'] is None for t in project['tasks'].values()))
-        self.assertTrue(all(t['status']=='read_only' for t in public['tasks']))
-        self.assertEqual(public['task']['history']['plan'],'Goal: Review')
-        run_task=next(t for t in project['tasks'].values() if run.name in t['run_ids'])
-        self.assertEqual(run_task['run_id'],run.name)
+        run_task=next(t for t in project['tasks'].values() if run_id in t['run_ids'])
+        self.assertEqual((run_task['run_id'],run_task['title']),(run_id,'Review the evidence'))
+        self.assertEqual(project['tasks'][project['selected_task_id']]['pending'],{'id':'kept','goal':'Review','project_id':project['id']})
         self.assertTrue((storage/'state.v2-backup.json').exists())
         self.assertEqual((storage/'state.v1-backup.json').read_bytes(),original)
-        again=Application(storage,provider=NoProvider())
-        self.addCleanup(again.scheduler.shutdown, 5)
+        saved=json.loads((storage/'state.json').read_text())
+        self.assertEqual(saved['projects'],app.state['projects'])
+        self.open(storage)
         self.assertEqual((storage/'state.v1-backup.json').read_bytes(),original)
-        self.assertEqual(app.state['usage'][0]['project_id'],public['project_id'])
+        self.assertEqual(app.state['usage'][0]['project_id'],project['id'])
 
     def test_unknown_schema_does_not_overwrite_state(self):
         storage=self.base/'future';storage.mkdir()
@@ -155,36 +116,28 @@ class ProjectTests(unittest.TestCase):
         self.assertEqual((storage/'state.json').read_text(),original)
 
     def test_v3_migration_adds_null_budgets_once_and_preserves_usage(self):
-        self.setup_app();self.switch(self.a)
-        project=self.app.state['projects'][self.a]
-        task=tasks.imported('Existing task');project['tasks'][task['id']]=task;tid=task['id']
-        for saved in project['tasks'].values():saved.pop('token_budget')
-        self.app.state['version']=3
-        self.app.state['usage'].append({'role':'Orchestrator','task_id':tid,'project_id':self.a,'tokens':{'input_tokens':10,'output_tokens':2}})
-        self.app.persist();original=(self.app.storage/'state.json').read_bytes()
-        migrated=Application(self.app.storage,provider=NoProvider())
-        self.addCleanup(migrated.scheduler.shutdown, 5)
+        storage=self.base/'v3';storage.mkdir()
+        project=projects.new_project(self.source)
+        task=tasks.imported('Existing task');task.pop('token_budget');project['tasks'][task['id']]=task;tid=task['id']
+        state=projects.empty_state();state.update(version=3,projects={project['id']:project},selected_project_id=project['id'])
+        state['usage'].append({'role':'Orchestrator','task_id':tid,'project_id':project['id'],'tokens':{'input_tokens':10,'output_tokens':2}})
+        original=json.dumps(state).encode();(storage/'state.json').write_bytes(original)
+        migrated=self.open(storage)
         self.assertEqual(migrated.state['version'],4)
-        self.assertIsNone(migrated.state['projects'][self.a]['tasks'][tid]['token_budget'])
-        self.assertEqual((self.app.storage/'state.v3-backup.json').read_bytes(),original)
+        self.assertIsNone(migrated.state['projects'][project['id']]['tasks'][tid]['token_budget'])
+        self.assertEqual((storage/'state.v3-backup.json').read_bytes(),original)
         self.assertEqual(migrated.state['usage'][-1]['tokens'],{'input_tokens':10,'output_tokens':2})
-        migrated.handle('switch_project',{'project_id':self.a});migrated.handle('select_task',{'project_id':self.a,'task_id':tid})
-        self.assertEqual(migrated.public()['task']['tokens']['used'],12);self.assertIsNone(migrated.public()['task']['tokens']['budget'])
-        again=Application(self.app.storage,provider=NoProvider())
-        self.addCleanup(again.scheduler.shutdown, 5)
-        self.assertEqual((self.app.storage/'state.v3-backup.json').read_bytes(),original)
+        self.assertEqual(migrated.public()['research']['tasks'],[])
+        self.open(storage)
+        self.assertEqual((storage/'state.v3-backup.json').read_bytes(),original)
 
-    def test_malformed_budget_isolates_only_its_task(self):
-        self.setup_app();self.switch(self.a)
-        project=self.app.state['projects'][self.a]
-        bad,good=tasks.imported('Bad budget'),tasks.imported('Good budget')
-        bad['token_budget']='lots';project['tasks'].update({bad['id']:bad,good['id']:good});self.app.persist()
-        reopened=Application(self.app.storage,provider=NoProvider())
-        self.addCleanup(reopened.scheduler.shutdown, 5)
-        reopened.handle('switch_project',{'project_id':self.a})
-        statuses={t['id']:t['status'] for t in reopened.public()['tasks']}
-        self.assertEqual(statuses[bad['id']],'unavailable');self.assertEqual(statuses[good['id']],'read_only')
-        self.assertEqual(reopened.handle('select_task',{'project_id':self.a,'task_id':good['id']})['task']['token_budget'],250000)
+    def test_a_fresh_state_keeps_the_projects_key(self):
+        state=projects.empty_state()
+        self.assertEqual((state['version'],state['projects'],state['selected_project_id']),(4,{},None))
+        storage=self.base/'fresh'
+        app=self.open(storage)
+        self.assertEqual(json.loads((storage/'state.json').read_text())['projects'],{})
+        self.assertFalse(hasattr(projects,'register') or hasattr(projects,'update') or hasattr(projects,'selected'))
 
 
 if __name__ == '__main__':

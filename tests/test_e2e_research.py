@@ -2,7 +2,7 @@
 
 Real: the `Application`, scheduler, Orchestrator, scope engine, audit log, provider registry, runtimes, MCP bridge,
 research registry and dispatch, the five source clients with their HTTP client (allowlist, rate limiter, error
-mapping), response cache, citation checker, credentials, outputs and the task workspaces and merge.
+mapping), response cache, citation checker, credentials, outputs and the tasks' scratch folders.
 
 Fake: the `claude` and `codex` CLIs (tests/runtime/fixtures/), the network under `research.http.Http` (a transport
 answering from the recorded fixtures in tests/research/fixtures/), and Swift (a fake bridge channel that answers the
@@ -14,7 +14,6 @@ import os
 from pathlib import Path
 import shutil
 import socket
-import subprocess
 import sys
 import tempfile
 import threading
@@ -38,7 +37,7 @@ import importlib.util  # noqa: E402
 _spec = importlib.util.spec_from_file_location('research_test_fakes', str(ROOT / 'tests/research/fakes.py'))
 research_fakes = importlib.util.module_from_spec(_spec)  # tests/research/fakes.py (the name `research` is the backend's)
 _spec.loader.exec_module(research_fakes)
-from test_e2e_team import GIT, bridged, claude_result, claude_text, codex_item  # noqa: E402
+from test_e2e_team import bridged, claude_result, claude_text, codex_item  # noqa: E402
 
 FIXTURES = ROOT / 'tests' / 'runtime' / 'fixtures'
 S2, OA, AX, AXW, CR, UP = ('api.semanticscholar.org', 'api.openalex.org', 'export.arxiv.org', 'arxiv.org',
@@ -198,13 +197,6 @@ class ResearchEndToEnd(unittest.TestCase):
         self.app.bridge.deliver({'type': 'bridge_hello', 'keychain': 1, 'save_panel': 1})
         # The real HTTP client, with the fixture transport in place of urllib and a clock only its sleeps advance.
         self.app.http = research_http.Http(transport=self.transport, clock=self.clock, sleep=self.clock.sleep)
-        self.lock_keys = []
-        acquire = self.app.locks.acquire
-
-        def spy(key, task_id, *args, **kwargs):
-            self.lock_keys.append((key, task_id))
-            return acquire(key, task_id, *args, **kwargs)
-        self.app.locks.acquire = spy
         self.addCleanup(self.app.scheduler.shutdown, 10)
 
     @staticmethod
@@ -291,8 +283,8 @@ class ResearchEndToEnd(unittest.TestCase):
                          {'semantic_scholar', 'openalex', 'crossref_email', 'unpaywall_email'})
 
     def assert_no_project_work(self):
-        self.assertFalse((self.data / 'workspaces').exists() and any((self.data / 'workspaces').iterdir()))
-        self.assertEqual(self.lock_keys, [])
+        self.assertFalse((self.data / 'workspaces').exists())
+        self.assertFalse(hasattr(self.app, 'locks') or hasattr(self.app.scheduler, 'workspaces'))
 
     # -- 1. a research task with no project ----------------------------------------------------------------
 
@@ -385,7 +377,7 @@ class ResearchEndToEnd(unittest.TestCase):
 
         # The write member was refused before the user saw it; only the read team was proposed.
         write_reply = next(e['mcp_reply'] for e in self.logged(self.claude_log)
-                           if 'mcp_reply' in e and 'no project to write to' in e['mcp_reply']['content'][0]['text'])
+                           if 'mcp_reply' in e and 'Every member only reads' in e['mcp_reply']['content'][0]['text'])
         self.assertTrue(write_reply.get('isError'))
         self.assertEqual(len(self.events(task_id, 'team_proposed')), 1)
 
@@ -541,79 +533,6 @@ class ResearchEndToEnd(unittest.TestCase):
                           if r['kind'] == 'decision' and r['request']['source'] == 'openalex'], ['ask', 'allow'])
         self.assert_no_project_work()
         self.assert_no_secrets(used=('semantic_scholar', 'openalex'))
-
-    # -- 3. a project task still codes ---------------------------------------------------------------------
-
-    def test_project_task_codes_while_a_researcher_reads(self):
-        repo = self.root / 'repo'
-        repo.mkdir()
-        subprocess.run(GIT + ['init', '-q', '-b', 'main', str(repo)], check=True)
-        (repo / 'README.md').write_text('# Sample\n')
-        (repo / 'main.py').write_text('print(1)\n')
-        subprocess.run(GIT + ['-C', str(repo), 'add', '.'], check=True)
-        subprocess.run(GIT + ['-C', str(repo), 'commit', '-qm', 'base'], check=True)
-        subprocess.run(GIT + ['-C', str(repo), 'branch', 'integration'], check=True)
-        implementer_started, researcher_started = str(self.marks / 'implementer'), str(self.marks / 'researcher')
-        team = {'summary': 'Implement and look up the method.',
-                'members': [{'role': 'implementer', 'brief': 'Make main.py print 2.'},
-                            {'role': 'researcher', 'brief': 'Find the transformer paper for the docs.'}]}
-        orchestrator = [
-            {'init': {}},
-            *bridged('propose_team', team, 'toolu_team'),
-            *bridged('wait_for', {'team_id': '$team_id', 'timeout_s': 60}, 'toolu_wait'),
-            claude_text('Synthesis: main.py prints 2; the researcher found the paper.'),
-            claude_result(300, 40)]
-        implementer = [
-            {'init': {}}, {'touch': implementer_started}, {'wait_file': researcher_started},
-            {'ask': {'tool_name': 'mcp__glossator__edit_file', 'tool_use_id': 'toolu_edit', 'mcp': True,
-                     'input': {'file_path': 'main.py', 'old_string': 'print(1)', 'new_string': 'print(2)'}}},
-            claude_text('Implemented: main.py now prints 2.'),
-            claude_result(200, 30)]
-        (self.root / 'claude.json').write_text(json.dumps({'by_prompt': [
-            {'contains': 'You are the Orchestrator', 'turns': [orchestrator]},
-            {'contains': 'edit them with the Glossator tools', 'turns': [implementer]}]}))
-        researcher = [
-            {'touch': researcher_started}, {'wait_file': implementer_started},
-            {'mcp_call': {'name': 'research_search', 'id': 'mcp1',
-                          'arguments': {'query': 'attention is all you need', 'sources': ['semantic_scholar']}}},
-            codex_item('completed', {'type': 'agentMessage', 'id': 'm1', 'text': 'Researcher: found arXiv:1706.03762.'}),
-            {'complete': 'completed'}]
-        (self.root / 'codex.json').write_text(json.dumps({'turns': [researcher]}))
-
-        project_id = self.call('add_project', {'path': str(repo)})['project_id']
-        task_id = self.call('agent_create', {'project_id': project_id, 'title': 'Print 2'})['task_id']
-        scope = self.call('scope_get', {'task_id': task_id})['scope']
-        self.assertEqual(scope['research']['sources'], dict({name: 'allow' for name in research.SOURCES}, fulltext='ask'))
-        self.approve_scope(task_id)
-        self.call('agent_message', {'task_id': task_id, 'text': 'Make main.py print 2; cite the method.'})
-        wait_for(lambda: self.events(task_id, 'team_proposed'), timeout=30, message='team proposed')
-        proposal = self.events(task_id, 'team_proposed')[0]['data']
-        self.call('team_answer', {'task_id': task_id, 'team_id': proposal['team_id'], 'decision': 'approve'})
-        wait_for(lambda: self.state(task_id) in ('idle', 'failed'), timeout=60, message='project task done')
-        self.assertEqual(self.state(task_id), 'idle', self.events(task_id, 'error'))
-
-        children = self.children(task_id)
-        implementer_task, researcher_task = children['implementer'], children['researcher']
-        self.assertEqual(self.state(implementer_task['id']), 'idle')
-        self.assertEqual(self.state(researcher_task['id']), 'idle')
-        self.assertFalse([e for e in self.logged(self.claude_log) + self.logged(self.codex_log) if 'timeout' in e])
-        found = self.research_results(researcher_task['id'], 'research_search')[0][2]
-        self.assertEqual(found['searched'], ['semantic_scholar'])
-        self.assertTrue(found['papers'])
-        branch = implementer_task['agent']['workspaces'][project_id]['target_branch']
-        show = subprocess.run(['git', '-C', str(repo), 'show', branch + ':main.py'], capture_output=True, text=True)
-        self.assertEqual(show.stdout, 'print(2)\n')
-        self.assertEqual((repo / 'main.py').read_text(), 'print(1)\n')
-        self.assertFalse(self.call('task_outputs', {'task_id': task_id})['outputs'])  # Project tasks: no auto outputs.
-
-        summary = self.call('review_summary', {'task_id': implementer_task['id']})
-        self.assertEqual([f['path'] for f in summary['files']], ['main.py'])
-        merged = self.call('review_merge', {'task_id': implementer_task['id'], 'into': 'integration',
-                                            'expected_head': summary['head_commit']})
-        self.assertEqual(merged['status'], 'merged', merged)
-        show = subprocess.run(['git', '-C', str(repo), 'show', 'integration:main.py'], capture_output=True, text=True)
-        self.assertEqual(show.stdout, 'print(2)\n')
-        self.assert_no_secrets(used=('semantic_scholar',))
 
     # -- 5. restart mid-run --------------------------------------------------------------------------------
 

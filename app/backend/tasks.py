@@ -1,7 +1,8 @@
-"""Task metadata and exact ownership, independent of the selected UI context.
+"""Task rows: research tasks (Orchestrator tasks) and their subagents.
 
-New tasks are agent tasks. Tasks of the earlier modes (`review`, `python_fix`) still load and are shown
-read-only through `history`; nothing in them can run.
+Every task is an agent task without a project (research/tasks.md), kept in the Research collection. Earlier versions
+also had code tasks and tasks of the earlier modes (`review`, `python_fix`); those rows stay inside the saved
+`projects` and are never shown or run. `migrate` and `imported` still build them for the version 2 migration.
 """
 import hashlib
 import json
@@ -13,8 +14,8 @@ import budget
 from runtime import registry
 
 MODES = ('agent',)
-LEGACY_MODES = ('review','python_fix')
-# Agent task run states (events.md `status`); None means no turn has started yet.
+# Agent task run states (events.md `status`); None means no turn has started yet. `waiting_lock` (a code task waiting
+# for its project) no longer happens but stays valid, so saved rows that hold it still load.
 AGENT_STATES = ('queued','starting','running','waiting_lock','paused_ask','paused_scope','paused_team','idle','cancelling',
                 'completed','failed','cancelled','budget_exhausted','time_limit','interrupted')
 # Agent providers and their models come from the provider registry (multi-provider/providers.md). Agent task rows
@@ -22,25 +23,22 @@ AGENT_STATES = ('queued','starting','running','waiting_lock','paused_ask','pause
 LEGACY_PROVIDER = 'codex'
 SAVED_MODEL = re.compile(registry.MODEL_RE)
 SAVED_EFFORT = re.compile(registry.EFFORT_RE)
-MAX_SAFE_INTEGER = 9007199254740991
 # Saved run stages that ended; any other saved stage was cut off when an earlier version quit.
 FINISHED_STAGES = ('completed','completed_unreviewed','accepted','needs_revision','blocked','failed','cancelled',
                    'interrupted','integrity_failed','budget_exhausted','awaiting_test_approval','ready_to_apply',
                    'applied','application_failed','recovery_required','abandoned')
-MAX_REPORT_CHARS = 24000
 # Agent task roles (orchestration.md): every new task is an Orchestrator task; subagents are child tasks with a
-# team role. `implementer` and `tester` are write roles (providers.md); the other team roles read only.
+# team role. Every team role reads only.
 ORCHESTRATOR = 'orchestrator'
-TEAM_ROLES = ('researcher','implementer','reviewer','tester','writer','citation_checker')
-WRITE_ROLES = ('implementer','tester')
+TEAM_ROLES = ('researcher','reviewer','writer','citation_checker')
 ROLES = (ORCHESTRATOR,)+TEAM_ROLES
-ACCESS = ('read','write')
+ACCESS = ('read',)
 MAX_BRIEF_CHARS = 6000
 CHILD_FIELDS = ('parent_task_id','brief','access','team_id','member_id')
-# research/tasks.md: a task without a project (`project_id` null) is a research task; tasks saved before kinds
-# existed are project tasks.
-KINDS = ('project','research')
-RESEARCH_WRITE_REFUSED = 'Research tasks have no project to write to. Use a project task for code.'
+# research/tasks.md: every task is a research task, without a project (`project_id` null). Rows saved before kinds
+# existed, and rows of kind `project`, were code tasks.
+KIND = 'research'
+READ_ONLY_TEAM = 'Team members only read: propose researcher, reviewer, writer or citation_checker members.'
 
 
 def title(value):
@@ -56,14 +54,7 @@ def draft_text(value):
 
 
 def validate_mode(value):
-    if value not in MODES+LEGACY_MODES:raise ValueError('Unknown task mode.')
-    return value
-
-
-def validate_specialist_limit(value):
-    """The specialist allowance of an earlier task (kept for loading saved tasks)."""
-    if type(value) is not int or not 1<=value<=MAX_SAFE_INTEGER:
-        raise ValueError('Specialist allowance must be a positive JavaScript-safe integer.')
+    if value not in MODES:raise ValueError('Unknown task mode.')
     return value
 
 
@@ -98,31 +89,27 @@ def provider(task):
 
 
 def kind(task):
-    """'research' for a task without a project, else 'project' (also for rows saved before kinds existed)."""
-    return 'research' if task.get('kind')=='research' else 'project'
+    """'research' for a research task; 'project' for a code task row of an earlier version."""
+    return 'research' if task.get('kind')==KIND else 'project'
 
 
 def is_research(task):
     return kind(task)=='research'
 
 
-def create(name='New agent task', *, project_id, provider=None, model=None, effort=None, token_budget=None, kind=None):
-    """A new Orchestrator task. The scope (scope.md) is attached by the caller, which needs the task ID to build it.
+def create(name='New agent task', *, provider=None, model=None, effort=None, token_budget=None):
+    """A new Orchestrator research task. The scope (scope.md) is attached by the caller, which needs the task ID.
 
-    `project_id` None needs `kind='research'` (research/tasks.md); tasks with a project are `kind='project'`.
+    `agent.project_id` is always None and `agent.workspaces` always empty: events, audit records and older readers
+    keep those fields.
     """
-    kind=kind or 'project'
-    if kind not in KINDS:raise ValueError('Unknown task kind.')
-    if kind=='research':
-        if project_id is not None:raise ValueError('A research task has no project.')
-    elif not isinstance(project_id,str) or not project_id:raise ValueError('An agent task needs a project.')
-    return {'id':uuid.uuid4().hex,'title':title(name),'mode':'agent','role':ORCHESTRATOR,'draft':'','kind':kind,
+    return {'id':uuid.uuid4().hex,'title':title(name),'mode':'agent','role':ORCHESTRATOR,'draft':'','kind':KIND,
             'token_budget':budget.validate(token_budget),'thread':[],'pending':None,'run_id':None,'run_ids':[],
             'error':'','error_status':None,'scope':None,'scope_approval':None,
             'provider':validate_provider(registry.DEFAULT_PROVIDER if provider is None else provider),
             'model':validate_model(registry.DEFAULT_PROVIDER if provider is None else provider,model),
             'effort':validate_effort(registry.DEFAULT_PROVIDER if provider is None else provider,effort),
-            'agent':{'project_id':project_id,'state':None,'detail':'','reason':None,'turns':0,'active_s':0.0,'workspaces':{}}}
+            'agent':{'project_id':None,'state':None,'detail':'','reason':None,'turns':0,'active_s':0.0,'workspaces':{}}}
 
 
 def role(task):
@@ -137,25 +124,25 @@ def brief(value):
 
 
 def validate_access(value):
-    if value not in ACCESS:raise ValueError('Access must be read or write.')
+    if value not in ACCESS:raise ValueError(READ_ONLY_TEAM)
     return value
 
 
-def child(parent, *, role, brief_text, provider, model, access, team_id, member_id, effort=None):
-    """A subagent row (orchestration.md): a normal agent task with the child fields. Scope is attached by the caller."""
-    if role not in TEAM_ROLES:raise ValueError('Unknown subagent role.')
-    if is_research(parent) and (role in WRITE_ROLES or access!='read'):raise ValueError(RESEARCH_WRITE_REFUSED)
+def child(parent, *, role, brief_text, provider, model, team_id, member_id, effort=None, access='read'):
+    """A subagent row (orchestration.md): a normal agent task with the child fields. Scope is attached by the caller.
+    Every member reads only."""
+    if role not in TEAM_ROLES:raise ValueError(READ_ONLY_TEAM)
     text=brief(brief_text)
     label=role.replace('_',' ').capitalize()+': '+' '.join(text.split())
-    task=create(label if len(label)<=160 else label[:159]+'…',project_id=parent['agent']['project_id'],
-                provider=provider,model=model,effort=effort,token_budget=parent.get('token_budget'),kind=kind(parent))
+    task=create(label if len(label)<=160 else label[:159]+'…',provider=provider,model=model,effort=effort,
+                token_budget=parent.get('token_budget'))
     task.update(role=role,brief=text,access=validate_access(access),parent_task_id=parent['id'],
                 team_id=team_id,member_id=member_id)
     return task
 
 
 def imported(name):
-    """An earlier-mode review row for runs and plans migrated from schema version 2 (read-only)."""
+    """An earlier-mode review row for runs and plans migrated from schema version 2 (saved data, never shown)."""
     return {'id':uuid.uuid4().hex,'title':title(name),'mode':'review','specialist_limit':6,'draft':'',
             'token_budget':budget.DEFAULT_BUDGET,'thread':[],'pending':None,'run_id':None,'run_ids':[],'error':'','error_status':None}
 
@@ -163,11 +150,7 @@ def imported(name):
 def validate_agent(task):
     """Shape checks for the agent fields; scope contents are validated by scope.validate at the boundary."""
     agent=task.get('agent')
-    if task.get('kind') is not None and task['kind'] not in KINDS:raise ValueError()
-    if not isinstance(agent,dict):raise ValueError()
-    if is_research(task):
-        if agent.get('project_id') is not None:raise ValueError()
-    elif not isinstance(agent.get('project_id'),str):raise ValueError()
+    if task.get('kind')!=KIND or not isinstance(agent,dict) or agent.get('project_id') is not None:raise ValueError()
     if agent.get('state') is not None and agent['state'] not in AGENT_STATES:raise ValueError()
     if type(agent.get('turns',0)) is not int or not isinstance(agent.get('workspaces',{}),dict):raise ValueError()
     if not isinstance(agent.get('active_s',0.0),(int,float)) or isinstance(agent.get('active_s'),bool):raise ValueError()
@@ -192,11 +175,8 @@ def validate_agent(task):
 def validate(task, identity):
     try:
         if not isinstance(task,dict) or task['id']!=identity:raise ValueError()
-        if validate_mode(task.get('mode','review'))=='agent':
-            validate_agent(task)
-            if 'specialist_limit' in task:validate_specialist_limit(task['specialist_limit'])
-        else:
-            validate_specialist_limit(task['specialist_limit'])
+        validate_mode(task.get('mode'))
+        validate_agent(task)
         title(task['title']);budget.validate(task.get('token_budget'));draft_text(task.get('draft',''))
         if not isinstance(task['thread'],list) or not isinstance(task['run_ids'],list):raise ValueError()
         for message in task['thread']:
@@ -217,109 +197,26 @@ def validate(task, identity):
     return task
 
 
-def entries(project):
-    saved=project.get('tasks',{})
-    return saved.items() if isinstance(saved,dict) else ()
-
-
-def available(project):
-    for identity,task in entries(project):
-        try:yield validate(task,identity)
-        except ValueError:continue
-
-
-def selected(project):
-    if not isinstance(project.get('tasks',{}),dict):
+def selected(collection):
+    """The selected task of a collection (`{tasks, selected_task_id}`), or None when none is selected."""
+    if not isinstance(collection.get('tasks',{}),dict):
         raise ValueError('Saved task list is unavailable. Preserve app data before recovery.')
-    identity=project.get('selected_task_id')
+    identity=collection.get('selected_task_id')
     if identity is None:return None
     if not isinstance(identity,str):
         raise ValueError('Saved task selection is unavailable. Preserve app data before recovery.')
-    return validate(dict(entries(project)).get(identity),identity)
+    return validate(collection.get('tasks',{}).get(identity),identity)
 
 
 def fingerprint(plan):
     return hashlib.sha256(json.dumps(plan,sort_keys=True,separators=(',',':')).encode()).hexdigest()
 
 
-# -- read-only history of earlier tasks ------------------------------------------------------------
-
-def _clip(text, limit=MAX_REPORT_CHARS):
-    return text if len(text)<=limit else text[:limit-1]+'…'
-
-
-def _str(value):
-    return value if isinstance(value,str) else ''
-
-
-def plan_text(plan):
-    """Plain text of a saved plan or proposal: its goal and each assignment. Unknown shapes give ''."""
-    if not isinstance(plan,dict):return ''
-    lines=[]
-    if _str(plan.get('goal')).strip():lines.append('Goal: '+plan['goal'].strip())
-    for item in plan.get('tasks') if isinstance(plan.get('tasks'),list) else ():
-        if not isinstance(item,dict):continue
-        name=_str(item.get('label')) or _str(item.get('role')).replace('_',' ').capitalize() or 'Assignment'
-        line='- '+name+': '+_str(item.get('objective')).strip()
-        if _str(item.get('expected_output')).strip():line+=' (expected: '+item['expected_output'].strip()+')'
-        lines.append(line)
-    if isinstance(plan.get('roles'),list) and all(isinstance(r,str) for r in plan['roles']):
-        lines.append('Roles: '+' → '.join(plan['roles']))
-    return _clip('\n'.join(lines))
-
-
-def _artifact_text(heading, artifact):
-    if not isinstance(artifact,dict):return ''
-    lines=[heading+(' · '+artifact['verdict'] if _str(artifact.get('verdict')) and artifact['verdict']!='not_reviewed' else '')]
-    if _str(artifact.get('summary')).strip():lines.append(artifact['summary'].strip())
-    for finding in artifact.get('findings') if isinstance(artifact.get('findings'),list) else ():
-        if isinstance(finding,dict) and _str(finding.get('claim')).strip():lines.append('- '+finding['claim'].strip())
-    if _str(artifact.get('proposal')).strip():lines.append('Proposal (not executed): '+artifact['proposal'].strip())
-    questions=[q for q in artifact.get('questions') if isinstance(q,str) and q.strip()] if isinstance(artifact.get('questions'),list) else []
-    if questions:lines.append('Open questions:\n'+'\n'.join('- '+q.strip() for q in questions))
-    return '\n'.join(lines)
-
-
-def report_text(record):
-    """The final report of a saved run: the combined result, else the legacy research and review."""
-    if not isinstance(record,dict):return ''
-    if isinstance(record.get('combined'),dict):
-        return _clip(_artifact_text('Combined result',record['combined']))
-    results=record.get('results') if isinstance(record.get('results'),dict) else {}
-    parts=[_artifact_text('Research report',results.get('researcher')),_artifact_text('Independent review',results.get('reviewer'))]
-    return _clip('\n\n'.join(p for p in parts if p))
-
-
-def _run(runs, run_id):
-    if not isinstance(run_id,str) or not run_id or Path(run_id).name!=run_id:raise ValueError()
-    record=json.loads((runs/run_id/'run.json').read_text(encoding='utf-8'))
-    if not isinstance(record,dict):raise ValueError()
-    return record
-
-
-def history(task, runs):
-    """What an earlier task shows, read-only: its conversation, plan text and final report text per run.
-
-    Reads saved run records under `runs` and never writes them. Nothing in the result can start work.
-    """
-    reports=[];plan=plan_text(task.get('pending'))
-    for run_id in reversed(task.get('run_ids') or []):
-        try:
-            record=_run(runs,run_id)
-        except (OSError,ValueError,TypeError):
-            reports.append({'run_id':str(run_id),'goal':'','stage':'unavailable','text':'This saved report is unavailable.'})
-            continue
-        stage=_str(record.get('stage')) or 'unknown'
-        reports.append({'run_id':run_id,'goal':_clip(_str(record.get('goal')),2000),
-                        'stage':stage if stage in FINISHED_STAGES else 'interrupted','text':report_text(record)})
-        if not plan:plan=plan_text(record.get('plan'))
-    return {'mode':task.get('mode','review'),'label':'Earlier task (read-only)',
-            'messages':[{'role':m['role'],'text':m['text']} for m in task.get('thread') or []],
-            'plan':plan,'reports':reports,'error':_str(task.get('error'))}
-
+# -- the version 2 migration ------------------------------------------------------------------------
 
 def migrate(state, storage):
-    """Move legacy ownership once; never rewrite approval or artifact contents."""
+    """Move legacy ownership once; never rewrite approval or artifact contents. The rows it makes stay in the saved
+    projects and are never shown."""
     state.update(version=3,active_task_id=None,error_task_id=None)
     for project in state['projects'].values():
         project.update(tasks={},selected_task_id=None,imported_plan_owners={},imported_plan_states={})

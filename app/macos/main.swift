@@ -5,13 +5,12 @@ import WebKit
 
 /// Methods the WebView may send to the backend. Everything else is refused here.
 let allowedMethods: Set<String> = [
-    "state", "select_task", "connection", "cancel", "sign_in", "switch_project", "update_project",
+    "state", "select_task", "connection", "cancel", "sign_in",
     // Agentic tasks (scheduler.md, events.md, scope.md)
     "agent_create", "agent_message", "agent_answer", "agent_cancel", "task_events", "task_blob",
     "scope_get", "scope_update", "scope_approve", "scope_default", "scheduler_settings",
-    // Multi-provider extensions (docs/superpowers/specs/multi-provider): providers, teams, review and merge
+    // Multi-provider extensions (docs/superpowers/specs/multi-provider): providers and teams
     "providers_list", "provider_models", "provider_sign_in", "provider_sign_out", "provider_status", "routing_update", "team_answer",
-    "review_summary", "review_merge", "review_branches",
     // Research workspace (docs/superpowers/specs/research): sources settings and task outputs
     "research_sources", "research_credential_set", "research_credential_delete", "research_test", "research_usage",
     "task_outputs", "task_output_save", "task_output_read", "task_corpus",
@@ -328,46 +327,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
               let request = message.body as? [String: Any], let method = request["method"] as? String else { return }
         // The WebView can never take part in the Keychain or save-panel bridge.
         if let type = request["type"] as? String, bridgeTypes.contains(type) { return }
-        if method == "choose_project" {
-            let alert = NSAlert()
-            alert.messageText = "Add a project folder"
-            alert.informativeText = "Agent tasks work in their own copy of the project. Glossator never edits your checked-out files."
-            let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 480, height: 26))
-            field.placeholderString = "Full repository folder path"
-            field.stringValue = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Documents/Projects").path
-            alert.accessoryView = field
-            alert.addButton(withTitle: "Use folder")
-            alert.addButton(withTitle: "Browse…")
-            alert.addButton(withTitle: "Cancel")
-            alert.beginSheetModal(for: window) { [weak self] response in
-                if response == .alertFirstButtonReturn {
-                    self?.send(["id": request["id"] ?? NSNull(), "method": "add_project", "params": ["path": field.stringValue]])
-                } else if response == .alertSecondButtonReturn {
-                    self?.browseProject(request)
-                } else { self?.deliver(["id": request["id"] ?? NSNull(), "result": ["cancelled": true]]) }
-            }
-            return
-        }
         guard allowedMethods.contains(method) else {
             deliver(["id": request["id"] ?? NSNull(), "error": "Unsupported app action."]); return
         }
         // Forward only id, method and params, so the WebView can never add other fields to a backend line.
         send(["id": request["id"] ?? NSNull(), "method": method, "params": request["params"] ?? [String: Any]()])
-    }
-
-    func browseProject(_ request: [String: Any]) {
-        let picker = NSOpenPanel()
-        picker.title = "Add a Git project repository"
-        picker.prompt = "Choose folder"
-        picker.canChooseDirectories = true
-        picker.canChooseFiles = false
-        picker.allowsMultipleSelection = false
-        picker.canCreateDirectories = false
-        picker.beginSheetModal(for: window) { [weak self] result in
-            if result == .OK, let path = picker.url?.path {
-                self?.send(["id": request["id"] ?? NSNull(), "method": "add_project", "params": ["path": path]])
-            } else { self?.deliver(["id": request["id"] ?? NSNull(), "result": ["cancelled": true]]) }
-        }
     }
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
