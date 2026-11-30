@@ -13,11 +13,13 @@ contents = app / 'Contents'
 resources = contents / 'Resources'
 (contents / 'MacOS').mkdir(parents=True, exist_ok=True)
 resources.mkdir(parents=True, exist_ok=True)
-for relative in ['app/backend', 'app/ui', 'pilot']:
+for relative in ['app/backend', 'app/ui']:
     destination = resources / relative
     if destination.exists():
         shutil.rmtree(destination)
     shutil.copytree(root / relative, destination, ignore=shutil.ignore_patterns('__pycache__', '*.pyc'))
+if (resources / 'pilot').exists():
+    shutil.rmtree(resources / 'pilot')  # Bundled by builds before the pilot was removed (2026-11-30).
 shutil.copy2(root / 'app/macos/AppIcon.icns', resources / 'AppIcon.icns')
 with (contents / 'Info.plist').open('wb') as f:
     plistlib.dump({'CFBundleExecutable':'Glossator','CFBundleIdentifier':'local.glossator.desktop',

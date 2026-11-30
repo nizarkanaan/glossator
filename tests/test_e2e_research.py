@@ -26,7 +26,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'app/backend'))
 sys.path.insert(0, str(ROOT / 'tests'))
 
-import service  # noqa: E402  (puts pilot/ on the path)
+import service  # noqa: E402
 import codex_auth  # noqa: E402
 import research  # noqa: E402
 from research import http as research_http  # noqa: E402
