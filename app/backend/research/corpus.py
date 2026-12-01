@@ -101,6 +101,16 @@ def _wins(old_by, new_by):
     return not (old_by == ORCHESTRATOR and new_by == MEMBER)
 
 
+def evidence_paper(entry):
+    """Snapshot this exact corpus entry for extraction, including any checker-only retraction."""
+    paper = dict(entry['paper'])
+    if (entry.get('check') or {}).get('status') == 'retracted':
+        paper['retracted'] = True
+    if entry.get('selection_id'):
+        paper['corpus_id'] = entry['selection_id']
+    return paper
+
+
 def _add_one(corpus, record, found):
     """Merge one record; the paper entry, or None when it is new and the corpus is full."""
     for entry in corpus['papers']:

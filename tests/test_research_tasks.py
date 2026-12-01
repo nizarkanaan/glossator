@@ -3,6 +3,7 @@ tools.md).
 
 Fake runtimes and a fake research dispatch over fake sources: no provider, no network, no Keychain.
 """
+import csv
 import json
 import os
 from pathlib import Path
@@ -728,8 +729,17 @@ class EvidenceTableTests(ResearchCase):
         cell = self.sched.table('r1')['table']['rows'][0]['cells']['study-design']
         self.assertEqual((sorted(cell['values']), cell['status']), (['claude', 'codex'], 'disagree'))
         self.sched.table_resolve('r1', 'r1', 'study-design', 'Review')
+        # The task discovered a retraction after this table was filled. Export should keep the warning
+        # even for a table created before retraction flags were retained in evidence.json.
+        path = self.root / 'tasks' / 'r1' / 'corpus.json'
+        corpus = json.loads(path.read_text())
+        corpus['papers'][0]['check'] = {'status': 'retracted', 'by': 'orchestrator', 'at': 'later'}
+        path.write_text(json.dumps(corpus))
         self.assertEqual(self.sched.table_export('r1'), {'name': 'evidence.csv'})
-        self.assertIn('Deep learning (2015),Review,resolved', (self.root / 'tasks' / 'r1' / 'outputs' / 'evidence.csv').read_text())
+        with (self.root / 'tasks' / 'r1' / 'outputs' / 'evidence.csv').open(newline='') as f:
+            [exported] = list(csv.DictReader(f))
+        self.assertEqual(exported, {'Paper': 'Deep learning (2015)', 'Study design': 'Review', 'Study design status': 'resolved',
+                                    'Paper ID': 'doi:10.1038/nature14539', 'Retraction status': 'retracted', 'Source type': 'abstract'})
         self.assertIn('evidence.csv', [o['name'] for o in self.events_of('r1', 'outputs')[-1]['data']['outputs']])
 
     def test_refusals(self):

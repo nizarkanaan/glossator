@@ -28,7 +28,7 @@ Glossator is a Mac app for researchers who want AI help with the literature but 
 
 - **`report.md`:** the review, with each `[n]` linked to its reference and each reference marked with its citation verdict.
 - **`references.bib`:** BibTeX for the references the checker found in the databases. Mismatches are marked, and retracted, missing or unchecked references are left out with a note.
-- **`evidence.csv`:** the evidence table, with your decisions.
+- **`evidence.csv`** includes your decisions, each field’s status, the paper identifier, its known retraction status and the type of text available for extraction.
 - **The corpus:** every paper the agents found, duplicates merged, each with its verdict.
 
 ## Requirements

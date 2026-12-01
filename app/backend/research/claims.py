@@ -8,7 +8,7 @@ numbering the report reader gives its citation links.
 import hashlib
 import re
 
-from research import records
+from research import citations, records
 
 V = 1
 MAX_CLAIMS = 400
@@ -28,8 +28,6 @@ LINK = re.compile(r'\[[^\]\n]+\]\([^)\s]+\)')
 CODE = re.compile(r'`[^`\n]+`')
 SENTENCE_END = re.compile(r'(?<=[.?!])\s+(?=["“(\[]?[A-Z])')
 ABBREVIATIONS = ('et al.', 'e.g.', 'i.e.', 'cf.', 'Fig.', 'fig.', 'vs.', 'Eq.', 'No.')
-DOI = re.compile(r'10\.\d{4,9}/[^\s"<>]+', re.I)
-ARXIV = re.compile(r'arxiv[:\s/]*(\d{4}\.\d{4,5})', re.I)
 # Pipe tables, found as the reader finds them (app/ui/research-cards.js markdown()): a delimiter cell, and the lines that
 # end a table's body (a fence, heading, quote or list item).
 TABLE_DELIMITER = re.compile(r'^:?-+:?$')
@@ -42,7 +40,9 @@ def report_hash(text):
 
 
 def _plain(text):
-    return re.sub(r'\s+', ' ', re.sub(r'[*_]{1,2}', '', text)).strip()
+    # Strip paired Markdown emphasis, preserving literal characters inside identifiers such as DOI suffixes.
+    text = re.sub(r'(?<!\w)(\*{1,2}|_{1,2})(?=\S)(.+?)(?<=\S)\1(?!\w)', r'\2', text)
+    return re.sub(r'\s+', ' ', text).strip()
 
 
 def references(text):
@@ -183,27 +183,41 @@ def split(text):
     return claims
 
 
-def _norm_title(text):
-    return re.sub(r'[^a-z0-9]+', ' ', re.sub(r'^\s*retracted\s*[:\-–—]\s*', '', str(text or '').lower())).strip()
+def _reference_ids(reference):
+    # In a Markdown link both the label and the target can name an identifier.
+    text = reference.replace('](', ' ')
+    ids = {m.group(1).lower() for m in citations.ARXIV.finditer(text)}
+    for match in citations.DOI.finditer(text):
+        doi = match.group(1).rstrip('.,;:]').lower()
+        extra_closing = doi.count(')') - doi.count('(')
+        if extra_closing > 0:
+            doi = doi.removesuffix(')' * extra_closing)
+        ids.add(records.arxiv_from_doi(doi) or doi)
+    return ids
+
+
+def entry_for(reference, corpus):
+    """Resolve all explicit identifiers to one entry, or a unique whole title when no ID was cited."""
+    ids = _reference_ids(reference or '')
+    text = ' ' + records.normalize_title(reference) + ' '
+    matches = []
+    for entry in (corpus or {}).get('papers') or []:
+        paper = entry.get('paper') or {}
+        if ids:
+            doi = records.normalize_doi(paper.get('doi'))
+            arxiv = records.normalize_arxiv(paper.get('arxiv_id'))
+            if ids.issubset({records.arxiv_from_doi(doi) or doi, arxiv and arxiv.lower()}):
+                matches.append(entry)
+        else:
+            title = records.normalize_title(paper.get('title'))
+            if len(title) >= 20 and ' ' + title + ' ' in text:
+                matches.append(entry)
+    return matches[0] if len(matches) == 1 else None
 
 
 def source_for(reference, corpus):
-    """The corpus paper a reference names, by DOI, then arXiv ID, then a title of 20+ characters in its text."""
-    doi = DOI.search(reference or '')
-    doi = doi.group(0).rstrip('.,;:)]').lower() if doi else None
-    arxiv = ARXIV.search(reference or '')
-    arxiv = arxiv.group(1) if arxiv else None
-    text = _norm_title(reference)
-    for entry in (corpus or {}).get('papers') or []:
-        paper = entry.get('paper') or {}
-        if doi and str(paper.get('doi') or '').lower() == doi:
-            return paper
-        if arxiv and str(paper.get('arxiv_id') or '').startswith(arxiv):
-            return paper
-        title = _norm_title(paper.get('title'))
-        if len(title) >= 20 and title in text:
-            return paper
-    return None
+    entry = entry_for(reference, corpus)
+    return entry['paper'] if entry else None
 
 
 def start(report_text, corpus, at):

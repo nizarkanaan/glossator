@@ -8,6 +8,7 @@ import io
 import re
 
 from research import claims, records
+from research.corpus import evidence_paper
 
 V = 1
 MAX_COLUMNS = 10
@@ -16,6 +17,7 @@ MAX_SOURCE = 9000
 MAX_VALUE = 300
 MAX_BATCH = 10
 NOT_REPORTED = 'Not reported'
+PAPER_IDS = (('doi', 'doi'), ('arxiv_id', 'arXiv'), ('s2_id', 's2'), ('openalex_id', 'openalex'))
 PRESETS = (
     {'id': 'design', 'name': 'Study design', 'instruction': 'The kind of study: experiment, survey, simulation, '
                                                             'case study, review, standard or other.', 'numeric': False},
@@ -53,7 +55,8 @@ def columns(value):
 
 
 def _paper(paper):
-    keep = ('title', 'authors', 'year', 'venue', 'doi', 'arxiv_id', 'oa_url', 'abstract')
+    keep = ('title', 'authors', 'year', 'venue', 'doi', 'arxiv_id', 's2_id', 'openalex_id', 'oa_url', 'abstract',
+            'retracted', 'corpus_id')
     return {k: paper.get(k) for k in keep}
 
 
@@ -64,11 +67,11 @@ def rows_from(mode, report_text, corpus):
         if not report_text:
             raise ValueError('Save a report first, or choose every checked paper.')
         for _, reference in sorted(claims.references(report_text).items()):
-            paper = claims.source_for(reference, corpus)
-            if paper:
-                papers.append(paper)
+            entry = claims.entry_for(reference, corpus)
+            if entry:
+                papers.append(evidence_paper(entry))
     elif mode == 'checked':
-        papers = [e['paper'] for e in (corpus or {}).get('papers') or []
+        papers = [evidence_paper(e) for e in (corpus or {}).get('papers') or []
                   if (e.get('check') or {}).get('status') in ('verified', 'retracted')]
     else:
         raise ValueError("rows must be 'cited' or 'checked'.")
@@ -227,17 +230,83 @@ def _safe(text):
     return "'" + text if text[:1] in ('=', '+', '-', '@') else text
 
 
-def to_csv(table):
+def _corpus_entry(paper, entries):
+    """Link an evidence snapshot to current flags without assigning another paper's ID or retraction."""
+    if paper.get('corpus_id'):
+        matches = [entry for entry in entries if entry.get('selection_id') == paper['corpus_id']]
+        return matches[0] if len(matches) == 1 else {}
+    ids = {key: paper[key] for key, _ in PAPER_IDS if paper.get(key)}
+    match = None
+    for entry in entries:
+        current = entry['paper']
+        if ids:
+            shared = [key for key in ids if current.get(key)]
+            # An arXiv DOI can give way to a publisher DOI; its identity is the arXiv ID instead.
+            if 'doi' in shared and (records.arxiv_from_doi(ids['doi']) or records.arxiv_from_doi(current['doi'])):
+                if 'arxiv_id' in shared:
+                    shared.remove('doi')
+            matched = bool(shared) and all(ids[key] == current[key] for key in shared)
+        else:
+            # Old tables dropped S2 and OpenAlex IDs. Only accept a unique exact bibliographic match.
+            matched = all(paper.get(key) and paper[key] == current.get(key) for key in ('title', 'year', 'authors'))
+        if matched:
+            if match is not None:
+                return {}
+            match = entry
+    return match or {}
+
+
+def _provenance(row, entries):
+    paper = row['paper']
+    entry = _corpus_entry(paper, entries)
+    current = entry.get('paper', {})
+    paper_id = ''
+    for key, prefix in PAPER_IDS:
+        value = paper.get(key) or current.get(key)
+        if key == 'doi' and records.arxiv_from_doi(value):
+            value = current.get('doi') or value
+        if value:
+            paper_id = prefix + ':' + value
+            break
+    flags = (paper.get('retracted'), current.get('retracted'))
+    if True in flags or (entry.get('check') or {}).get('status') == 'retracted':
+        retraction = 'retracted'
+    elif False in flags:
+        retraction = 'not flagged by source'
+    else:
+        retraction = 'unknown'
+    kind = row.get('source_kind')
+    if kind == 'full text':
+        source = 'full-text passages'
+    elif kind == 'abstract':
+        source = 'abstract'
+    elif row.get('fulltext_tried') is False:
+        source = 'not yet examined'
+    elif row.get('fulltext_tried') is True and not row.get('source'):
+        source = 'no readable text'
+    else:
+        source = 'unknown'
+    return [paper_id, retraction, source]
+
+
+def to_csv(table, corpus=None):
     out = io.StringIO()
     writer = csv.writer(out)
     cols = table.get('columns') or []
-    writer.writerow(['Paper'] + [c['name'] for c in cols] + [c['name'] + ' status' for c in cols])
+    headers = ['Paper'] + [c['name'] for c in cols] + [c['name'] + ' status' for c in cols]
+    for label in ('Paper ID', 'Retraction status', 'Source type'):
+        # Preserve a researcher's existing column, even if they already named it "Source type".
+        while label in headers:
+            label += ' (paper metadata)'
+        headers.append(label)
+    writer.writerow(headers)
+    entries = (corpus or {}).get('papers') or []
     for row in table.get('rows') or []:
         paper = row['paper']
         label = '%s (%s)' % (paper.get('title') or 'Untitled', paper.get('year')) if paper.get('year') else paper.get('title')
         cells = table['cells'][row['id']]
         writer.writerow([_safe(label)] + [_safe(final(cells[c['id']], c)) for c in cols]
-                        + [status(cells[c['id']], c) for c in cols])
+                        + [status(cells[c['id']], c) for c in cols] + _provenance(row, entries))
     return out.getvalue()
 
 

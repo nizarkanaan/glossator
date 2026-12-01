@@ -102,6 +102,30 @@ class CheckTests(unittest.TestCase):
     def started(self):
         return claims.start(REPORT, CORPUS, 't0')
 
+    def test_reference_matches_all_explicit_identifiers_before_considering_titles(self):
+        title = 'Emergency call fallback across operators'
+        earlier = {'paper': {'title': title, 'doi': '10.5555/earlier', 'arxiv_id': '2101.00010'}}
+        later = {'paper': {'title': title + ' during outages', 'doi': '10.5555/later', 'arxiv_id': '2101.0001v2'}}
+        corpus = {'papers': [earlier, later]}
+        for identifier in ('https://doi.org/10.5555/LATER.', 'arXiv:2101.0001',
+                           'https://arxiv.org/pdf/2101.0001v3.pdf', 'doi:10.48550/arXiv.2101.0001',
+                           '[10.5555/later](https://doi.org/10.5555/later) and arXiv:2101.0001'):
+            with self.subTest(identifier=identifier):
+                self.assertIs(claims.entry_for(title + ' during outages. ' + identifier, corpus), later)
+        for identifier in ('doi:10.5555/absent', 'doi:10.5555/earlier and arXiv:2101.0001',
+                           'doi:10.5555/earlier and doi:10.5555/later'):
+            with self.subTest(identifier=identifier):
+                self.assertIsNone(claims.entry_for(title + '. ' + identifier, corpus))
+
+    def test_title_only_reference_needs_one_unambiguous_whole_title(self):
+        title = 'Emergency call fallback across operators'
+        shorter = {'paper': {'title': title}}
+        longer = {'paper': {'title': title + ' during outages'}}
+        corpus = {'papers': [shorter, longer]}
+        self.assertIsNone(claims.entry_for('Smith (2019). ' + longer['paper']['title'], corpus))
+        self.assertIsNone(claims.entry_for(title + 'hip', corpus))
+        self.assertIs(claims.entry_for('Smith (2019). ' + title + '.', corpus), shorter)
+
     def test_start_attaches_abstracts_and_marks_claims_without_source_text(self):
         value = self.started()
         by_id = {c['id']: c for c in value['claims']}
