@@ -27,12 +27,24 @@ async function open(page,url,fixture={}){
   const bridge=window.webkit.messageHandlers.glossator;
   const post=bridge.postMessage.bind(bridge);
   bridge.postMessage=r=>{
-   if(!r.method.startsWith('experiment_plan_')&&!['idea_briefs','idea_brief_get'].includes(r.method))return post(r);
+   if(!r.method.startsWith('experiment_plan_')&&!r.method.startsWith('experiment_run_')&&!['idea_briefs','idea_brief_get'].includes(r.method))return post(r);
    const p=r.params;f.requests.push(structuredClone(r));let result;
    const fail=reason=>queueMicrotask(()=>f.fail(r,reason));
    if(f.failNext[r.method]){const message=f.failNext[r.method];delete f.failNext[r.method];return fail(message);}
    if(r.method==='idea_briefs')result={briefs:[{id:f.savedBrief.id,question:f.savedBrief.question}]};
    if(r.method==='idea_brief_get')result={brief:f.savedBrief};
+   if(r.method==='experiment_run_export')result={saved:!!f.savedRunFile};
+   if(r.method==='experiment_run_list')result={runs:f.runs?.[p.version]||[]};
+   if(r.method==='experiment_run_import'){
+    const run=f.selectedRun;
+    if(!run)result={cancelled:true};
+    else{
+     f.runs??={};const runs=f.runs[p.version]??=[];
+     const duplicate=runs.some(item=>item.id===run.id);
+     if(!duplicate)runs.push(run);
+     result={run,duplicate};
+    }
+   }
    if(r.method==='experiment_plan_get')result={plan:f.plan,suggestion:f.suggestion};
    if(r.method==='experiment_plan_suggest'){
     f.suggestion={status:'running',brief_revision:p.brief_revision,fields:null,error:''};result={suggestion:f.suggestion};
@@ -62,6 +74,7 @@ export default async function check(page,url){
  const pane=await open(page,url),event=evFor('r1');
  const baseline=pane.locator('#plan-baseline'),save=pane.locator('#plan-save'),freeze=pane.locator('#plan-freeze');
  await baseline.waitFor();
+ assert(!await pane.getByRole('button',{name:'Export run file'}).count(),'Run files belong to a frozen protocol');
  await page.setViewportSize({width:320,height:850});
  await baseline.focus();
  const narrow=await baseline.boundingBox();
@@ -126,6 +139,63 @@ export default async function check(page,url){
  await pane.getByRole('button',{name:'Reload plan'}).click();
  await pane.getByRole('button',{name:'Start a new draft'}).click();
  assert(await baseline.inputValue()==='','Revising a frozen version must never prefill an unrelated chosen idea');
+ await baseline.fill('A baseline still being edited.');
+ const firstVersion=pane.locator('.plan-version').filter({has:page.getByText('Version 1',{exact:true})});
+ if(!await firstVersion.evaluate(n=>n.open))await firstVersion.locator('summary').first().click();
+ const exportRun=firstVersion.getByRole('button',{name:'Export run file',exact:true});
+ assert(await exportRun.count()===1,'A frozen protocol must be exportable to an experiment workspace');
+ const importRun=firstVersion.getByRole('button',{name:'Import run record',exact:true});
+ const runHistory=firstVersion.locator('#run-history-1'),viewRuns=firstVersion.locator('#run-list-1');
+ await exportRun.click();
+ await pane.getByRole('status').filter({hasText:/cancel/i}).waitFor();
+ assert(await firstVersion.getByRole('status').filter({hasText:/cancel/i}).count()===1,'Show picker feedback beside the selected protocol version');
+ await page.evaluate(()=>{window.rFixture.savedRunFile=true;});
+ await exportRun.click();
+ await pane.getByRole('status').filter({hasText:/exported/i}).waitFor();
+ await viewRuns.click();
+ await runHistory.getByText(/no imported runs/i).waitFor();
+ const listCount=(await requests(page,'experiment_run_list')).length;
+ await importRun.click();
+ await pane.getByRole('status').filter({hasText:/cancel/i}).waitFor();
+ assert((await requests(page,'experiment_run_list')).length===listCount,'Cancellation cannot import a run or add history');
+ const completed={id:'aaaabbbbcccc4ddd8eeeffffaaaa0001',status:'completed',summary:'Held-out enrolment matched the baseline.',
+  data:'Winter records',code:'analysis.py at 1234567',settings:'Paired windows',outputs:['results.csv#row=3'],
+  measurements:[{name:'Difference',value:0,unit:'patients',output:'results.csv#row=3'}],imported_at:'2026-12-01T15:00:00Z'};
+ await page.evaluate(run=>{window.rFixture.selectedRun=run;},completed);
+ await importRun.click();
+ await runHistory.getByText(completed.summary,{exact:true}).waitFor();
+ for(const part of ['Completed',completed.id,completed.data,completed.code,completed.settings,'Difference','0 patients','results.csv#row=3']){
+  assert((await runHistory.innerText()).includes(part),'Missing run provenance: '+part);
+ }
+ assert(await runHistory.locator('time[datetime="2026-12-01T15:00:00Z"]').count()===1,'A run must expose its import date');
+ await importRun.click();await pane.getByRole('status').filter({hasText:/already imported/i}).waitFor();
+ assert(await runHistory.getByText(completed.summary,{exact:true}).count()===1,'A duplicate must not add a second record');
+ const failed={...completed,id:'aaaabbbbcccc4ddd8eeeffffaaaa0002',status:'failed',summary:'Expected seed file was missing.',outputs:['<img src=x onerror=alert(1)>'],measurements:[]};
+ await page.evaluate(run=>{
+  window.rFixture.selectedRun=run;
+  window.rFixture.failNext.experiment_run_list='History unavailable.';
+ },failed);
+ await importRun.click();
+ await pane.getByRole('status').filter({hasText:/imported.*history unavailable/i}).waitFor();
+ assert(!await runHistory.getByText(completed.summary,{exact:true}).count(),'History must not look current after a failed refresh');
+ await viewRuns.click();
+ await runHistory.getByText(failed.summary,{exact:true}).waitFor();
+ assert((await runHistory.innerText()).includes('Failed')&&(await runHistory.innerText()).includes(failed.outputs[0])&&
+  !await runHistory.locator('img,a').count(),'Show the failed attempt and render artifact references as inert text');
+ await page.evaluate(()=>{window.rFixture.failNext.experiment_run_import='This record belongs to a different protocol.';});
+ await importRun.click();await firstVersion.getByRole('alert').filter({hasText:'different protocol'}).waitFor();
+ assert(await runHistory.getByText(completed.summary,{exact:true}).count()===1,'A rejected import must preserve the existing history');
+ assert(await baseline.inputValue()==='A baseline still being edited.','Recording runs discarded an unsaved plan edit');
+ for(const method of ['experiment_run_export','experiment_run_import','experiment_run_list']){
+  const calls=await requests(page,method);
+  assert(calls.every(p=>p.task_id==='r1'&&p.brief_id==='b1'&&p.version===1&&Object.keys(p).length===3),'Run requests must identify only the selected protocol: '+method);
+ }
+ const secondVersion=pane.locator('.plan-version').filter({has:page.getByText('Version 2',{exact:true})});
+ if(!await secondVersion.evaluate(n=>n.open))await secondVersion.locator('summary').first().click();
+ await secondVersion.locator('#run-list-2').click();
+ await secondVersion.locator('#run-history-2').getByText(/no imported runs/i).waitFor();
+ await page.setViewportSize({width:320,height:850});
+ assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'Imported run records must fit a 320px screen');
  assert(!errors.length,'Uncaught plan editor errors: '+errors.join(', '));
- return {checks:'local draft and freeze, chosen idea snapshots, assistant preview and controlled adoption, concurrent edits, immutable history after restart',minimumWidth:320};
+ return {checks:'local draft and freeze, chosen idea snapshots, assistant preview and controlled adoption, concurrent edits, immutable history after restart, version-bound run export and import, cancelled and duplicate imports, failed and completed run history',minimumWidth:320};
 }

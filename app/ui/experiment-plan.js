@@ -15,6 +15,7 @@ function create({add,button,evidenceEntry,request,work,changed,reload,notify}){
  let plan=null,suggestion=null,values=copy(),base=copy(),editing=false,idea='',conflict=false;
  let evidenceOpen=false,remoteOpen=false,rebased=false;
  const expanded=new Set();
+ const runs=window.glossatorExperimentRuns.create({add,button,request,work});
  function adopt(incoming,b){
   const draft=incoming.draft;
   values=copy(draft?.fields);base=copy(values);
@@ -31,7 +32,7 @@ function create({add,button,evidenceEntry,request,work,changed,reload,notify}){
   plan=next;
   if(result.suggestion)suggestion=result.suggestion;
  }
- function history(section){
+ function history(section,briefId,busy){
   if(!plan.versions.length)return;
   const list=add(section,'section',null,'idea-section');list.id='plan-history';
   add(list,'h3','Frozen versions');
@@ -52,6 +53,7 @@ function create({add,button,evidenceEntry,request,work,changed,reload,notify}){
    timestamp.dateTime=version.created_at;
    add(details,'p',version.idea,'idea-text');
    displayFields(details,version.fields);
+   runs.render(details,briefId,version.number,busy);
   }
  }
  function displayFields(section,snapshot){
@@ -161,7 +163,7 @@ function create({add,button,evidenceEntry,request,work,changed,reload,notify}){
     document.getElementById('plan-baseline')?.focus();
    }).disabled=busy;
   }
-  history(view);
+  history(view,b.id,busy);
   button(view,'plan-refresh','Reload plan',reload,'quiet').disabled=busy;
  }
  return {receive,render,running:()=>suggestion?.status==='running'};

@@ -616,3 +616,9 @@ body:has(#agent-view.focus:not([hidden])) .shell>aside{display:none}
 .plan-values dd{margin:0 0 8px}
 .plan-version,.plan-sources{margin:10px 0}
 .plan-version summary,.plan-sources summary{cursor:pointer}
+.version-runs{margin-top:16px;border-top:1px solid var(--line);padding-top:12px}
+.version-runs h4,.plan-run h5{margin:0;font-size:inherit}
+.version-runs .actions{justify-content:flex-start}
+.plan-run{margin-top:12px;border-top:1px solid var(--line);padding-top:12px}
+.plan-run .plan-values ul{margin:0;padding-left:18px}
+.plan-run .plan-values li .footnote{display:block}

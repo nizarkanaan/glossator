@@ -73,6 +73,7 @@ For **Challenge my research idea**, enter the study you propose and the earlier 
   - Choose **Generate ideas** to send the selected evidence to the task’s Orchestrator under its approved scope and token budget. Review the assistant’s suggestions, write your chosen idea or next reading check, and save your decision. Saving and reopening a brief are local actions.
   - To test your chosen idea against earlier work, open **Challenge chosen idea**, describe a result that would change your mind, and select **Send challenge**. The challenge continues in the same research conversation.
   - Save your chosen idea in the brief, then open **Plan experiment**. Record a fair baseline, comparison units and controls, a prediction, a measure of success, a stopping rule, and a data and resource budget. **Save draft** keeps partial work. **Draft with assistant** offers suggested fields for review under the task’s approved scope. **Freeze version** preserves the completed protocol. You can revise it later and read both versions.
+  - Expand the frozen version and select **Export run file**. Save it beside your notebook or script, fill in the run outcome, and use **Import run record** on that same version. **View runs** shows completed and failed attempts with their output references. Export a fresh file for each retry. [File format and notebook example](../docs/design/specs/2026-12-01-experiment-run-records-design.md)
 - **Scope and outputs.** Status, scope and outputs.
 
 **Focus.** In the split reader (a window 1100px or wider), **Focus** on the results tab row hides the conversation and the sidebar so the results use the whole window. A narrower window has no Focus. **Exit focus** or Esc brings them back (Esc closes an open cell drawer first). If a team, a question or a scope needs you, a banner says so, with **Go to conversation**.
@@ -120,7 +121,7 @@ Tasks saved by earlier versions keep the limit they were created with: a turn th
 
 ## Data protection
 
-Tasks, events, usage records, audit logs, research outputs (`report.md`, `references.bib`, `evidence.csv`), each research task's corpus, claim check, evidence table, idea briefs, experiment plans and full-text cache, and the research response cache live in `~/Library/Application Support/Glossator`. Research keys and emails live only in the macOS Keychain.
+Tasks, events, usage records, audit logs, research outputs (`report.md`, `references.bib`, `evidence.csv`), each research task's corpus, claim check, evidence table, idea briefs, experiment plans, imported run records and full-text cache, and the research response cache live in `~/Library/Application Support/Glossator`. Research keys and emails live only in the macOS Keychain.
 
 Always refused:
 - credential files;

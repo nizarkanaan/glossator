@@ -1,6 +1,8 @@
 import AppKit
+import Darwin
 import PDFKit
 import Security
+import UniformTypeIdentifiers
 import WebKit
 
 /// Methods the WebView may send to the backend. Everything else is refused here.
@@ -25,6 +27,7 @@ let allowedMethods: Set<String> = [
     // User-owned idea briefs, saved from evidence in the current research task.
     "idea_briefs", "idea_brief_create", "idea_brief_get", "idea_brief_generate", "idea_brief_challenge", "idea_brief_save",
     "experiment_plan_get", "experiment_plan_save", "experiment_plan_suggest",
+    "experiment_run_export", "experiment_run_import", "experiment_run_list",
 ]
 
 /// Lines only Swift and the backend exchange (research/credentials.md). They never reach or come from the WebView.
@@ -104,6 +107,34 @@ enum ResearchKeychain {
             return reply(id, false, error: "unavailable")
         }
     }
+}
+
+enum RunRecordReadError: String, Error {
+    case unreadable = "Choose a readable JSON run file."
+    case oversized = "Choose a run file no larger than 256 KiB."
+    case encoding = "The run file must use UTF-8 text."
+}
+
+/// Inspect and read the same descriptor. A changed file, symlink or named pipe must not bypass the size/type limits.
+func readRunRecord(_ file: URL) throws -> String {
+    guard file.isFileURL, file.pathExtension.lowercased() == "json" else { throw RunRecordReadError.unreadable }
+    let descriptor = Darwin.open(file.path, O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK)
+    guard descriptor >= 0 else { throw RunRecordReadError.unreadable }
+    let handle = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
+    defer { try? handle.close() }
+    var metadata = stat()
+    guard fstat(descriptor, &metadata) == 0, metadata.st_mode & S_IFMT == S_IFREG else {
+        throw RunRecordReadError.unreadable
+    }
+    let limit = 256 * 1024
+    guard metadata.st_size <= limit else { throw RunRecordReadError.oversized }
+    var bytes = Data()
+    while let chunk = try handle.read(upToCount: limit + 1 - bytes.count), !chunk.isEmpty {
+        bytes.append(chunk)
+        guard bytes.count <= limit else { throw RunRecordReadError.oversized }
+    }
+    guard let text = String(data: bytes, encoding: .utf8) else { throw RunRecordReadError.encoding }
+    return text
 }
 
 final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNavigationDelegate, NSWindowDelegate {
@@ -297,6 +328,43 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
         if !writeLine(message) { deliver(["id": message["id"] ?? NSNull(), "error": "Connection to local backend closed."]) }
     }
 
+    func chooseRunFile(_ finish: @escaping (URL?) -> Void) {
+        let panel = NSOpenPanel()
+        panel.title = "Import run record"
+        panel.prompt = "Import"
+        panel.allowedContentTypes = [.json]
+        panel.canChooseDirectories = false
+        panel.canChooseFiles = true
+        panel.allowsMultipleSelection = false
+        panel.resolvesAliases = false
+        panel.beginSheetModal(for: window) { result in finish(result == .OK ? panel.url : nil) }
+    }
+
+    func importRunRecord(_ request: [String: Any], chooseFile: (@escaping (URL?) -> Void) -> Void) {
+        let id = request["id"] ?? NSNull()
+        guard let target = request["params"] as? [String: Any],
+              Set(target.keys) == ["task_id", "brief_id", "version"],
+              let task = target["task_id"] as? String, task.range(of: #"\A[A-Za-z0-9_-]{1,128}\z"#, options: .regularExpression) != nil,
+              let brief = target["brief_id"] as? String, brief.range(of: #"\A[0-9a-f]{32}\z"#, options: .regularExpression) != nil,
+              let number = target["version"] as? NSNumber, CFGetTypeID(number) != CFBooleanGetTypeID(),
+              let version = number as? Int, version > 0 else {
+            deliver(["id": id, "error": "Choose a frozen protocol version to import a run."]); return
+        }
+        chooseFile { file in
+            guard let file else { self.deliver(["id": id, "result": ["cancelled": true]]); return }
+            DispatchQueue.global(qos: .userInitiated).async {
+                do {
+                    let text = try readRunRecord(file)
+                    let params: [String: Any] = ["task_id": task, "brief_id": brief, "version": version, "record_json": text]
+                    DispatchQueue.main.async { self.send(["id": id, "method": "experiment_run_import", "params": params]) }
+                } catch {
+                    let message = (error as? RunRecordReadError ?? .unreadable).rawValue
+                    DispatchQueue.main.async { self.deliver(["id": id, "error": message]) }
+                }
+            }
+        }
+    }
+
     func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
         guard message.frameInfo.isMainFrame, let url = message.frameInfo.request.url,
               url.isFileURL, url.standardizedFileURL == resourceRoot.appendingPathComponent("app/ui/index.html").standardizedFileURL,
@@ -305,6 +373,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
         if let type = request["type"] as? String, bridgeTypes.contains(type) { return }
         guard allowedMethods.contains(method) else {
             deliver(["id": request["id"] ?? NSNull(), "error": "Unsupported app action."]); return
+        }
+        if method == "experiment_run_import" {
+            importRunRecord(request, chooseFile: chooseRunFile)
+            return
         }
         // Forward only id, method and params, so the WebView can never add other fields to a backend line.
         send(["id": request["id"] ?? NSNull(), "method": method, "params": request["params"] ?? [String: Any]()])

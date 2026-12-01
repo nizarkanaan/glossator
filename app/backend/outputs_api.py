@@ -9,6 +9,7 @@ from pathlib import Path
 import re
 
 import experiment_plans
+import experiment_runs
 import idea_briefs
 import scheduler
 
@@ -107,3 +108,4 @@ METHODS = {'table_start': table_start, 'task_table': task_table, 'table_resolve'
            'table_export': table_export, 'claims_start': claims_start, 'task_claims': task_claims, 'task_corpus': task_corpus, 'task_outputs': task_outputs, 'task_output_read': task_output_read, 'task_output_save': task_output_save}
 METHODS.update(idea_briefs.METHODS)
 METHODS.update(experiment_plans.METHODS)
+METHODS.update(experiment_runs.METHODS)
