@@ -48,6 +48,145 @@ class IdeaBriefsTests(unittest.TestCase):
     def brief(self):
         return self.call('idea_brief_get', brief_id=self.brief_id)['brief']
 
+    def enable_research_source(self):
+        scope = self.call('scope_get')['scope']
+        scope['research']['sources']['crossref'] = 'allow'
+        changed = self.call('scope_update', base_version=scope['version'], scope=scope)
+        self.call('scope_approve', scope_version=changed['scope']['version'], scope_digest=changed['scope_digest'])
+
+    def test_generation_preserves_saved_outputs_and_the_normal_provider_conversation(self):
+        self.enable_research_source()
+        self.create()
+        self.app.scheduler.research_dispatch = lambda call, name, args: {'references': [], 'checked_at': 'now'}
+        folder = self.app.events.root / self.task
+        outputs = folder / 'outputs'
+        outputs.mkdir()
+        saved = {'report.md': b'# Existing review', 'references.bib': b'% Existing references',
+                 'evidence.csv': b'Paper,Finding\nPilot,Improvement\n'}
+        for name, content in saved.items():
+            (outputs / name).write_bytes(content)
+        evidence_before = (folder / 'evidence.json').read_bytes()
+        replacement = ('# New report\n\n' + 'The checked pilot reports improvements [1]. ' * 5
+                       + '\n\n## References\n1. Pilot study. 2020.')
+        contexts = []
+        denied = []
+
+        def answer(session, text, ctx):
+            contexts.append((session, {tool['name'] for tool in ctx.tools()}, ctx.instructions))
+            if text != 'Before':
+                ctx.call_tool('verify_citations', {'references': ['Pilot study']})
+                try:
+                    ctx.call_tool('save_report', {'markdown': replacement})
+                except ValueError as error:
+                    denied.append(str(error))
+            ctx.emit('message', {'role': 'assistant', 'text': 'Check follow-up durations [E1].', 'final': True})
+            return {'status': 'completed', 'usage': None, 'error': None}
+
+        self.runtime.script = answer
+        self.call('agent_message', text='Before', client_id='before')
+        wait_for(lambda: self.task not in self.app.scheduler._runs)
+        self.call('idea_brief_generate', brief_id=self.brief_id)
+        wait_for(lambda: self.task not in self.app.scheduler._runs)
+        self.assertEqual((outputs / 'report.md').read_bytes(), saved['report.md'])
+        self.assertEqual((outputs / 'references.bib').read_bytes(), saved['references.bib'])
+        self.assertEqual((outputs / 'evidence.csv').read_bytes(), saved['evidence.csv'])
+        self.assertEqual((folder / 'evidence.json').read_bytes(), evidence_before)
+        self.assertEqual(denied, ['Unknown tool.'])
+        self.assertEqual(self.brief()['suggestions'], 'Check follow-up durations [E1].')
+        self.call('agent_message', text='After', client_id='idea-brief-' + 'a' * 32)
+        wait_for(lambda: self.task not in self.app.scheduler._runs)
+        before, idea, after = contexts
+        self.assertIs(before[0], after[0])
+        self.assertIsNot(before[0], idea[0])
+        self.assertTrue(idea[0].closed)
+        self.assertNotIn('save_report', idea[2])
+        self.assertIn('verify_citations', idea[1])
+        self.assertEqual(before[1] - idea[1], {'save_report', 'table_pending', 'record_table_cells',
+                                                'claims_pending', 'record_claim_support'})
+        self.assertEqual(before[1:], after[1:])
+        self.assertEqual((outputs / 'report.md').read_text(), replacement)
+
+    def test_approved_idea_team_and_followup_have_brief_only_tools(self):
+        self.enable_research_source()
+        self.create()
+        child_tools = []
+        child_sessions = []
+        def team(session, text, ctx):
+            if ctx.task_id == self.task:
+                proposal = ctx.call_tool('propose_team', {'summary': 'Compare two readings.',
+                                         'members': [{'role': 'researcher', 'brief': 'Read the evidence.'}]})
+                ids = {'team_id': proposal['team_id']}
+                ctx.call_tool('wait_for', dict(ids, timeout_s=5))
+                ctx.call_tool('message_member', dict(ids, member_id='m1', text='Check the rival.'))
+                ctx.call_tool('wait_for', dict(ids, timeout_s=5))
+            else:
+                child_sessions.append(session)
+                child_tools.append({tool['name'] for tool in ctx.tools()})
+            ctx.emit('message', {'role': 'assistant', 'text': 'A rival explanation [E1].', 'final': True})
+            return {'status': 'completed', 'usage': None, 'error': None}
+
+        self.runtime.script = team
+        self.call('idea_brief_generate', brief_id=self.brief_id)
+        get_proposals = lambda: [e['data'] for e in self.app.events.read(self.task, 0)['events'] if e['kind'] == 'team_proposed']
+        wait_for(get_proposals)
+        self.assertEqual(child_tools, [])
+        self.call('team_answer', team_id=get_proposals()[0]['team_id'], decision='approve')
+        wait_for(lambda: self.task not in self.app.scheduler._runs)
+        self.assertEqual(self.brief()['generation'], 'completed')
+        self.assertEqual(len(child_tools), 2)
+        self.assertIs(child_sessions[0], child_sessions[1], 'The follow-up must retain the approved member’s first reading.')
+        wait_for(lambda: all(s.closed for s in self.runtime.sessions))
+        for tools in child_tools:
+            self.assertIn('verify_citations', tools)
+            self.assertTrue(tools.isdisjoint({'save_report', 'table_pending', 'record_table_cells',
+                                              'claims_pending', 'record_claim_support'}))
+
+    def test_saved_brief_challenge_is_a_protected_conversation_turn(self):
+        self.enable_research_source()
+        original = self.create()
+        folder = self.app.events.root / self.task / 'outputs'
+        folder.mkdir()
+        (folder / 'report.md').write_text('# Original report')
+        turns = []
+
+        def challenge(session, text, ctx):
+            tools = {tool['name'] for tool in ctx.tools()}
+            with self.assertRaisesRegex(ValueError, 'Unknown tool'):
+                ctx.call_tool('save_report', {'markdown': text})
+            turns.append((text, tools, ctx.instructions))
+            ctx.emit('message', {'role': 'assistant', 'text': 'The earlier trial challenges this idea.', 'final': True})
+            return {'status': 'completed', 'usage': None, 'error': None}
+
+        self.runtime.script = challenge
+        text = 'Challenge my research idea: a longer follow-up changes the result.'
+        params = {'brief_id': self.brief_id, 'text': text, 'client_id': 'challenge-click'}
+        for invalid in [dict(brief_id='1' * 32), dict(text=''), dict(text='x' * 6001)]:
+            with self.subTest(invalid=tuple(invalid)), self.assertRaises(ValueError):
+                self.call('idea_brief_challenge', **dict(params, **invalid))
+        self.assertEqual(self.runtime.turns, [])
+        submitted = self.call('idea_brief_challenge', **params)
+        self.assertEqual(submitted['task_id'], self.task)
+        wait_for(lambda: self.task not in self.app.scheduler._runs)
+        self.assertEqual(len(turns), 1)
+        prompt, tools, instructions = turns[0]
+        self.assertEqual(prompt, text)
+        self.assertIn('verify_citations', tools)
+        self.assertTrue(tools.isdisjoint({'save_report', 'claims_pending', 'record_claim_support',
+                                          'table_pending', 'record_table_cells'}))
+        self.assertIn('challenge', instructions.lower())
+        self.assertNotIn('[E1]', instructions)
+        self.assertNotIn('save_report', instructions)
+        self.assertEqual((folder / 'report.md').read_text(), '# Original report')
+        self.assertEqual(self.brief(), original)
+        messages = [e['data'] for e in self.app.events.read(self.task, 0)['events'] if e['kind'] == 'message']
+        self.assertIn('challenge-click', [m.get('client_id') for m in messages])
+        self.assertIn('The earlier trial challenges this idea.', [m.get('text') for m in messages])
+        scope = self.call('scope_get')['scope']
+        scope['limits']['time_limit_s'] = 180
+        self.call('scope_update', base_version=scope['version'], scope=scope)
+        with self.assertRaisesRegex(ValueError, 'Approve'):
+            self.call('idea_brief_challenge', **params)
+
     def test_snapshot_and_human_decision_survive_replacement_and_restart(self):
         original = self.create()
         self.assertEqual(self.call('idea_briefs')['briefs'], [{'id': self.brief_id, 'question': original['question']}])

@@ -243,6 +243,8 @@ export default async function check(page,url){
   assert(csv.length===2&&csv[0].endsWith('Paper ID,Retraction status,Source type')&&csv[1].endsWith('doi:10.1016/s0140-6736(97)11096-0,retracted,not yet examined'),'Incorrect provenance in the exported comparison: '+JSON.stringify(csv));
 
   // A researcher can retain a decision about an unread, retracted paper and request a reading check.
+  const outputDir=path.join(root,'data','tasks',verify,'outputs');
+  const savedOutputs=['report.md','references.bib'].map(name=>[name,readFileSync(path.join(outputDir,name))]);
   const column=reply(selectedStart).result.table.columns[0];
   await harness('table_resolve',{task_id:verify,row:'r1',column:column.id,value:'Excluded from inference after review.'});
   const develop=page.locator('#ev-ideas');
@@ -273,6 +275,13 @@ export default async function check(page,url){
   await until(async()=>await decision.inputValue()==='park'&&(await text(evidencePane)).includes(responseText),'the reopened idea brief');
   assert((await text(evidencePane)).includes('Excluded from inference after review.')&&await page.locator('#idea-notes').inputValue()==='Look for an independent comparison first.'&&calls('idea_brief_generate').length===1,'The evidence, reply or decision changed after table replacement');
   await shot('evidence-idea-brief');
+  await evidencePane.getByText('Challenge chosen idea',{exact:true}).click();
+  await page.locator('#idea-criterion').fill('An independent replication would change this decision.');
+  await page.locator('#idea-challenge').click();
+  await until(()=>calls('idea_brief_challenge').some(m=>m.params.task_id===verify&&reply(m)?.result),'the accepted challenge');
+  await until(()=>events('message',verify).some(e=>e.data.text==='The independent comparison still needs checking.'),'the challenge result');
+  await until(()=>events('status',verify).at(-1)?.data.state==='idle','the finished challenge');
+  for(const [name,bytes] of savedOutputs)assert(readFileSync(path.join(outputDir,name)).equals(bytes),'The idea workflow replaced '+name);
 
   // 4. Archive, Restore and Delete through the real backend --------------------------------------------------------
   const side=page.locator('#sidebar-tasks'),menu=page.locator('.task-menu'),dialog=page.locator('#delete-dialog');

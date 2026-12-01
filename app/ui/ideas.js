@@ -188,7 +188,7 @@ function create({request,changed,challenge,tableLoaded}){
   const criterion=field(handoff,'idea-criterion','What earlier result would change your idea?');criterion.value=e.criterion;
   criterion.disabled=operation==='challenge';
   const send=button(handoff,'idea-challenge','Send challenge',()=>{
-   work('challenge',()=>challenge(e.notes.trim(),e.criterion.trim()),()=>{e.criterion='';e.challengeOpen=false;notice='Challenge sent to the conversation.';});
+   work('challenge',()=>challenge(brief.id,e.notes.trim(),e.criterion.trim()),()=>{e.criterion='';e.challengeOpen=false;notice='Challenge sent to the conversation.';});
   });
   if(blocked)add(handoff,'p',blocked,'footnote');
   function update(){

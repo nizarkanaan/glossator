@@ -26,6 +26,7 @@ async function fixture(page,url,saved){
     f.briefs.unshift(value);result={brief:value};
    }else if(r.method==='idea_brief_get')result={brief:b};
    else if(r.method==='idea_brief_generate'){b.generation='running';result={brief:b};}
+   else if(r.method==='idea_brief_challenge')result={task_id:p.task_id,state:'starting',position:null};
    else if(r.method==='idea_brief_save'){
     if(p.revision!==b.revision){queueMicrotask(()=>f.fail(r,'This brief changed. Reload before saving.'));return;}
     b.revision++;b.decision=p.decision;b.notes=p.notes;result={brief:b};
@@ -143,21 +144,25 @@ export default async function check(page,url){
  await box.getByText('Challenge chosen idea',{exact:true}).click();
  const criterion='Identical recruitment windows would change the idea.';
  await box.getByLabel('What earlier result would change your idea?').fill(criterion);
- assert(!(await requests(page,'agent_message')).length,'Preparing a challenge ran it');
- await page.evaluate(()=>{window.rFixture.failNext.agent_message='The task became busy.';});
+ assert(!(await requests(page,'idea_brief_challenge')).length&&!(await requests(page,'agent_message')).length,'Preparing a challenge ran it');
+ await page.evaluate(()=>{window.rFixture.failNext.idea_brief_challenge='The task became busy.';});
  await box.getByRole('button',{name:'Send challenge',exact:true}).click();
+ const pending=await requests(page,'idea_brief_challenge');
+ assert(pending.length===1&&pending[0].brief_id==='b1'&&pending[0].task_id==='r1'&&pending[0].client_id,'A saved brief must submit its challenge through the protected brief action');
  await box.getByText('The task became busy.',{exact:true}).waitFor({timeout:2000});
  assert(await box.locator('#idea-criterion').inputValue()===criterion&&await box.locator('#idea-criterion').isVisible(),'A rejected challenge must leave the editable criterion in place');
  await box.getByRole('button',{name:'Send challenge',exact:true}).click();
- const challenges=await requests(page,'agent_message');
- assert(challenges.length===2&&challenges[1].task_id==='r1'&&challenges[0].text.includes(notes)&&challenges[0].text.includes(criterion)&&challenges[0].text.includes('Challenge my research idea'),'The challenge should reuse the actual preset and existing task');
+ const challenges=await requests(page,'idea_brief_challenge');
+ const prompt=await page.evaluate(([idea,criterion])=>window.glossatorAgentNew.challengeIdea(idea,criterion),[notes,criterion]);
+ assert(challenges.length===2&&challenges.every(c=>c.task_id==='r1'&&c.brief_id==='b1'&&c.text===prompt)&&challenges[0].client_id!==challenges[1].client_id,'A deliberate retry must send the same brief and challenge with a fresh message ID');
+ assert(!(await requests(page,'agent_message')).length,'A brief challenge must never fall back to a normal model turn');
  assert(await page.locator('#agent-message').inputValue()==='Keep this conversation draft','The challenge overwrote an unrelated conversation draft');
  const saved=await page.evaluate(()=>window.rFixture.briefs);
  await fixture(page,url,saved);await box.getByRole('button',{name:'Develop research ideas',exact:true}).click();
  await box.locator('#idea-briefs-list').getByRole('button',{name:question}).click();
  assert(await box.getByLabel('Your chosen idea and notes').inputValue()===notes&&await box.getByLabel('Your decision').inputValue()==='narrow','Restored decision');
  assert((await box.textContent()).includes('Eighteen samples.')&&(await box.textContent()).includes(suggestions),'Restored quotes and real suggestions');
- assert((await requests(page,'idea_brief_generate')).length===0&&(await requests(page,'agent_message')).length===0,'Reopen must not rerun');
+ assert((await requests(page,'idea_brief_generate')).length===0&&(await requests(page,'agent_message')).length===0&&(await requests(page,'idea_brief_challenge')).length===0,'Reopen must not rerun');
  await page.setViewportSize({width:320,height:850});assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'320px fit');
  await page.evaluate(()=>{const b=window.rFixture.briefs[0];b.generation='failed';b.generation_error='The provider stopped before a final reply.';b.suggestions='';});
  await box.locator('#idea-refresh').click();

@@ -206,6 +206,15 @@ def verify_references(ctx, text):
 
 
 def orchestrator_turn(session, text, ctx):
+    if text.startswith('Challenge my research idea:'):
+        ctx.call_tool('verify_citations', {'references': [REFERENCES[0]]})
+        try:
+            ctx.call_tool('save_report', {'markdown': '# A challenge is not a replacement report.'})
+        except ValueError as error:
+            if 'Unknown tool' not in str(error):
+                raise
+        say(ctx, 'The independent comparison still needs checking.')
+        return done()
     if 'What needs checking before interpreting this reference?' in text:
         if ('Excluded from inference after review.' not in text or
                 '10.1016/s0140-6736(97)11096-0' not in text or 'retracted' not in text.lower()):

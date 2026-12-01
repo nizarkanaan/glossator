@@ -23,7 +23,7 @@ let allowedMethods: Set<String> = [
     // Evidence table (2026-11-20-evidence-table-design.md)
     "table_start", "task_table", "table_resolve", "table_export",
     // User-owned idea briefs, saved from evidence in the current research task.
-    "idea_briefs", "idea_brief_create", "idea_brief_get", "idea_brief_generate", "idea_brief_save",
+    "idea_briefs", "idea_brief_create", "idea_brief_get", "idea_brief_generate", "idea_brief_challenge", "idea_brief_save",
 ]
 
 /// Lines only Swift and the backend exchange (research/credentials.md). They never reach or come from the WebView.

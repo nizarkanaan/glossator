@@ -7,7 +7,7 @@ Launch `dist/Glossator.app` with a double-click. It opens its own native window;
 - **Read only:** every agent only searches and reads. Agents never run commands or change files.
 - **Research:** scholarly sources with your own keys, a corpus of found papers, a citation checker, a report reader, a claim check and a two-agent evidence table. See [Research](#research).
 - **Removed:** Code mode (projects, code tasks, writing subagents in their own copies of a project, review and merge) and the Earlier work viewer on 2026-11-30, and earlier the Read-only review and Fix & test (Python) modes, project sources, Workspace advice, the Observatory, project conversation and connected apps. Git history keeps them. What older versions saved for them stays in `state.json`, untouched, and is not shown or run.
-- **Verification:** the team flow and research screens are tested offline with fake command-line tools, recorded fixtures and fake replies. Live runs with real sign-ins have started. The claim check, full text, evidence table and idea briefs still await a live evaluation.
+- **Verification.** The automated suites run offline with fake providers and recorded source replies. A live idea-brief trial on December 1, 2026, used four extracted cells from two published papers. The brief identified different outcome measures and proposed a reading check that the original results tables could answer. The reviewer also corrected an unsupported description of a baseline. [Trial findings](../docs/design/specs/2026-12-01-evidence-idea-briefs-design.md#live-paper-comparison)
 
 ## Tasks
 

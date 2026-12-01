@@ -4,6 +4,7 @@ from pathlib import Path
 import time
 import uuid
 
+import orchestrator
 from research import ideas
 import scheduler
 
@@ -181,11 +182,21 @@ def idea_brief_generate(app, params):
         # Record the binding before scheduling. After a crash, reads can recover the exact turn without resubmission.
         _write(path, running)
         try:
-            app.scheduler.submit(task_id, prompt, attempt['client_id'])
+            app.scheduler.submit(task_id, prompt, attempt['client_id'], idea_turn=orchestrator.IdeaTurn())
         except ValueError:
             _write(path, brief)
             raise
         return {'brief': _view(running, corpus)}
+
+
+def idea_brief_challenge(app, params):
+    with app.lock:
+        task, path, _ = _open(app, params)
+        text = params.get('text')
+        if not isinstance(text, str) or not text.strip() or len(text) > 6000:
+            raise ValueError('The challenge must contain 1 to 6,000 characters.')
+        _unlinked(path.parent.parent / 'events.jsonl', path.parent.parent / 'blobs')
+        return app.scheduler.submit(task['id'], text, params.get('client_id'), idea_turn=orchestrator.IdeaTurn(challenge=True))
 
 
 def idea_brief_save(app, params):
@@ -207,4 +218,4 @@ def idea_brief_save(app, params):
 
 
 METHODS = {handler.__name__: handler for handler in
-           (idea_briefs, idea_brief_create, idea_brief_get, idea_brief_generate, idea_brief_save)}
+           (idea_briefs, idea_brief_create, idea_brief_get, idea_brief_generate, idea_brief_challenge, idea_brief_save)}

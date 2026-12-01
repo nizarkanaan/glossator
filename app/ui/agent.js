@@ -41,10 +41,10 @@ function cancel(id){host.request('agent_cancel',{task_id:id},{manual:true}).catc
 
 // Composer gate: a turn runs to completion before the next message; the scope must be approved.
 function gate(id){const s=status(id),info=scopeInfo(id);if(s?.state==='paused_team')return 'Approve or decline the proposed team first.';if(S.busy(s))return 'The agent is working. You can send when this turn finishes.';if(info.scope&&!Scope.approved(info))return 'Approve the scope before sending.';return '';}
-// A message the app sends for the user (Check claims), leaving any draft in the composer alone.
-function post(id,text){
+// A message sent by a task action, leaving any draft in the composer alone.
+function post(id,text,method='agent_message',params={}){
  const clientId='c-'+Date.now().toString(36)+'-'+(++clientCount);S.optimistic(id,text,clientId);
- const sent=host.request('agent_message',{task_id:id,text,client_id:clientId},{manual:true});
+ const sent=host.request(method,{...params,task_id:id,text,client_id:clientId},{manual:true});
  sent.catch(e=>{S.failed(id,clientId,e.message);});return sent;
 }
 function send(text){
@@ -336,11 +336,11 @@ function evidenceArea(id){
   request:(method,params={})=>host.request(method,{...params,task_id:id},{manual:true}),
   changed:()=>{t.rev++;refresh();},
   tableLoaded:data=>{t.data=data;t.error='';},
-  challenge:async(idea,criterion)=>{
+  challenge:async(briefId,idea,criterion)=>{
    const text=window.glossatorAgentNew.challengeIdea(idea,criterion),why=gate(id);
    if(!scopeInfo(id).scope||why)throw Error(why||'Approve the task scope to send the challenge.');
    if(text.length>6000)throw Error('Shorten the chosen idea or criterion to fit the conversation’s message limit.');
-   await post(id,text);
+   await post(id,text,'idea_brief_challenge',{brief_id:briefId});
    if(current===id&&view==='agent'&&tabs.get(id)==='evidence'&&t.ideas.active()){
     if(!placed)showResultTab('conversation');goToConversation();
    }
