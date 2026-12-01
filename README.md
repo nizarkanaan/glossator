@@ -16,8 +16,8 @@ Glossator is a Mac app for researchers who want AI help with the literature but 
   - Every verdict must quote the source word for word. A quote that is not in the source is rejected.
 - **Two extractors, disagreements first.**
   - The evidence table is filled twice, by Claude and by Codex, and neither sees the other's values.
-  - Where they agree, the cell is usually right, and numbers are flagged for you to check. Where they disagree, you decide, and **Needs you** shows just those cells.
-  - The result exports as CSV.
+  - **Needs you** shows disagreements and numbers both models agreed on. Open a number to check its quotes and confirm or correct the value.
+  - The CSV includes your chosen value and its decision status. Both original extractions stay available in the app.
 - **You approve everything.**
   - You approve each task's scope: which sources agents may use, and whether a call asks you first.
   - You approve every team of subagents before it runs.

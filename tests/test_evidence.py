@@ -79,6 +79,21 @@ class ModelTests(unittest.TestCase):
         self.assertEqual(rows[1], ['Fallback across operators (2020)', '1,200', 'Field study (observational)', 'check', 'resolved'])
         self.assertEqual(rows[2][1:3], ['Not reported', 'Simulation'])
 
+    def test_numeric_review_exports_the_decision_and_preserves_both_extractions(self):
+        t = table()
+        for provider in ('claude', 'codex'):
+            evidence.record(t, provider, [{'row': 'r1', 'column': 'sample-size',
+                                           'value': '40', 'quote': '40 outages'}], 't1')
+        cell = t['cells']['r1']['sample-size']
+        for decision, expected_value, expected_status in (
+                ('40', '40', 'resolved'), (None, '40', 'check'), ('1200', '1200', 'resolved')):
+            evidence.resolve(t, 'r1', 'sample-size', decision, 't2')
+            exported = list(csv.DictReader(io.StringIO(evidence.to_csv(t))))[0]
+            self.assertEqual((exported['Sample size'], exported['Sample size status']),
+                             (expected_value, expected_status))
+            self.assertEqual([(v['value'], v['quote']) for v in cell['values'].values()],
+                             [('40', '40 outages'), ('40', '40 outages')])
+
     def test_csv_neutralises_formulas(self):
         t = table()
         evidence.resolve(t, 'r1', 'study-design', '=HYPERLINK("x")', 't')

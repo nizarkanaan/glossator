@@ -2,7 +2,7 @@
    the table independently, then see where they agree, where they disagree and which numbers to check. Values and
    quotes come from agents and papers and are set as text. Status is said in words; colour only repeats it.
    Compact table (2026-11-27-readable-workspace-design.md): a cell holds its status word and value, and opens a drawer
-   beside the table with the paper, the column, each value with its quote and, for a disagreement, the choice. */
+   beside the table with the paper, the column, each value with its quote and any review actions. */
 (()=>{
 const el=(tag,cls,text,parent)=>{const e=document.createElement(tag);if(cls)e.className=cls;if(text!=null)e.textContent=String(text);if(parent)parent.append(e);return e;};
 const NAMES={claude:'Claude',codex:'Codex'};
@@ -84,10 +84,21 @@ function drawer(parent,table,ui,{onResolve,shut}){
   const box=el('div','ev-option',null,d);el('span','ev-who','Your value',box);el('span','ev-value',c.resolved?.value??'',box);
   const u=el('button','link-button','Undo',box);u.type='button';u.id='ev-undo';u.onclick=()=>onResolve(row.id,col.id,null);
  }
- if(s!=='disagree')return d;
+ if(s!=='disagree'&&s!=='check')return d;
  const acts=el('div','ev-drawer-actions',null,d);
- for(const p of providers){const use=el('button','','Use '+name(p)+'’s',acts);use.type='button';use.id='ev-use-'+p.replace(/[^A-Za-z0-9_-]/g,'_');use.onclick=()=>onResolve(row.id,col.id,c.values[p].value);}
- if(ui.typing!==key){const own=el('button','quiet','Type my own',acts);own.type='button';own.id='ev-own';own.onclick=()=>{ui.typing=key;ui.draft='';ui.focusOwn=true;ui.rerender();};return d;}
+ const checking=s==='check';
+ if(!checking){
+  for(const p of providers){const use=el('button','','Use '+name(p)+'’s',acts);use.type='button';use.id='ev-use-'+p.replace(/[^A-Za-z0-9_-]/g,'_');use.onclick=()=>onResolve(row.id,col.id,c.values[p].value);}
+ }
+ if(ui.typing!==key){
+  const displayed=checking?c.values[providers[0]].value:'';
+  if(checking){
+   const confirm=el('button','','Confirm number',acts);confirm.type='button';confirm.id='ev-confirm';
+   confirm.onclick=()=>onResolve(row.id,col.id,displayed);
+  }
+  const own=el('button','quiet',checking?'Correct number':'Type my own',acts);own.type='button';own.id='ev-own';
+  own.onclick=()=>{ui.typing=key;ui.draft=displayed;ui.focusOwn=true;ui.rerender();};return d;
+ }
  // What is typed survives a re-render from a pushed update.
  const form=el('div','ev-own',null,d);
  const input=el('input',null,null,form);input.id='ev-own-value';input.maxLength=300;input.value=ui.draft||'';input.setAttribute('aria-label','Your value for '+col.name);input.oninput=()=>{ui.draft=input.value;};
@@ -110,7 +121,7 @@ const cellIn=(container,key)=>[...container.querySelectorAll('td[data-cell]')].f
 function close(container,ui){
  const key=ui.drawer,back=!!container.querySelector('#ev-drawer')?.contains(document.activeElement);
  ui.drawer=null;ui.typing=null;ui.draft='';ui.rerender();
- if(back)cellIn(container,key)?.focus();
+ if(back)(cellIn(container,key)||container.querySelector('#ev-filter'))?.focus();
 }
 // The evidence area last rendered; Esc (agent.js) asks it to close a drawer that is on screen before leaving Focus.
 let live=null;

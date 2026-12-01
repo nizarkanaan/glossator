@@ -62,8 +62,8 @@ Keys and emails are your own. They are kept in this Mac's Keychain, are never sh
 - **Evidence.** Choose columns, from presets or your own, and rows: the cited papers, or every checked paper.
   - **Fill table** asks for two extractors, one on Claude and one on Codex. Each fills the table alone, with a quote for every value.
   - The table fills the pane. Each cell shows its value and a short status word: **Agree**, **Check**, **Disagree**, **Not reported**, **Waiting** or **Decided**. The longer wording ("Agree, check the number", "Decided by you") is in the cell details. A disagreement shows both values on two lines, "Claude: x" and "Codex: y". Papers are labelled like "Zhang et al. 2022"; hover for the title. **Needs you** filters to what needs a decision.
-  - Click a cell, or press Enter on it, to open **Cell details** beside the table: the paper, the column, and each value with its quote. A disagreement adds **Use Claude's**, **Use Codex's** and **Type my own**; a decided cell shows your value with **Undo**. Esc or **×** closes it (Esc while typing your own value only stops typing).
-  - **Export CSV** saves `evidence.csv`.
+  - Click a cell or press Enter to inspect each extraction and its quote. For a flagged number, confirm the value or enter a correction. For a disagreement, choose an extractor's value or type your own. The original extractions remain visible alongside your decision. **Undo** restores the original status.
+  - **Export CSV** saves `evidence.csv` with the chosen value and its status for each field.
 - **Scope and outputs.** Status, scope and outputs.
 
 **Focus.** In the split reader (a window 1100px or wider), **Focus** on the results tab row hides the conversation and the sidebar so the results use the whole window. A narrower window has no Focus. **Exit focus** or Esc brings them back (Esc closes an open cell drawer first). If a team, a question or a scope needs you, a banner says so, with **Go to conversation**.

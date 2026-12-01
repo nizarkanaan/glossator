@@ -27,6 +27,7 @@ export async function install(page,url,opts={}){
  await page.goto(url);
  await page.evaluate(o=>{
   const research=o.researchRows??[];
+  const originalCellStatus=new WeakMap();
   const sources=JSON.parse(JSON.stringify(o.sources));const list={providers:[
    {name:'claude',title:'Claude',models:[],default_model:null,capabilities:{web_search:true,approvals:true}},
    {name:'codex',title:'Codex',models:[],default_model:null,capabilities:{web_search:true,approvals:true}}],
@@ -65,7 +66,15 @@ export async function install(page,url,opts={}){
    else if(r.method==='agent_message')result={accepted:true};
    else if(r.method==='task_table')result=JSON.parse(JSON.stringify(f.tableNow||{table:null,presets:(o.tables||{}).presets||[]}));
    else if(r.method==='table_start'){f.tableNow=JSON.parse(JSON.stringify((o.tables||{}).started));result=JSON.parse(JSON.stringify(f.tableNow));}
-   else if(r.method==='table_resolve'){const c=f.tableNow.table.rows.find(x=>x.id===p.row).cells[p.column];c.resolved=p.value==null?null:{value:p.value};c.status=p.value==null?'disagree':'resolved';result=JSON.parse(JSON.stringify(f.tableNow));}
+   else if(r.method==='table_resolve'){
+    const table=f.tableNow.table,cell=table.rows.find(x=>x.id===p.row).cells[p.column];
+    if(!cell.resolved)originalCellStatus.set(cell,cell.status);
+    table.counts[cell.status]--;
+    cell.resolved=p.value==null?null:{value:p.value};
+    cell.status=cell.resolved?'resolved':originalCellStatus.get(cell);
+    table.counts[cell.status]++;
+    result=JSON.parse(JSON.stringify(f.tableNow));
+   }
    else if(r.method==='table_export')result={name:'evidence.csv'};
    else if(r.method==='task_archive'){const t=research.find(x=>x.id===p.task_id);t.archived=p.archived;result={archived:p.archived};queueMicrotask(()=>f.setState());}
    else if(r.method==='task_delete_check')result=JSON.parse(JSON.stringify((o.deleteChecks||{})[p.task_id]||{working:false,subagents:0,kind:'research'}));
