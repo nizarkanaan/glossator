@@ -59,10 +59,12 @@ Then:
 
 ## Using Glossator
 
-**Kinds of question.** **New research question** offers four kinds:
-- an open question;
-- a **Literature review**;
-- **Related work**, from your topic or your paper's title and abstract;
+**New research question** offers five starting points.
+
+- **Open question** for a question in your own words.
+- **Literature review** for an overview of a topic.
+- **Related work** for a section based on your topic or your paper's title and abstract.
+- **Challenge my research idea** to compare a proposed study with prior work. Enter the idea and the earlier result that would make you change or drop it.
 - **Verify my references**, for a bibliography you paste.
 
 **The sidebar** lists your questions under **Needs you**, **Working** and **Done**, each with its state in words.

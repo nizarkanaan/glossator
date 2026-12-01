@@ -47,7 +47,12 @@ A **research question** is the only kind of task: agents search scholarly source
 
 Keys and emails are your own. They are kept in this Mac's Keychain, are never shown again after you save them, and never reach agents, logs, events or git. Research calls use no tokens; each task shows, per source, the requests it sent and the answers that came from the cache, never money.
 
-**Scope.** **New research question** offers **Open question**, **Literature review**, **Related work** and **Verify my references**.
+**Starting a question.** Choose **Open question**, **Literature review**, **Related work**, **Challenge my research idea** or **Verify my references**.
+
+For **Challenge my research idea**, enter the study you propose and the earlier result that would change your mind. Preview the message, review and approve the scope, then send. The prompt asks the Orchestrator to compare the closest papers' settings, baselines and outcomes, quote the evidence it could read, and identify one next check. You can record your decision in the conversation.
+
+**Scope**
+
 - The scope has research sources only: no files, commands or network. **Edit scope** changes the sources, web search and the time limit.
 - Each source is **Allow**, **Ask** (each call waits for you) or **Off**.
 - **Open-access full text** is a separate permission for downloading free copies of papers from publishers' own sites. New research tasks have it on **Ask**; for an older task, add it in **Edit scope**.

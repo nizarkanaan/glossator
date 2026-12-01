@@ -85,11 +85,9 @@ document.addEventListener('keydown',e=>{
 });
 $('sidebar-new').onclick=()=>navigate('new');
 $('new-task').onclick=()=>navigate('new');
-$('new-goal').oninput=saveNew;
 $('new-task-form').onsubmit=e=>{e.preventDefault();window.glossatorAgentNew.review();};
 $('new-title').oninput=()=>{$('new-title').setCustomValidity('');saveNew();};
 $('new-provider').addEventListener('change',saveNew);
-$('new-bib').addEventListener('input',saveNew);
 window.glossatorAgentNew.init({request,refresh:()=>{if(state&&view==='new')renderNew();},changed:saveNew,created:agentCreated});
 window.glossatorAgent.init({request,navigate,openAgent});
 // Task actions from the sidebar (taskmenu.js): Open, Stop, Archive or Restore, Delete.
