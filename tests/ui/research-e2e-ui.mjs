@@ -6,11 +6,11 @@
    2. A Literature review: research scope, research tool cards, a researcher and a citation_checker team, both running
       live, the citation report, report.md and references.bib in Outputs, Save through the save panel, research call
       counts, no Review/Merge, listed under Research, and no Code mode control anywhere.
-   3. Verify my references: a pasted bibliography gets a citation report.
+   3. Verify my references: select a retracted paper from the resulting Corpus, decline extraction and export its CSV.
    4. Archive, Restore and Delete of a research task: the backend archives and restores it, and Delete removes its row
       and its research-runs folder. */
 import {spawn} from 'node:child_process';
-import {mkdtempSync,rmSync,mkdirSync,realpathSync,existsSync} from 'node:fs';
+import {mkdtempSync,rmSync,mkdirSync,realpathSync,existsSync,readFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 
@@ -221,6 +221,26 @@ export default async function check(page,url){
   await vreport.scrollIntoViewIfNeeded();await page.screenshot({path:path.join(SHOTS,'verify-references.png')});
   const vrows=await vreport.locator('.reference').evaluateAll(ls=>ls.map(l=>l.className));
 
+  // Compare a retracted paper and export its standing even if the researcher declines extraction.
+  await page.locator('[data-agent-tab=corpus]').click();
+  const corpus=page.locator('#agent-corpus');
+  const retracted=corpus.locator('.corpus-paper.is-retracted');
+  await retracted.getByRole('checkbox').check();
+  await corpus.getByRole('button',{name:/Compare selected papers/i}).click();
+  await page.locator('#ev-fill').click();
+  await until(()=>calls('table_start').length&&reply(calls('table_start').at(-1))?.result,'the table for selected papers');
+  const selectedStart=calls('table_start').at(-1);
+  const selectedRows=reply(selectedStart).result.table.rows;
+  assert(selectedRows.length===1&&selectedRows[0].paper.doi==='10.1016/s0140-6736(97)11096-0','The selected paper did not reach the evidence table');
+  await until(()=>events('team_proposed',verify).length===1,'the evidence extraction team proposal');
+  await page.locator('#agent-stream').getByRole('button',{name:'Decline',exact:true}).click();
+  await page.locator('#agent-stream').getByRole('button',{name:'Decline team',exact:true}).click();
+  await page.locator('[data-agent-tab=evidence]').click();
+  await page.getByRole('button',{name:'Export CSV',exact:true}).click();
+  await until(()=>saves.some(s=>s.suggested_name.endsWith('.csv')),'the evidence save panel');
+  const csv=readFileSync(saves.find(s=>s.suggested_name.endsWith('.csv')).path,'utf8').trimEnd().split(/\r?\n/);
+  assert(csv.length===2&&csv[0].endsWith('Paper ID,Retraction status,Source type')&&csv[1].endsWith('doi:10.1016/s0140-6736(97)11096-0,retracted,not yet examined'),'Incorrect provenance in the exported comparison: '+JSON.stringify(csv));
+
   // 4. Archive, Restore and Delete through the real backend --------------------------------------------------------
   const side=page.locator('#sidebar-tasks'),menu=page.locator('.task-menu'),dialog=page.locator('#delete-dialog');
   const row=id=>side.locator('[data-sidebar-task="'+id+'"]');
@@ -268,7 +288,7 @@ export default async function check(page,url){
    const cite=page.locator('#agent-stream .card.subagent .sub-citation').first();await cite.scrollIntoViewIfNeeded();await page.screenshot({path:path.join(SHOTS,'citation-'+colorScheme+'-'+width+'.png')});}
   await page.emulateMedia({colorScheme:'light'});await page.setViewportSize({width:1280,height:1000});
   assert(!errors.length,'Page errors: '+errors.join(' | '));
-  return {checks:'real backend, fake Swift bridge (Keychain, save panel), fixture HTTP: research key and email saved write-only and never shown back, Test, Remove with confirmation; opens on Research with no Code mode control; Literature review, research scope allow/ask/off, research tool cards with source badges and https links, researcher + citation_checker team approved read-only, both running live, citation report verified/mismatch/not found/retracted, report.md and references.bib viewed, Save through the save panel, research call counts, no Review/Merge, listed under Research; Verify my references ('+vrows.join(',')+'); archive, restore and delete through the real backend with the research-runs folder removed; no secret reached the page or a URL; only source hosts over https; light/dark 320/768/1280 fit',responsiveStates:fits.length,researchUrls:urls.length};
+  return {checks:'real backend, fake Swift bridge (Keychain, save panel), fixture HTTP: research key and email saved write-only and never shown back, Test, Remove with confirmation; opens on Research with no Code mode control; Literature review, research scope allow/ask/off, research tool cards with source badges and https links, researcher + citation_checker team approved read-only, both running live, citation report verified/mismatch/not found/retracted, report.md and references.bib viewed, Save through the save panel, research call counts, no Review/Merge, listed under Research; Verify my references ('+vrows.join(',')+'); selected retracted Corpus paper exported with its DOI and unexamined source after declining the evidence team; archive, restore and delete through the real backend with the research-runs folder removed; no secret reached the page or a URL; only source hosts over https; light/dark 320/768/1280 fit',responsiveStates:fits.length,researchUrls:urls.length};
  }catch(error){
   try{await shot('failure');}catch{}
   throw error;

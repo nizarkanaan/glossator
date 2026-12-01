@@ -28,7 +28,7 @@ function paperLabel(paper){
  return {label:(names.length===1?names[0]:names.length===2?names[0]+' & '+names[1]:names[0]+' et al.')+year,clamp:false};
 }
 
-function picker(container,data,ui,{busy,canFill,onFill,onCancel}){
+function picker(container,data,ui,{busy,fillBlocked,onFill,onCancel}){
  const presets=data?.presets||[];
  if(!ui.chosen)ui.chosen=new Set(DEFAULT_ON.filter(id=>presets.some(p=>p.id===id)));  // Only once the presets have loaded.
  if(!ui.custom)ui.custom=[];if(!ui.rows)ui.rows='cited';
@@ -45,12 +45,20 @@ function picker(container,data,ui,{busy,canFill,onFill,onCancel}){
  });
  const add=el('button','link-button','Add a column',cols);add.type='button';add.id='ev-add';add.onclick=()=>{ui.custom.push({name:'',instruction:'',numeric:false});ui.rerender();};
  const rows=el('fieldset','evidence-choice',null,form);el('legend','','Rows',rows);
- for(const [v,t] of [['cited','Papers cited in the report'],['checked','Every paper the citation checker confirmed (up to 50)']]){const l=el('label','display-option',null,rows),r=el('input',null,null,l);r.type='radio';r.name='ev-rows';r.value=v;r.checked=ui.rows===v;r.onchange=()=>{ui.rows=v;};l.append(' '+t);}
+ if(ui.selection){
+  const details=el('details','',null,rows),n=ui.selection.size;
+  el('summary','',n+' selected paper'+(n===1?'':'s'),details);
+  const list=el('ul','',null,details);for(const title of ui.selection.values())el('li','',title,list);
+ }else{
+  for(const [v,t] of [['cited','Papers cited in the report'],['checked','Every paper the citation checker confirmed (up to 50)']]){const l=el('label','display-option',null,rows),r=el('input',null,null,l);r.type='radio';r.name='ev-rows';r.value=v;r.checked=ui.rows===v;r.onchange=()=>{ui.rows=v;};l.append(' '+t);}
+ }
+ const replacing=!!data.table&&!!ui.selection;
+ if(replacing)el('p','notice','Filling this comparison will replace the current evidence table and its decisions.',form);
  const acts=el('div','actions',null,form);
- const fill=el('button','primary',busy?'Starting…':'Fill table',acts);fill.type='button';fill.id='ev-fill';fill.disabled=!!busy||!canFill;
- fill.onclick=()=>{const columns=[...presets.filter(p=>ui.chosen.has(p.id)),...ui.custom.filter(c=>c.name.trim()&&c.instruction.trim())];onFill(columns,ui.rows);};
- if(onCancel){const c=el('button','quiet','Cancel',acts);c.type='button';c.onclick=onCancel;}
- if(!canFill)el('p','footnote','Wait for the agent to finish, then fill the table.',form);
+ const fill=el('button','primary',busy?'Starting…':replacing?'Replace table and fill':'Fill table',acts);fill.type='button';fill.id='ev-fill';fill.disabled=!!busy||!!fillBlocked;
+ fill.onclick=()=>{const columns=[...presets.filter(p=>ui.chosen.has(p.id)),...ui.custom.filter(c=>c.name.trim()&&c.instruction.trim())];onFill(columns,ui.selection?'selected':ui.rows);};
+ if(onCancel){const c=el('button','quiet','Cancel',acts);c.type='button';c.disabled=!!busy;c.onclick=onCancel;}
+ if(fillBlocked)el('p','footnote',fillBlocked,form);
 }
 
 function cell(td,c,col,row,ui){
@@ -131,8 +139,8 @@ function closeDrawer(){
  close(live.container,live.ui);return true;
 }
 
-function render(container,data,ui,{busy,canFill,error,note,onFill,onResolve,onExport}){
- ui.rerender=()=>render(container,data,ui,{busy,canFill,error,note,onFill,onResolve,onExport});
+function render(container,data,ui,{busy,fillBlocked,error,note,onFill,onResolve,onExport,onCancelSelection}){
+ ui.rerender=()=>render(container,data,ui,{busy,fillBlocked,error,note,onFill,onResolve,onExport,onCancelSelection});
  live={container,ui};
  // Keyboard focus, the table's scroll and the drawer's scroll survive the rebuild.
  const active=document.activeElement,mine=!!active&&container.contains(active);
@@ -145,7 +153,10 @@ function render(container,data,ui,{busy,canFill,error,note,onFill,onResolve,onEx
  if(note)el('p','footnote',note,container).setAttribute('role','status');
  if(!data){el('p','muted','Loading the evidence table…',container);return;}
  const table=data.table;
- if(!table||ui.editing){picker(container,data,ui,{busy,canFill,onFill,onCancel:table?()=>{ui.editing=false;ui.rerender();}:null});return;}
+ if(!table||ui.editing||ui.selection){
+  const onCancel=ui.selection?onCancelSelection:table?()=>{ui.editing=false;ui.rerender();}:null;
+  picker(container,data,ui,{busy,fillBlocked,onFill,onCancel});return;
+ }
  container.classList.add('has-table');
  const c=table.counts||{};
  const bar=el('div','reader-bar',null,container);

@@ -79,7 +79,7 @@ Then:
 
 **The split reader.** In a wide window a task opens as a split reader: the conversation on the left, and resizable tabs on the right. **Focus** gives the tabs the whole window.
 - **Report:** the saved report with its citation verdicts, and **Check claims**.
-- **Corpus:** every paper the agents found.
+- **Corpus** lists the papers the agents found. Select up to 50 and choose **Compare selected papers** to build an evidence table with one row per paper, in the order you selected them.
 - **Evidence:** the two-extractor table. **Needs you** shows the cells to decide; then export.
 - **Scope and outputs:** the task's scope, `report.md`, `references.bib` and `evidence.csv`.
 

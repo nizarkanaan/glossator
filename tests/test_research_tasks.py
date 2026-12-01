@@ -20,7 +20,7 @@ sys.path.insert(0, str(ROOT / 'tests'))
 import scheduler
 from research import citations
 from runtime import mcp_bridge
-from agent_fakes import FakeAudit, FakeRuntime, FakeScope, MemoryStore, default_script, wait_for
+from agent_fakes import FakeAudit, FakeRuntime, FakeScope, MemoryStore, default_script, wait_for, wait_interrupt
 
 USAGE = {'input_tokens': 100, 'output_tokens': 20}
 LECUN = {'v': 1, 'title': 'Deep learning', 'authors': ['Yann LeCun', 'Yoshua Bengio'], 'year': 2015, 'venue': 'Nature',
@@ -701,6 +701,39 @@ class ClaimCheckTests(ResearchCase):
 class EvidenceTableTests(ResearchCase):
     """The two-agent evidence table (docs/design/specs/2026-11-20-evidence-table-design.md)."""
     COLUMNS = [{'name': 'Study design', 'instruction': 'The kind of study.'}]
+
+    def test_cancelled_extractors_cannot_write_into_a_replacement_with_the_same_row_ids(self):
+        self.make(answering(self.results, [('research_search', {'query': 'learning'})]), child=wait_interrupt())
+        self.research.result = {'papers': [VASWANI, LECUN]}
+        self.store.add_research_task('r1')
+        self.run_task()
+        old, new = [e['selection_id'] for e in self.sched.corpus('r1')['papers']]
+        self.sched.table_start('r1', self.COLUMNS, 'selected', [old])
+        self.subagent()
+        self.sched.submit('c1', 'Extract the table.', None)
+        wait_for(lambda: self.child_runtime.turns, message='extractor started')
+        bridge_context = self.child_runtime.sessions[0].ctx
+        path = self.root / 'tasks' / 'r1' / 'evidence.json'
+        replacement = []
+
+        def fetch_during_replacement(call, paper, folder):
+            # A bridge callback runs separately from the model turn and can outlive its cancellation.
+            self.sched.cancel('c1')
+            wait_for(lambda: self.store.task('c1')['agent']['state'] == 'cancelled', message='extractor stopped')
+            self.sched.table_start('r1', self.COLUMNS, 'selected', [new])
+            replacement.append(path.read_bytes())
+            return 'The old paper was a randomized trial.', None
+
+        self.sched.fulltext = fetch_during_replacement
+        pending = bridge_context.call_tool('table_pending', {})
+        recorded = bridge_context.call_tool('record_table_cells', {'results': [
+            {'row': 'r1', 'column': 'study-design', 'value': 'Not reported'}]})
+        self.assertEqual(len(replacement), 1, 'The old full-text request must overlap the replacement.')
+        with self.subTest(callback='table_pending'):
+            self.assertFalse(pending['ok'])
+        with self.subTest(callback='record_table_cells'):
+            self.assertFalse(recorded['ok'])
+        self.assertEqual(path.read_bytes(), replacement[0])
 
     def test_two_providers_fill_independently_and_the_csv_is_an_output(self):
         self.make(answering(self.results, [('research_search', {'query': 'deep learning'}), saving(GOOD_REPORT)]))

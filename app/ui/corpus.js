@@ -9,6 +9,7 @@ const count=n=>Number(n||0).toLocaleString('en-US');
 const plural=(n,one,many)=>count(n)+' '+(n===1?one:many||one+'s');
 const str=v=>typeof v==='string'?v:v==null?'':String(v);
 const SHOWN=50;
+const MAX_SELECTED=50;
 const VERDICT={verified:'Verified',retracted:'Retracted: do not cite'};
 const OPEN={mismatch:'Not verified: differs from the published record',not_found:'Not verified: not found in the sources checked',unchecked:'Not checked'};
 const FIELD={title:'title',year:'year',authors:'authors',doi:'DOI',arxiv_id:'arXiv ID'};
@@ -61,11 +62,11 @@ function unverifiedSection(parent,list){
  }
 }
 
-function render(container,data,ui,{refresh,loading,error}){
+function render(container,data,ui,{refresh,loading,error,onCompare,compareBlocked,retry}){
  const keep=document.activeElement&&container.contains(document.activeElement)?{id:document.activeElement.id,start:document.activeElement.selectionStart}:null;
  container.replaceChildren();
  el('h2','visually-hidden','Corpus',container);
- if(error){el('p','error-text',error,container).setAttribute('role','alert');}
+ if(error){el('p','error-text',error,container).setAttribute('role','alert');const again=el('button','link-button','Retry loading the Corpus',container);again.type='button';again.disabled=!!loading;again.onclick=retry;}
  if(!data){el('p','muted',loading?'Loading the corpus…':'The corpus is not loaded yet.',container);return;}
  const papers=papersOf(data),unverified=unverifiedOf(data),verified=papers.filter(p=>checked(p)==='verified').length;
  const summary=el('p','corpus-summary',null,container);
@@ -73,6 +74,13 @@ function render(container,data,ui,{refresh,loading,error}){
  if(data.incomplete>0)el('p','notice','Some earlier results could not be read, so this list may be incomplete.',container);
  if(data.full)el('p','notice','This task found more papers than the corpus keeps. Later papers are not listed.',container);
  unverifiedSection(container,unverified);
+ const selection=ui.selected,byId=new Map(papers.map(p=>[p.selection_id,p]));
+ const missing=[...selection].filter(id=>!byId.has(id));
+ if(missing.length){
+  const note=el('p','notice',plural(missing.length,'selected paper is','selected papers are')+' no longer in the Corpus. ',container);
+  const remove=el('button','link-button','Remove unavailable papers',note);remove.type='button';
+  remove.onclick=()=>{for(const id of missing)selection.delete(id);refresh();container.querySelector('#corpus-search')?.focus();};
+ }
  if(!papers.length){el('p','empty muted','No papers yet. Papers appear here as agents search.',container);return;}
 
  const tools=el('div','corpus-tools',null,container);
@@ -87,14 +95,44 @@ function render(container,data,ui,{refresh,loading,error}){
  const q=str(ui.q).trim().toLowerCase();
  const shown=sorted(papers.filter(p=>test[ui.filter||'all'](p)&&matches(p,q)),ui.sort||'found');
  const live=el('p','footnote corpus-count',(shown.length===papers.length?'Showing all ':'Showing '+count(shown.length)+' of ')+plural(papers.length,'paper'),container);live.setAttribute('role','status');
+ const checks=[];
+ const bar=el('div','corpus-tools',null,container);
+ const compare=el('button','','Compare selected papers',bar);compare.type='button';compare.id='corpus-compare';
+ compare.onclick=()=>onCompare(new Map([...selection].map(id=>{
+  const p=byId.get(id),flag=checked(p)==='retracted'||p.paper.retracted===true;
+  return [id,RC.paperTitle(p.paper)+(flag?' (retracted)':'')];
+ })));
+ const total=el('span','footnote',null,bar);total.setAttribute('role','status');
+ const clear=el('button','link-button','Clear selection',bar);clear.type='button';
+ clear.onclick=()=>{selection.clear();refresh();container.querySelector('#corpus-search')?.focus();};
+ function updateSelection(){
+  compare.disabled=!selection.size||!!missing.length||compareBlocked;clear.hidden=!selection.size;
+  total.textContent=count(selection.size)+' of '+MAX_SELECTED+' selected';
+  for(const check of checks){
+   check.checked=selection.has(check.value);
+   check.disabled=!check.checked&&selection.size>=MAX_SELECTED;
+  }
+ }
  if(!shown.length){el('p','empty muted','No papers match. Clear the search or choose All.',container);}
  const ol=el('ol','paper-list corpus-list',null,container);ol.setAttribute('aria-label','Papers');
  for(const p of shown.slice(0,ui.all?shown.length:SHOWN)){
   const li=RC.paper(p.paper,ol,{abstract:true}),v=checked(p);
   li.classList.add('corpus-paper',v?'is-'+v:'is-unchecked');
-  el('span','paper-verdict',v?VERDICT[v]:'Not checked',li.querySelector('.paper-title'));
+  const head=li.querySelector('.paper-title');
+  if(p.selection_id){
+   const title=head.firstElementChild.textContent,check=el('input');check.type='checkbox';
+   check.value=p.selection_id;check.id='corpus-pick-'+p.selection_id;check.setAttribute('aria-label','Select '+title);
+   check.onchange=()=>{
+    if(check.checked)selection.add(check.value);
+    else selection.delete(check.value);
+    updateSelection();
+   };
+   head.prepend(check);checks.push(check);
+  }
+  el('span','paper-verdict',v?VERDICT[v]:'Not checked',head);
   provenance(p.found,li);
  }
+ updateSelection();
  if(shown.length>SHOWN){const b=el('button','link-button',ui.all?'Show fewer':'Show all '+plural(shown.length,'paper'),container);b.type='button';b.id='corpus-more';b.setAttribute('aria-expanded',String(!!ui.all));b.onclick=()=>{ui.all=!ui.all;refresh();};}
  if(keep?.id){const again=document.getElementById(keep.id);if(again){again.focus();if(keep.start!=null&&again.setSelectionRange)try{again.setSelectionRange(keep.start,keep.start);}catch{}}}
 }

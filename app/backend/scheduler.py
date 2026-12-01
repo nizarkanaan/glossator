@@ -1307,6 +1307,7 @@ class Scheduler:
         if path.is_symlink():
             raise ValueError('The corpus file was changed.')
         path.parent.mkdir(parents=True, exist_ok=True)
+        research_corpus.ensure_selection_ids(value, root_id)
         value['updated_at'] = iso_time(self.clock())
         _write_file(path, json.dumps(value, ensure_ascii=False, separators=(',', ':')))
 
@@ -1319,6 +1320,7 @@ class Scheduler:
         except (OSError, ValueError):
             saved = None
         if saved is not None:
+            research_corpus.ensure_selection_ids(saved, root['id'])
             return saved
         members = [t for t in self.store.agent_tasks() if t.get('parent_task_id') == root['id']]
         lists = [('Orchestrator', self._all_events(root['id']))]
@@ -1504,18 +1506,29 @@ class Scheduler:
             raise ValueError('Only research tasks have an evidence table.')
         return task
 
-    def table_start(self, task_id, columns, rows):
-        """`table_start`: a new evidence table over the cited or the checked papers, replacing any earlier one."""
+    def table_start(self, task_id, columns, rows, paper_ids=None):
+        """Create a table over the cited, checked or explicitly selected papers, replacing any earlier one."""
         cols = research_evidence.columns(columns)
         with self.lock:
             task = self._research_root(task_id)
-            if (task.get('agent') or {}).get('state') in ('queued', 'starting', 'running', 'waiting_lock', 'cancelling'):
+            family = [task] + [t for t in self.store.agent_tasks() if t.get('parent_task_id') == task_id]
+            if any(t['id'] in self._runs or (t.get('agent') or {}).get('state') in RECOVER for t in family):
                 raise ValueError('Wait for the task to finish before filling the evidence table.')
-            try:
-                report = self._report_text(task_id)
-            except ValueError:
+            if rows == 'selected' and not self.approved(task):
+                raise ValueError('Approve the task scope before filling the comparison.')
+            corpus = self._corpus_load(task)
+            if rows == 'selected':
+                papers = research_corpus.selected_papers(corpus, paper_ids, research_evidence.MAX_ROWS)
+            else:
+                if paper_ids is not None:
+                    raise ValueError('Paper IDs apply only to selected rows.')
                 report = None
-            papers = research_evidence.rows_from(rows, report, self._corpus_load(task))
+                if rows == 'cited':
+                    try:
+                        report = self._report_text(task_id)
+                    except ValueError:
+                        pass  # rows_from reports how to proceed when a cited table has no saved report.
+                papers = research_evidence.rows_from(rows, report, corpus)
             value = research_evidence.start(cols, papers, iso_time(self.clock()))
             self._table_save(task_id, value)
             counts = research_evidence.counts(value)
@@ -1556,6 +1569,15 @@ class Scheduler:
                            {'outputs': [{k: o[k] for k in ('name', 'kind', 'bytes')} for o in outputs]})
         return {'name': 'evidence.csv'}
 
+    def _table_for_run(self, run, root_id):
+        """Load under the scheduler lock. A bridge callback can outlive its turn, including during a full-text fetch."""
+        if self._runs.get(run.task_id) is not run or run.cancel.is_set() or run.turn_over.is_set():
+            raise ValueError('This extraction turn has ended.')
+        table = self._table_load(root_id)
+        if table is None:
+            raise ValueError('There is no evidence table yet. The user starts one in the Evidence tab.')
+        return table
+
     def _table_tool(self, run, name, arguments, call=None):
         arguments = arguments if isinstance(arguments, dict) else {}
         provider = getattr(run, 'provider', None) or 'agent'
@@ -1564,9 +1586,7 @@ class Scheduler:
             root = self._root(task)
             if not task_rows.is_research(root):
                 raise ValueError('Only research tasks have an evidence table.')
-            table = self._table_load(root['id'])
-            if table is None:
-                raise ValueError('There is no evidence table yet. The user starts one in the Evidence tab.')
+            table = self._table_for_run(run, root['id'])
             if name == 'table_pending':
                 if set(arguments) - {'limit'}:
                     raise ValueError('table_pending takes only limit.')
@@ -1594,7 +1614,7 @@ class Scheduler:
             except Exception:
                 texts[row['id']] = None
         with self.lock:
-            table = self._table_load(root['id'])
+            table = self._table_for_run(run, root['id'])
             for row in table['rows']:
                 if row['id'] in ids and not row.get('fulltext_tried'):
                     research_evidence.attach(row, texts.get(row['id']), table['columns'])

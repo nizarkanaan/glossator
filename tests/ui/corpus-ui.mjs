@@ -4,7 +4,7 @@
 import {install,requests,push,assert,text,fit,ev,resetSeq} from './research-fixture.mjs';
 const XSS='<img src=x onerror="window.pwned=1">';
 const rec=(i,extra={})=>({v:1,title:'Corpus paper '+i,authors:['Ada Example','Bo Sample'],year:2010+i,venue:'Fixture Journal',doi:'10.5555/corpus.'+i,arxiv_id:null,abstract:null,citation_count:i*10,url:'https://example.org/p/'+i,oa_url:null,retracted:false,sources:['crossref'],...extra});
-const entry=(i,check=null,extra={})=>({paper:rec(i,extra),found:[{tool:'research_search',query:'query '+i,member:i%2?'Researcher':'Orchestrator',at:'2026-11-20T10:00:00Z'}],check});
+const entry=(i,check=null,extra={})=>({selection_id:'fixture-'+i,paper:rec(i,extra),found:[{tool:'research_search',query:'query '+i,member:i%2?'Researcher':'Orchestrator',at:'2026-11-20T10:00:00Z'}],check});
 const CORPUS={v:1,updated_at:'2026-11-20T10:00:00Z',full:false,incomplete:1,
  papers:[entry(0,{status:'verified',by:'orchestrator'}),entry(1,null,{title:XSS+' title',url:'javascript:window.pwned=1',oa_url:'https://example.org/oa/1.pdf'}),
   entry(2,{status:'retracted',by:'orchestrator'},{retracted:true}),...Array.from({length:55},(_,i)=>entry(3+i))],
@@ -15,7 +15,10 @@ export default async function check(page,url){
  const errors=[];page.on('pageerror',e=>errors.push(e.message));
  resetSeq();
  const history=[ev('r1','status',{state:'idle',detail:'',queue_position:null,reason:null}),ev('r1','message',{role:'assistant',text:'Done.',final:true},'m1')];
- await install(page,url,{researchRows:[{id:'r1',mode:'agent',kind:'research',project_id:null,title:'Synthetic corpus task',status:'idle',provider:'codex',model:null}],history:{r1:history},corpora:{r1:CORPUS}});
+ const task={id:'r1',mode:'agent',kind:'research',project_id:null,title:'Synthetic corpus task',status:'idle',provider:'codex',model:null};
+ const column={id:'design',name:'Study design',instruction:'Identify the study design.',numeric:false};
+ const previous={table:{started_at:'t0',columns:[column],counts:{cells:1,resolved:1},rows:[{id:'r1',paper:rec(5),cells:{design:{status:'resolved',resolved:{value:'Lab study'},values:{}}}}]},presets:[column]};
+ await install(page,url,{researchRows:[task,{...task,id:'r2',title:'Second question'}],history:{r1:history},corpora:{r1:CORPUS,r2:CORPUS},tables:{presets:[column],started:{...previous,table:{...previous.table,rows:[]}}}});
  // Tabs are tested in a narrow window; wide windows show the split reader (display-ui, reader-ui).
  await page.setViewportSize({width:1000,height:900});
  await page.locator('[data-view=research]').click();
@@ -96,7 +99,68 @@ export default async function check(page,url){
 
  await page.locator('[data-agent-tab=corpus]').click();
  const fits=await fit(page,'corpus',null,process.env.GLOSSATOR_SHOTS?true:false);
+ // A selected comparison is task-local, works with uncited papers, and preserves the existing table until confirmed.
+ const compare=box.getByRole('button',{name:'Compare selected papers',exact:true});
+ assert(await compare.count()===1,'Corpus must offer Compare selected papers');
+ assert(await compare.isDisabled(),'No selection should disable Compare');
+ await page.locator('#corpus-sort').selectOption('found');
+ const pick=i=>box.getByRole('checkbox',{name:'Select Corpus paper '+i,exact:true});
+ await pick(0).check();
+ await page.locator('#corpus-filter-unchecked').click();
+ await page.locator('#corpus-search').fill('Corpus paper 3');
+ await pick(3).check();
+ await page.locator('[data-sidebar-task=r2]').click();
+ await page.locator('[data-agent-tab=corpus]').click();
+ await pick(0).waitFor();
+ assert(await compare.isDisabled()&&!await pick(0).isChecked(),'Selection leaked to another research question');
+ await box.getByRole('button',{name:'Show all 58 papers'}).click();
+ const boxes=box.getByRole('checkbox');
+ await boxes.evaluateAll(inputs=>inputs.slice(0,50).forEach(i=>i.click()));
+ assert(await boxes.nth(50).isDisabled()&&await boxes.nth(49).isEnabled(),'Fifty papers should be the maximum; selected papers must stay removable');
+ await boxes.nth(49).uncheck();
+ assert(await boxes.nth(50).isEnabled(),'Removing a paper must make room for another');
+ await box.getByRole('button',{name:'Clear selection'}).click();
+ await pick(4).check();
+ await compare.click();
+ assert(await page.locator('#agent-evidence').getByRole('button',{name:'Fill table',exact:true}).isVisible(),'First comparison should open the column picker');
+ await page.locator('#agent-evidence').getByRole('button',{name:'Cancel',exact:true}).click();
+ await page.locator('[data-sidebar-task=r1]').click();
+ await page.locator('[data-agent-tab=corpus]').click();
+ await pick(3).waitFor();
+ assert(await pick(3).isChecked()&&await pick(0).count()===0,'Filtered selection did not survive returning to the task');
+ // The checker can update a hidden selected entry without changing either Corpus count.
+ await page.evaluate(()=>{const p=window.rFixture.corpora.r1.papers[0];p.paper.title='Revised title';p.check.status='retracted';});
+ const reads=(await requests(page,'task_corpus')).length;
+ await push(page,[ev('r1','corpus',{papers:61,unverified:2})]);
+ await page.waitForFunction(n=>window.rFixture.requests.filter(r=>r.method==='task_corpus').length>n,reads,{timeout:5000});
+ await page.evaluate(table=>{window.rFixture.tableNow=table;},previous);
+ await compare.click();
+ const evidence=page.locator('#agent-evidence');
+ const replace=evidence.getByRole('button',{name:'Replace table and fill',exact:true});
+ await replace.waitFor();
+ assert((await text(evidence)).includes('2 selected papers')&&await replace.isDisabled(),'Show the chosen count and wait for scope approval');
+ await evidence.getByText('2 selected papers',{exact:true}).click();
+ assert(await evidence.getByText('Revised title (retracted)',{exact:true}).isVisible(),'Compare must show current titles and new retractions even for a filtered-out paper');
+ await evidence.getByRole('button',{name:'Cancel',exact:true}).click();
+ await page.locator('[data-agent-tab=evidence]').click();
+ assert((await text(evidence)).includes('Lab study')&&(await requests(page,'table_start')).length===0,'Cancelling the comparison lost a prior decision');
+ await page.locator('[data-agent-tab=details]').click();
+ await page.getByRole('button',{name:'Approve scope',exact:true}).click();
+ await page.locator('[data-agent-tab=corpus]').click();
+ await pick(32).check();
+ await page.evaluate(()=>{const c=window.rFixture.corpora.r1;c.papers=c.papers.filter(p=>p.selection_id!=='fixture-32');});
+ await push(page,[ev('r1','corpus',{papers:57,unverified:2})]);
+ const remove=box.getByRole('button',{name:'Remove unavailable papers'});
+ await remove.waitFor();
+ assert(await compare.isDisabled()&&await pick(3).isChecked(),'Missing papers must block the comparison until removed by the researcher');
+ await remove.click();
+ await compare.click();
+ assert((await requests(page,'table_start')).length===0&&(await requests(page,'agent_message')).length===0,'Previewing the selection started a comparison');
+ await replace.click();
+ await page.waitForFunction(()=>window.rFixture.requests.some(r=>r.method==='agent_message'));
+ const [start]=await requests(page,'table_start');
+ assert(start.task_id==='r1'&&start.rows==='selected'&&start.columns[0].id==='design'&&JSON.stringify(start.paper_ids)===JSON.stringify(['fixture-0','fixture-3']),'Only the selected papers may go to the table: '+JSON.stringify(start));
  assert(!errors.length,'Page errors: '+errors.join('; '));
  assert(!(await page.evaluate(()=>window.pwned)),'Script ran');
- return {checks:'corpus tab on research tasks only when opened, unverified first, verdict words, provenance, literal text, https links, 50 then all, filters with counts and aria-pressed, search keeps focus, sort, empty match, corpus event refetch, fit',fits:fits.length};
+ return {checks:'corpus tab, unverified references, verdict words, provenance, literal text, https links, 50 then all, filters, search, sort, live refetch, task-local selection across filters, selection limit and clear, selected rows in Evidence after explicit replacement and scope approval, responsive fit',fits:fits.length};
 }

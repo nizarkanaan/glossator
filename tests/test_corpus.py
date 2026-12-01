@@ -26,6 +26,20 @@ def row(status, given, match=None, fields=(), source='crossref'):
 
 
 class MergeTests(unittest.TestCase):
+    def test_selection_follows_paper_through_enrichment_but_cannot_be_reused_in_another_task(self):
+        c = corpus.empty()
+        corpus.add_papers(c, [{'title': 'Deep learning', 'year': 2015}], found())
+        other = json.loads(json.dumps(c))
+        corpus.ensure_selection_ids(c, 'first-task')
+        corpus.ensure_selection_ids(other, 'second-task')
+        chosen = c['papers'][0]['selection_id']
+        corpus.add_papers(c, [LECUN], found('Orchestrator', 'related work'))
+        corpus.ensure_selection_ids(c, 'first-task')
+        self.assertEqual(corpus.selected_papers(c, [chosen], 50)[0]['doi'], LECUN['doi'])
+        with self.assertRaisesRegex(ValueError, 'no longer in this Corpus'):
+            corpus.selected_papers(other, [chosen], 50)
+        self.assertNotIn('selection_id', corpus.view(c, {})['papers'][0])
+
     def test_duplicates_across_sources_and_members_merge_into_one_paper(self):
         c = corpus.empty()
         self.assertTrue(corpus.add_papers(c, [LECUN, VASWANI], found()))

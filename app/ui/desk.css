@@ -473,6 +473,7 @@ body.resizing,body.resizing *{cursor:col-resize!important;user-select:none}
 .evidence-picker{display:grid;gap:14px;max-width:760px}
 .evidence-choice{border:1px solid var(--line);border-radius:4px;padding:10px 14px 12px;display:grid;gap:6px;min-width:0}
 .evidence-choice legend{font-weight:550;padding:0 4px}
+.evidence-choice details{margin:0;padding:0;border:0;overflow-wrap:anywhere}
 .evidence-choice .display-option .footnote{margin-left:4px}
 .evidence-custom{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2fr) auto auto;gap:6px;align-items:center}
 .ev-body{display:flex;align-items:flex-start;gap:12px;min-width:0}
