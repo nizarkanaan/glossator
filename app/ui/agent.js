@@ -318,34 +318,47 @@ const tables=new Map();
 // once the task is no longer running: a status newer than the one shown when it was asked, neither working nor paused.
 const ASKED='Asked the Orchestrator to fill the table with Claude and Codex. Approve the team in the conversation.';
 const anyValue=table=>(table?.rows||[]).some(r=>Object.values(r.cells||{}).some(c=>c&&(c.resolved||Object.keys(c.values||{}).length)));
-function evidenceArea(id){
+function tableInfo(id){
  if(!tables.has(id))tables.set(id,{data:null,loading:false,error:'',note:'',seen:null,busy:false,rev:0,ui:{},askedStatus:null});
- const t=tables.get(id),ev=JSON.stringify(S.evidence(id));
+ return tables.get(id);
+}
+function showResultTab(tab){
+ const button=$('agent-tabs').querySelector('[data-agent-tab='+tab+']');button.click();button.focus();
+}
+function evidenceArea(id){
+ const t=tableInfo(id),ev=JSON.stringify(S.evidence(id));
  const load=()=>{t.loading=true;host.request('task_table',{task_id:id},{manual:true}).then(x=>{t.data=x;t.error='';}).catch(e=>{t.error=e.message;}).finally(()=>{t.loading=false;t.rev++;refresh();});};
  if(t.seen!==ev&&!t.loading){t.seen=ev;load();}
  if(t.note===ASKED&&(anyValue(t.data?.table)||(S.status(id)!==t.askedStatus&&!S.busy(status(id))))){t.note='';t.rev++;}
- const busy=['queued','starting','running','waiting_lock','cancelling'].includes(status(id)?.state);
- const box=$('agent-evidence'),k=id+':'+t.rev+':'+busy;if(box.dataset.key===k)return;box.dataset.key=k;
- window.glossatorEvidence.render(box,t.data,t.ui,{busy:t.busy,canFill:!busy,error:t.error,note:t.note,
-  onFill:(columns,rows)=>{t.busy=true;t.error='';t.rev++;refresh();
-   host.request('table_start',{task_id:id,columns,rows},{manual:true}).then(x=>{t.data=x;t.ui.editing=false;const why=gate(id);if(why)throw Error(why);t.askedStatus=S.status(id);post(id,'Fill the evidence table.');t.note=ASKED;})
+ const fillBlocked=scopeInfo(id).scope?gate(id):'The task scope must be loaded and approved before filling a table.';
+ const box=$('agent-evidence'),k=id+':'+t.rev+':'+fillBlocked;if(box.dataset.key===k)return;box.dataset.key=k;
+ window.glossatorEvidence.render(box,t.data,t.ui,{busy:t.busy,fillBlocked,error:t.error,note:t.note,
+  onCancelSelection:()=>{t.ui.selection=null;t.ui.editing=false;t.error='';t.rev++;showResultTab('corpus');},
+  onFill:(columns,rows)=>{if(fillBlocked||t.busy)return;t.busy=true;t.error='';t.rev++;refresh();
+   const params={task_id:id,columns,rows};
+   if(rows==='selected')params.paper_ids=[...t.ui.selection.keys()];
+   host.request('table_start',params,{manual:true}).then(x=>{t.data=x;t.ui.editing=false;t.ui.selection=null;const why=gate(id);if(why)throw Error(why);t.askedStatus=S.status(id);post(id,'Fill the evidence table.');t.note=ASKED;})
     .catch(e=>{t.error=e.message||'The table could not start.';}).finally(()=>{t.busy=false;t.rev++;refresh();});},
   onResolve:(row,column,value)=>{host.request('table_resolve',{task_id:id,row,column,value},{manual:true}).then(x=>{t.data=x;}).catch(e=>{t.error=e.message;}).finally(()=>{t.rev++;refresh();});},
   onExport:()=>{t.note='';host.request('table_export',{task_id:id},{manual:true}).then(()=>host.request('task_output_save',{task_id:id,name:'evidence.csv'},{manual:true})).then(r=>{t.note=r?.saved?'Saved evidence.csv.':'Not saved.';}).catch(e=>{t.error=e.message;}).finally(()=>{t.rev++;refresh();});}});
 }
-function corpusInfo(id){if(!corpora.has(id))corpora.set(id,{data:null,loading:false,error:'',loadedFor:undefined,timer:null,ui:{q:'',filter:'all',sort:'found',all:false},rev:0});return corpora.get(id);}
+function corpusInfo(id){if(!corpora.has(id))corpora.set(id,{data:null,loading:false,error:'',loadedFor:undefined,timer:null,ui:{q:'',filter:'all',sort:'found',all:false,selected:new Set()},rev:0});return corpora.get(id);}
 function loadCorpus(id){
- const c=corpusInfo(id);if(c.loading)return;c.loading=true;c.rev++;c.loadedFor=JSON.stringify(S.corpus(id));
+ const c=corpusInfo(id);if(c.loading)return;c.loading=true;c.rev++;c.loadedFor=S.corpus(id);
  host.request('task_corpus',{task_id:id},{manual:true}).then(r=>{c.data=r&&typeof r==='object'?r:null;c.error='';}).catch(e=>{c.error=e.message||'The corpus could not be loaded.';}).finally(()=>{c.loading=false;c.rev++;refresh();});
 }
 function corpusArea(id){
- const c=corpusInfo(id),ev=JSON.stringify(S.corpus(id));
+ const c=corpusInfo(id),ev=S.corpus(id);
  if(!c.data&&!c.loading&&!c.error)loadCorpus(id);
- // Refetch (debounced) whenever the latest corpus event differs from the one the shown data was fetched for, so an
- // event that lands while a fetch is still out is not lost.
+ // Each event is a new object, even when a changed title or retraction leaves the counts identical.
  else if(!c.loading&&ev!==c.loadedFor&&!c.timer)c.timer=setTimeout(()=>{c.timer=null;if(current===id&&tabs.get(id)==='corpus')loadCorpus(id);},1000);
- const box=$('agent-corpus'),key=id+':'+c.rev;if(box.dataset.key===key)return;box.dataset.key=key;
- window.glossatorCorpus.render(box,c.data,c.ui,{loading:c.loading,error:c.error,refresh:()=>{c.rev++;refresh();}});
+ const compareBlocked=c.loading||ev!==c.loadedFor||!!c.error||!!tables.get(id)?.busy;
+ const box=$('agent-corpus'),key=id+':'+c.rev+':'+compareBlocked;if(box.dataset.key===key)return;box.dataset.key=key;
+ window.glossatorCorpus.render(box,c.data,c.ui,{loading:c.loading,error:c.error,compareBlocked,retry:()=>{loadCorpus(id);refresh();},refresh:()=>{c.rev++;refresh();},
+  onCompare:selection=>{
+   const t=tableInfo(id);t.ui.selection=selection;t.ui.confirmNew=false;t.ui.drawer=null;t.ui.typing=null;t.error='';t.note='';t.rev++;
+   showResultTab('evidence');
+  }});
 }
 // Children are grouped under their parent's column; a child whose parent is unknown still gets the parent's column.
 function children(id){

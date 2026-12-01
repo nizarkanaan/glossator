@@ -84,8 +84,9 @@ def task_claims(app, params):
 
 
 def table_start(app, params):
-    """`{task_id, columns, rows}` -> a new evidence table (2026-11-20-evidence-table-design.md)."""
-    return app.scheduler.table_start(params.get('task_id'), params.get('columns'), params.get('rows', 'cited'))
+    """Create an evidence table; selected rows take the Corpus paper IDs chosen by the user."""
+    return app.scheduler.table_start(params.get('task_id'), params.get('columns'), params.get('rows', 'cited'),
+                                     params.get('paper_ids'))
 
 
 def task_table(app, params):

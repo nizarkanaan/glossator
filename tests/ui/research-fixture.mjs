@@ -35,7 +35,7 @@ export async function install(page,url,opts={}){
   // The backend's state reply: `projects` is always empty and every task is in research.tasks.
   const state=()=>({provider_limits:f.limits||{},display:f.display,version:4,projects:[],task_id:null,task:null,research:{selected:false,selected_task_id:null,tasks:research},active:null,error:'',scheduler:{max_running:4,running:[],queued:[]}});
   const f=window.rFixture={display:o.display||undefined,requests:[],hold:{},held:[],failNext:{},history:o.history||{},scopes:o.scopes||{},outputs:o.outputs||{},saved:o.saved??true,research,sources,
-   respond(r,result){window.glossatorReceive({id:r.id,result});},fail(r,error){window.glossatorReceive({id:r.id,error});},
+   corpora:o.corpora||{},respond(r,result){window.glossatorReceive({id:r.id,result});},fail(r,error){window.glossatorReceive({id:r.id,error});},
    push(events){for(const event of events)window.glossatorReceive({type:'event',event});},
    setState(){window.glossatorReceive({type:'state',state:state()});}};
   const row=name=>sources.find(s=>s.source===name);
@@ -80,7 +80,7 @@ export async function install(page,url,opts={}){
    else if(r.method==='task_delete_check')result=JSON.parse(JSON.stringify((o.deleteChecks||{})[p.task_id]||{working:false,subagents:0,kind:'research'}));
    else if(r.method==='task_delete'){const gone=new Set([p.task_id]);for(let grew=true;grew;){grew=false;for(const x of research)if(gone.has(x.parent_task_id)&&!gone.has(x.id)){gone.add(x.id);grew=true;}}for(let i=research.length-1;i>=0;i--)if(gone.has(research[i].id))research.splice(i,1);result={deleted:[...gone]};queueMicrotask(()=>f.setState());}
    else if(r.method==='display_update'){f.display={v:1,thinking:'summary',searches:'summary',tools:true,citations:true,plans:true,notes:true,...p.display};result=f.display;}
-   else if(r.method==='task_corpus'){const c=(o.corpora||{})[p.task_id];if(!c){queueMicrotask(()=>f.fail(r,'Only research tasks have a corpus.'));return;}result=JSON.parse(JSON.stringify(c));}
+   else if(r.method==='task_corpus'){const c=f.corpora[p.task_id];if(!c){queueMicrotask(()=>f.fail(r,'Only research tasks have a corpus.'));return;}result=JSON.parse(JSON.stringify(c));}
    else if(r.method==='agent_answer'||r.method==='team_answer')result={accepted:true};
    queueMicrotask(()=>f.respond(r,result));
   }}}};

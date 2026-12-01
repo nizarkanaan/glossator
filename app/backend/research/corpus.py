@@ -6,6 +6,7 @@ reference as it was cited, so only `verified` and `retracted` rows attach to a p
 it is). `mismatch`, `not_found` and `unchecked` rows go to `unverified`, keeping a mismatch's record only as `closest`.
 The Orchestrator's check beats a member's; within one owner the latest wins; a confirmed verdict is never downgraded.
 """
+import hashlib
 import json
 
 from research import records
@@ -235,6 +236,32 @@ def rebuild(task_events, skip=()):
 
 def counts(corpus):
     return {'papers': len(corpus.get('papers') or []), 'unverified': len(corpus.get('unverified') or [])}
+
+
+def ensure_selection_ids(corpus, task_id):
+    """Assign once, so a later merge adding a DOI or correcting a title keeps the user's selection.
+
+    For an older corpus the same saved record gets the same key on every read. The next normal
+    corpus write persists it. The ordinal also distinguishes records with no bibliographic ID.
+    """
+    for index, entry in enumerate(corpus['papers']):
+        if 'selection_id' not in entry:
+            identity = json.dumps([task_id, index, entry['paper']], sort_keys=True, separators=(',', ':'))
+            entry['selection_id'] = hashlib.sha256(identity.encode()).hexdigest()
+
+
+def selected_papers(corpus, paper_ids, limit):
+    """Resolve exactly the requested Corpus entries, in selection order, or reject the whole comparison."""
+    if not isinstance(paper_ids, list) or not 1 <= len(paper_ids) <= limit:
+        raise ValueError('Select 1 to %d papers from the Corpus.' % limit)
+    if any(not isinstance(key, str) or len(key) != 64 for key in paper_ids):
+        raise ValueError('Invalid paper selection. Select the papers again in the Corpus.')
+    if len(set(paper_ids)) != len(paper_ids):
+        raise ValueError('A paper was selected more than once.')
+    by_id = {entry['selection_id']: entry for entry in corpus['papers']}
+    if any(key not in by_id for key in paper_ids):
+        raise ValueError('A selected paper is no longer in this Corpus. Select the papers again.')
+    return [evidence_paper(by_id[key]) for key in paper_ids]
 
 
 STATUSES = ('all', 'unchecked', 'checked', 'unverified')

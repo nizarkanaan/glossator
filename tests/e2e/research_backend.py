@@ -206,6 +206,13 @@ def verify_references(ctx, text):
 
 
 def orchestrator_turn(session, text, ctx):
+    if text == 'Fill the evidence table.':
+        ctx.call_tool('propose_team', {
+            'summary': 'Extract the selected papers independently.',
+            'reason_for_overrides': 'Use both providers for independent extraction.',
+            'members': [{'role': 'researcher', 'provider': provider, 'brief': 'Extract the evidence table.'}
+                        for provider in ('claude', 'codex')]})
+        return done()
     if 'References:' in text:
         return verify_references(ctx, text)
     return literature_review(ctx, text)

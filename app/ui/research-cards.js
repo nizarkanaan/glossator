@@ -31,11 +31,12 @@ function sourceBadges(list,parent){const box=el('span','source-badges',null,pare
 // Citation-style line: `Authors (Year). Venue.`; empty parts are left out.
 function citeLine(authors,year,venue){const a=authorsText(authors),y=Number.isInteger(year)?'('+year+')':'',v=str(venue).trim();const lead=[a,y].filter(Boolean).join(' ');return [lead,v].filter(Boolean).map(x=>/[.?!]$/.test(x)?x:x+'.').join(' ');}
 function authorsText(list){const a=strings(list,200);if(!a.length)return '';return a.length>3?a.slice(0,3).join(', ')+' et al.':a.join(', ');}
+// Papers saved before records.py removed formatting markup can still carry <sup>, <i> or JATS tags in the title.
+const paperTitle=p=>str(p.title).replace(/<\/?(?:sup|sub|i|b|em|strong|scp|u|tt|jats:[a-z-]+|mml:[a-z-]+)(?:\s[^<>]*)?\/?>/gi,'').trim()||'Untitled';
 // One paper: the title links only to an https URL; DOI and arXiv ID are plain text.
 function paper(p,parent,{abstract=false}={}){
  const li=el('li','paper',null,parent);if(!p||typeof p!=='object'){el('span','muted','Unreadable record',li);return li;}
- // Papers saved before records.py removed formatting markup can still carry <sup>, <i> or JATS tags in their title.
- const head=el('div','paper-title',null,li);const name=str(p.title).replace(/<\/?(?:sup|sub|i|b|em|strong|scp|u|tt|jats:[a-z-]+|mml:[a-z-]+)(?:\s[^<>]*)?\/?>/gi,'').trim()||'Untitled';
+ const head=el('div','paper-title',null,li),name=paperTitle(p);
  if(!R.link(p.url,name,head))el('strong','',name,head);
  if(p.retracted===true)el('span','paper-flag retracted','Retracted',head);
  const meta=citeLine(p.authors,p.year,p.venue);
@@ -391,5 +392,5 @@ function workParts(items){
  return parts;
 }
 
-window.glossatorResearchCards={toolTitle:name=>TOOL[name]||'',paper,toolSummary,summaryText,toolCard,citationCard,citationCounts,citationPointerText,workParts,workerName,outputsPanel,usageText,markdown,paperList};
+window.glossatorResearchCards={toolTitle:name=>TOOL[name]||'',paper,paperTitle,toolSummary,summaryText,toolCard,citationCard,citationCounts,citationPointerText,workParts,workerName,outputsPanel,usageText,markdown,paperList};
 })();
