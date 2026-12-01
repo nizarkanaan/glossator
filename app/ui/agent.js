@@ -41,10 +41,11 @@ function cancel(id){host.request('agent_cancel',{task_id:id},{manual:true}).catc
 
 // Composer gate: a turn runs to completion before the next message; the scope must be approved.
 function gate(id){const s=status(id),info=scopeInfo(id);if(s?.state==='paused_team')return 'Approve or decline the proposed team first.';if(S.busy(s))return 'The agent is working. You can send when this turn finishes.';if(info.scope&&!Scope.approved(info))return 'Approve the scope before sending.';return '';}
-// A message the app sends for the user (Check claims), leaving any draft in the composer alone.
-function post(id,text){
+// A message sent by a task action, leaving any draft in the composer alone.
+function post(id,text,method='agent_message',params={}){
  const clientId='c-'+Date.now().toString(36)+'-'+(++clientCount);S.optimistic(id,text,clientId);
- host.request('agent_message',{task_id:id,text,client_id:clientId},{manual:true}).catch(e=>{S.failed(id,clientId,e.message);});
+ const sent=host.request(method,{...params,task_id:id,text,client_id:clientId},{manual:true});
+ sent.catch(e=>{S.failed(id,clientId,e.message);});return sent;
 }
 function send(text){
  const id=current;if(!id||gate(id))return;
@@ -319,20 +320,36 @@ const tables=new Map();
 const ASKED='Asked the Orchestrator to fill the table with Claude and Codex. Approve the team in the conversation.';
 const anyValue=table=>(table?.rows||[]).some(r=>Object.values(r.cells||{}).some(c=>c&&(c.resolved||Object.keys(c.values||{}).length)));
 function tableInfo(id){
- if(!tables.has(id))tables.set(id,{data:null,loading:false,error:'',note:'',seen:null,busy:false,rev:0,ui:{},askedStatus:null});
+ if(!tables.has(id))tables.set(id,{data:null,loading:false,error:'',note:'',seen:undefined,busy:false,rev:0,ui:{},askedStatus:null});
  return tables.get(id);
 }
 function showResultTab(tab){
  const button=$('agent-tabs').querySelector('[data-agent-tab='+tab+']');button.click();button.focus();
 }
 function evidenceArea(id){
- const t=tableInfo(id),ev=JSON.stringify(S.evidence(id));
+ const t=tableInfo(id),ev=S.evidence(id);
  const load=()=>{t.loading=true;host.request('task_table',{task_id:id},{manual:true}).then(x=>{t.data=x;t.error='';}).catch(e=>{t.error=e.message;}).finally(()=>{t.loading=false;t.rev++;refresh();});};
  if(t.seen!==ev&&!t.loading){t.seen=ev;load();}
  if(t.note===ASKED&&(anyValue(t.data?.table)||(S.status(id)!==t.askedStatus&&!S.busy(status(id))))){t.note='';t.rev++;}
  const fillBlocked=scopeInfo(id).scope?gate(id):'The task scope must be loaded and approved before filling a table.';
+ if(!t.ideas)t.ideas=window.glossatorIdeas.create({
+  request:(method,params={})=>host.request(method,{...params,task_id:id},{manual:true}),
+  changed:()=>{t.rev++;refresh();},
+  tableLoaded:data=>{t.data=data;t.error='';},
+  challenge:async(briefId,idea,criterion)=>{
+   const text=window.glossatorAgentNew.challengeIdea(idea,criterion),why=gate(id);
+   if(!scopeInfo(id).scope||why)throw Error(why||'Approve the task scope to send the challenge.');
+   if(text.length>6000)throw Error('Shorten the chosen idea or criterion to fit the conversation’s message limit.');
+   await post(id,text,'idea_brief_challenge',{brief_id:briefId});
+   if(current===id&&view==='agent'&&tabs.get(id)==='evidence'&&t.ideas.active()){
+    if(!placed)showResultTab('conversation');goToConversation();
+   }
+  }});
+ t.ideas.sync(S.status(id),S.corpus(id));
  const box=$('agent-evidence'),k=id+':'+t.rev+':'+fillBlocked;if(box.dataset.key===k)return;box.dataset.key=k;
+ if(t.ideas.active()){box.classList.remove('has-table');t.ideas.render(box,t.data?.table,scopeInfo(id).scope?gate(id):'Approve the task scope to generate ideas.');return;}
  window.glossatorEvidence.render(box,t.data,t.ui,{busy:t.busy,fillBlocked,error:t.error,note:t.note,
+  onIdeas:()=>{t.ui.drawer=null;t.ideas.open(t.data?.table);},
   onCancelSelection:()=>{t.ui.selection=null;t.ui.editing=false;t.error='';t.rev++;showResultTab('corpus');},
   onFill:(columns,rows)=>{if(fillBlocked||t.busy)return;t.busy=true;t.error='';t.rev++;refresh();
    const params={task_id:id,columns,rows};
@@ -356,7 +373,7 @@ function corpusArea(id){
  const box=$('agent-corpus'),key=id+':'+c.rev+':'+compareBlocked;if(box.dataset.key===key)return;box.dataset.key=key;
  window.glossatorCorpus.render(box,c.data,c.ui,{loading:c.loading,error:c.error,compareBlocked,retry:()=>{loadCorpus(id);refresh();},refresh:()=>{c.rev++;refresh();},
   onCompare:selection=>{
-   const t=tableInfo(id);t.ui.selection=selection;t.ui.confirmNew=false;t.ui.drawer=null;t.ui.typing=null;t.error='';t.note='';t.rev++;
+   const t=tableInfo(id);t.ideas?.close();t.ui.selection=selection;t.ui.confirmNew=false;t.ui.drawer=null;t.ui.typing=null;t.error='';t.note='';t.rev++;
    showResultTab('evidence');
   }});
 }

@@ -81,6 +81,7 @@ Then:
 - **Report:** the saved report with its citation verdicts, and **Check claims**.
 - **Corpus** lists the papers the agents found. Select up to 50 and choose **Compare selected papers** to build an evidence table with one row per paper, in the order you selected them.
 - **Evidence:** the two-extractor table. **Needs you** shows the cells to decide; then export.
+- **Develop research ideas** opens from Evidence. Save a question with up to four comparison cells, ask the Orchestrator for competing hypotheses, and record the idea you want to advance, narrow, park or stop. Reopen the brief after changing the table.
 - **Scope and outputs:** the task's scope, `report.md`, `references.bib` and `evidence.csv`.
 
 **Reports and costs.** Only a finished report, with a title and a numbered References list, can become `report.md`. Research requests are counted per source, never priced.
@@ -106,6 +107,7 @@ Each person installs Glossator on their own Mac and uses their own provider sign
 - [Split reader](docs/design/specs/2026-11-20-split-reader-design.md), [sidebar](docs/design/specs/2026-11-20-sidebar-modes-design.md) and [archive and delete](docs/design/specs/2026-11-20-archive-delete-design.md)
 - [Task corpus](docs/design/specs/2026-11-20-task-corpus-design.md), [report reader](docs/design/specs/2026-11-20-report-reader-design.md) and [saving only finished reports](docs/design/specs/2026-11-20-save-report-design.md)
 - [Claim check](docs/design/specs/2026-11-20-claim-check-design.md), [full text for it](docs/design/specs/2026-11-20-claim-fulltext-design.md) and [two-agent evidence table](docs/design/specs/2026-11-20-evidence-table-design.md)
+- [Develop research ideas from evidence](docs/design/specs/2026-12-01-evidence-idea-briefs-design.md)
 - [Simple chat view](docs/design/specs/2026-11-27-simple-chat-view-design.md) and [provider usage limits](docs/design/specs/2026-11-20-usage-limits-design.md)
 
 The specs under `docs/design/` are dated design records; some describe the removed Code mode and are kept as history. [docs/README.md](docs/README.md) maps the whole folder.

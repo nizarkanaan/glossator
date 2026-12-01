@@ -270,8 +270,12 @@ class RunContext:
         self.cancel = run.cancel
         self.role = run.role
         self.access = 'read'  # Every session reads only.
-        # Added system instructions for Orchestrator sessions (orchestration.md "Prompt"), else None.
-        self.instructions = scheduler.orchestrator.system_prompt(task) if run.orchestrates else None
+        # Orchestrator role instructions and the narrower contract for an idea brief and its members.
+        self.instructions = None
+        if run.orchestrates:
+            self.instructions = scheduler.orchestrator.system_prompt(task, idea_turn=run.idea_turn)
+        elif run.idea_turn:
+            self.instructions = run.idea_turn.instructions
         self._offered = tuple(t['name'] for t in self.tools())
 
     def authorize(self, request, call_id):
@@ -314,10 +318,11 @@ class RunContext:
         if research_enabled(self.scope):
             found += list(mcp_bridge.RESEARCH_TOOLS)
             found.append(mcp_bridge.CORPUS_TOOL)
-            found += list(mcp_bridge.CLAIM_TOOLS)
-            found += list(mcp_bridge.TABLE_TOOLS)
-            if self._run.orchestrates:
-                found.append(mcp_bridge.SAVE_REPORT_TOOL)
+            if not self._run.idea_turn:
+                found += list(mcp_bridge.CLAIM_TOOLS)
+                found += list(mcp_bridge.TABLE_TOOLS)
+                if self._run.orchestrates:
+                    found.append(mcp_bridge.SAVE_REPORT_TOOL)
         return copy.deepcopy(found)
 
     def observed(self, request, call_id):
@@ -326,12 +331,13 @@ class RunContext:
 
 
 class _Run:
-    def __init__(self, task_id, project_id, text, client_id, turn_id):
+    def __init__(self, task_id, project_id, text, client_id, turn_id, *, idea_turn=None):
         self.task_id = task_id
         self.project_id = project_id
         self.text = text
         self.client_id = client_id
         self.turn_id = turn_id
+        self.idea_turn = idea_turn
         self.cancel = threading.Event()
         self.turn_over = threading.Event()
         self.thread = None
@@ -469,7 +475,7 @@ class Scheduler:
 
     # -- public API ---------------------------------------------------------------------------------
 
-    def submit(self, task_id, text, client_id):
+    def submit(self, task_id, text, client_id, *, idea_turn=None):
         if not isinstance(text, str) or not text.strip() or len(text) > MAX_MESSAGE_CHARS:
             raise ValueError('Message must contain 1–20,000 characters.')
         if client_id is not None and (not isinstance(client_id, str) or len(client_id) > 128):
@@ -484,7 +490,7 @@ class Scheduler:
             if not self.approved(task):
                 raise ValueError('Approve the task scope before starting.')
             agent['turns'] = agent.get('turns', 0) + 1
-            run = _Run(task_id, agent.get('project_id'), text, client_id, 'u%d' % agent['turns'])
+            run = _Run(task_id, agent.get('project_id'), text, client_id, 'u%d' % agent['turns'], idea_turn=idea_turn)
             run.parent_task_id = task.get('parent_task_id')
             run.role = task.get('role')
             run.orchestrates = run.role == 'orchestrator' and run.parent_task_id is None
@@ -513,12 +519,15 @@ class Scheduler:
             run = self._runs.get(task_id)
             if run is None:
                 return False
-            if task_id in self._queue:
+            queued = task_id in self._queue
+            if queued:
                 self._queue.remove(task_id)
                 del self._runs[task_id]
                 self._set_state(run, 'cancelled')
                 self._renumber()
-                return True
+        if queued:
+            self._close_finished_idea_sessions(run)
+            return True
         self._stop(run, 'cancel')
         return True
 
@@ -741,6 +750,7 @@ class Scheduler:
             with self.lock:
                 self._runs.pop(run.task_id, None)
                 self._set_state(run, final, reason=reason)
+            self._close_finished_idea_sessions(run)
             self.pump()
 
     def _end_state(self, run):
@@ -785,13 +795,16 @@ class Scheduler:
                 return self._end_state(run)
             self._set_state(run, 'running')
         status, usage, error = 'crashed', None, None
+        # Providers bind their tool catalog and instructions when the session opens. An idea turn must
+        # neither reuse the report-writing session nor replace its conversation history.
+        session_key = (run.task_id, run.idea_turn) if run.idea_turn else run.task_id
         try:
             with self.lock:
-                session = self._sessions.get(run.task_id)
+                session = self._sessions.get(session_key)
             if session is None:
                 session = runtime.open(context)
                 with self.lock:
-                    self._sessions[run.task_id] = session
+                    self._sessions[session_key] = session
             run.session = session
             if run.cancel.is_set():
                 session.interrupt()
@@ -800,19 +813,13 @@ class Scheduler:
                 raise ValueError('Invalid turn result.')
             status, usage, error = result['status'], result.get('usage'), result.get('error')
             if status == 'failed':
-                self._drop_session(run.task_id, close=True)  # The next turn starts a fresh session.
+                self._drop_session(session_key, close=True)  # The next turn starts a fresh session.
         except Exception as failure:
             status = 'crashed'
             if isinstance(failure, ValueError) and isinstance(getattr(failure, 'code', None), str):
                 # runtime.RuntimeFailure: a known code and a sentence that is safe to show.
                 status, error = 'failed', {'code': failure.code, 'message': str(failure)}
-            with self.lock:
-                broken = self._sessions.pop(run.task_id, None)
-            if broken is not None:
-                try:
-                    broken.kill()
-                except Exception:
-                    pass  # The session is already gone; the kill is only a precaution.
+            self._drop_session(session_key, close=False)
         finally:
             run.turn_over.set()
         with self.lock:
@@ -836,14 +843,26 @@ class Scheduler:
             return 'cancelled', None
         return 'idle', None
 
-    def _drop_session(self, task_id, close):
+    def _drop_session(self, session_key, close):
         with self.lock:
-            session = self._sessions.pop(task_id, None)
+            session = self._sessions.pop(session_key, None)
         if session is not None:
             try:
                 session.close() if close else session.kill()
             except Exception:
                 pass  # The session is already gone.
+
+    def _close_finished_idea_sessions(self, run):
+        # Keep each approved member's context for follow-ups in this same attempt. Members may finish after
+        # their parent, so release their sessions only once the last queued or running turn has ended.
+        if not run.idea_turn:
+            return
+        with self.lock:
+            if any(r.idea_turn == run.idea_turn for r in self._runs.values()):
+                return
+            keys = [key for key in self._sessions if isinstance(key, tuple) and key[1] == run.idea_turn]
+        for key in keys:
+            self._drop_session(key, close=True)
 
     def _prepare_scratch(self, run):
         """The task's empty, app-owned scratch folder, `<scratch_root>/<task_id>`: not a git repository and never a
@@ -1635,7 +1654,7 @@ class Scheduler:
 
     def _save_report(self, run, arguments):
         """`save_report` (root Orchestrator of a research task): write report.md now, inside app data only."""
-        if not (run.research_only and run.orchestrates):
+        if not (run.research_only and run.orchestrates) or run.idea_turn:
             raise ValueError('Only the Orchestrator of a research task saves a report.')
         if not isinstance(arguments, dict) or set(arguments) != {'markdown'}:
             raise ValueError('save_report takes only markdown.')

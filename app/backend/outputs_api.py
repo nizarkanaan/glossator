@@ -8,6 +8,7 @@ import os
 from pathlib import Path
 import re
 
+import idea_briefs
 import scheduler
 
 NAMES = dict(scheduler.OUTPUT_NAMES)
@@ -103,3 +104,4 @@ def table_export(app, params):
 
 METHODS = {'table_start': table_start, 'task_table': task_table, 'table_resolve': table_resolve,
            'table_export': table_export, 'claims_start': claims_start, 'task_claims': task_claims, 'task_corpus': task_corpus, 'task_outputs': task_outputs, 'task_output_read': task_output_read, 'task_output_save': task_output_save}
+METHODS.update(idea_briefs.METHODS)

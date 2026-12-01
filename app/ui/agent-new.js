@@ -163,7 +163,7 @@ function render(){
  if(editor.dataset.step!==String(s.id)){editor.dataset.step=String(s.id);Scope.editor(editor,{scope:s.scope},{heading:'Review scope',note:'Nothing is created until you choose Create task.',submitLabel:'Create task',closeLabel:'Back',saving:s.saving,onSave:create,onClose:back});}
  const submit=editor.querySelector('button[type=submit]');if(submit)submit.disabled=s.saving;
 }
-window.glossatorAgentNew={init(options){host=options;$('new-provider').addEventListener('change',()=>{buildControls('','');host.changed?.();});
+window.glossatorAgentNew={challengeIdea,init(options){host=options;$('new-provider').addEventListener('change',()=>{buildControls('','');host.changed?.();});
  function questionChanged(){
   for(const id of ['new-goal','new-bib','new-criterion'])$(id).setCustomValidity('');
   host.changed?.();sync();

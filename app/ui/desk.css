@@ -595,3 +595,17 @@ body:has(#agent-view.focus:not([hidden])) .shell>aside{display:none}
 .focus-banner{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;margin:10px 0 0;background:var(--surface);border-left-color:var(--warn);color:var(--ink)}
 .focus-banner #agent-focus-need{font-weight:600}
 .focus-banner button{font-size:13px;padding:5px 10px}
+
+/* Local evidence-backed idea briefs, shown in the Evidence result pane. */
+.idea-view{display:grid;gap:20px;min-width:0;overflow-wrap:anywhere}
+.idea-view>button,.idea-form>button{justify-self:start}
+.idea-view h2,.idea-view h3,.idea-form textarea,.idea-form p{margin:0}
+.idea-form,.idea-choices{display:grid;gap:9px;min-width:0}
+.idea-form textarea{min-height:72px}
+.idea-choices,.idea-choices fieldset{border:0;padding:0;margin:0;min-width:0}
+.idea-choices fieldset,.idea-source,.idea-section{border-top:1px solid var(--line);padding:12px 0 0;margin:6px 0}
+.idea-choice{display:flex;align-items:baseline;gap:8px;padding:4px 0;cursor:pointer}
+.idea-choice input{flex:none}.idea-choice span{min-width:0}.idea-choice .footnote{display:block}
+.idea-choices legend,.idea-source h4{font-weight:550}.idea-source p,.idea-provenance{margin:4px 0}
+.idea-saved,.idea-provenance{padding-left:20px}.idea-saved:empty{display:none}
+.idea-text{white-space:pre-wrap}.idea-view .link-button{text-align:start;overflow-wrap:anywhere}
