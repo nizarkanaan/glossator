@@ -75,8 +75,10 @@ class ModelTests(unittest.TestCase):
         counts = evidence.counts(t)
         self.assertEqual((counts['resolved'], counts['disagree'], counts['check']), (1, 0, 1))
         rows = list(csv.reader(io.StringIO(evidence.to_csv(t))))
-        self.assertEqual(rows[0], ['Paper', 'Sample size', 'Study design', 'Sample size status', 'Study design status'])
-        self.assertEqual(rows[1], ['Fallback across operators (2020)', '1,200', 'Field study (observational)', 'check', 'resolved'])
+        self.assertEqual(rows[0], ['Paper', 'Sample size', 'Study design', 'Sample size status', 'Study design status',
+                                   'Paper ID', 'Retraction status', 'Source type'])
+        self.assertEqual(rows[1], ['Fallback across operators (2020)', '1,200', 'Field study (observational)', 'check', 'resolved',
+                                   'doi:10.5555/a', 'unknown', 'abstract'])
         self.assertEqual(rows[2][1:3], ['Not reported', 'Simulation'])
 
     def test_numeric_review_exports_the_decision_and_preserves_both_extractions(self):
@@ -98,6 +100,88 @@ class ModelTests(unittest.TestCase):
         t = table()
         evidence.resolve(t, 'r1', 'study-design', '=HYPERLINK("x")', 't')
         self.assertEqual(list(csv.reader(io.StringIO(evidence.to_csv(t))))[1][2], '\'=HYPERLINK("x")')
+
+    def test_export_identifies_papers_and_the_actual_source_available_for_extraction(self):
+        papers = [dict(PAPERS[0], arxiv_id='2101.00001', retracted=True),
+                  {'title': 'Preprint', 'arxiv_id': '2101.00002', 'abstract': 'A short abstract.'},
+                  {'title': 'Indexed', 's2_id': 'abc42', 'retracted': False},
+                  {'title': 'Waiting', 'openalex_id': 'W42'}, {'title': 'Unidentified'}]
+        t = evidence.start(COLS, papers, 't0')
+        evidence.attach(t['rows'][0], 'Our sample of emergency calls came from recorded outage events.', COLS)
+        evidence.attach(t['rows'][1], None, COLS)
+        evidence.attach(t['rows'][2], None, COLS)
+        rows = list(csv.DictReader(io.StringIO(evidence.to_csv(t))))
+        self.assertEqual([(r['Paper ID'], r['Retraction status'], r['Source type']) for r in rows],
+                         [('doi:10.5555/a', 'retracted', 'full-text passages'),
+                          ('arXiv:2101.00002', 'unknown', 'abstract'),
+                          ('s2:abc42', 'not flagged by source', 'no readable text'),
+                          ('openalex:W42', 'unknown', 'not yet examined'),
+                          ('', 'unknown', 'not yet examined')])
+
+    def test_export_keeps_custom_fields_distinct_from_paper_metadata(self):
+        columns = evidence.columns([{'name': 'Source type', 'instruction': 'Classify the publication.'}])
+        t = evidence.start(columns, PAPERS, 't0')
+        evidence.resolve(t, 'r1', 'source-type', 'Technical report', 't1')
+        [first, _] = list(csv.DictReader(io.StringIO(evidence.to_csv(t))))
+        self.assertEqual(first['Source type'], 'Technical report')
+        self.assertEqual(first['Source type (paper metadata)'], 'not yet examined')
+
+    def test_legacy_export_uses_only_unambiguous_corpus_metadata(self):
+        legacy = {'title': 'Boundary conditions', 'year': 2022, 'authors': ['R. Rao']}
+        paper = dict(legacy, doi='10.5555/boundary')
+        t = evidence.start(COLS, [legacy, paper], 't0')
+        entries = [{'paper': dict(legacy, s2_id='exact'), 'check': {'status': 'verified'}},
+                   {'paper': dict(paper, retracted=False), 'check': {'status': 'retracted'}},
+                   {'paper': dict(legacy, doi='10.5555/other', authors=['L. Smith'], retracted=True)}]
+        def exported(entries):
+            return list(csv.DictReader(io.StringIO(evidence.to_csv(t, {'papers': entries}))))
+        ambiguous, exact = exported(entries)
+        self.assertEqual((ambiguous['Paper ID'], ambiguous['Retraction status']), ('', 'unknown'))
+        self.assertEqual((exact['Paper ID'], exact['Retraction status']), ('doi:10.5555/boundary', 'retracted'))
+        matched, conflicting = exported(entries[:1] + entries[2:])
+        self.assertEqual((matched['Paper ID'], matched['Retraction status']), ('s2:exact', 'unknown'))
+        self.assertEqual((conflicting['Paper ID'], conflicting['Retraction status']), ('doi:10.5555/boundary', 'unknown'))
+
+    def test_new_rows_preserve_checker_only_retractions_without_bibliographic_ids(self):
+        paper = {'title': 'A study published without identifiers'}
+        corpus = {'papers': [{'paper': paper, 'check': {'status': 'retracted'}}]}
+        report = '# Research\n\nA claim [1].\n\n## References\n\n1. A study published without identifiers.\n'
+        for mode in ('cited', 'checked'):
+            with self.subTest(mode=mode):
+                papers = evidence.rows_from(mode, report, corpus)
+                t = evidence.start(COLS, papers, 't0')
+                [row] = list(csv.DictReader(io.StringIO(evidence.to_csv(t))))
+                self.assertEqual(row['Retraction status'], 'retracted')
+        self.assertNotIn('retracted', paper)
+
+    def test_cited_export_keeps_the_retraction_for_the_exact_doi_in_the_report(self):
+        title = 'Emergency call fallback across operators'
+        corpus = {'papers': [
+            {'paper': {'title': title, 'doi': '10.5555/fieldstudy', 'retracted': False}},
+            {'paper': {'title': title + ' during outages', 'doi': '10.5555/field_study'},
+             'check': {'status': 'retracted'}}]}
+        report = '# R\n\nResult [1].\n\n## References\n\n1. A. **' + title + ' during outages**. doi:10.5555/field_study.\n'
+        t = evidence.start(COLS, evidence.rows_from('cited', report, corpus), 't0')
+        [row] = list(csv.DictReader(io.StringIO(evidence.to_csv(t, corpus))))
+        self.assertEqual((row['Paper ID'], row['Retraction status']), ('doi:10.5555/field_study', 'retracted'))
+
+    def test_older_arxiv_doi_can_be_enriched_with_its_publication_doi(self):
+        preprint = {'title': 'Preprint', 'arxiv_id': '2202.00001', 'doi': '10.48550/arxiv.2202.00001'}
+        t = evidence.start(COLS, [preprint], 't0')
+        published = dict(preprint, doi='10.5555/published')
+        corpus = {'papers': [{'paper': published, 'check': {'status': 'retracted'}}]}
+        [row] = list(csv.DictReader(io.StringIO(evidence.to_csv(t, corpus))))
+        self.assertEqual((row['Paper ID'], row['Retraction status']), ('doi:10.5555/published', 'retracted'))
+
+    def test_new_snapshot_follows_its_exact_corpus_entry_when_the_paper_is_identified_later(self):
+        entry = {'selection_id': '4' * 64, 'paper': {'title': 'Early title'}, 'check': {'status': 'verified'}}
+        corpus = {'papers': [entry]}
+        t = evidence.start(COLS, evidence.rows_from('checked', None, corpus), 't0')
+        entry['paper'].update(title='Published title', doi='10.5555/new')
+        entry['check']['status'] = 'retracted'
+        [row] = list(csv.DictReader(io.StringIO(evidence.to_csv(t, corpus))))
+        self.assertEqual((row['Paper'], row['Paper ID'], row['Retraction status']),
+                         ('Early title', 'doi:10.5555/new', 'retracted'))
 
 
 if __name__ == '__main__':

@@ -1542,7 +1542,7 @@ class Scheduler:
     def table_export(self, task_id):
         """Write outputs/evidence.csv from the table's final values."""
         with self.lock:
-            self._research_root(task_id)
+            task = self._research_root(task_id)
             table = self._table_load(task_id)
             if table is None:
                 raise ValueError('There is no evidence table yet.')
@@ -1550,7 +1550,7 @@ class Scheduler:
             if folder.is_symlink():
                 raise ValueError('The outputs folder was changed.')
             folder.mkdir(parents=True, exist_ok=True)
-            _write_file(folder / 'evidence.csv', research_evidence.to_csv(table))
+            _write_file(folder / 'evidence.csv', research_evidence.to_csv(table, self._corpus_load(task)))
             outputs = list_outputs(folder)
         self.events.append(task_id, None, 'outputs',
                            {'outputs': [{k: o[k] for k in ('name', 'kind', 'bytes')} for o in outputs]})
