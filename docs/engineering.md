@@ -81,6 +81,7 @@ Plan: `docs/design/plans/2026-11-19-research-workspace.md`; contracts: `docs/des
 | `app/backend/research/citations.py` | The deterministic citation checker; no model calls |
 | `app/backend/research/ideas.py` | Snapshots of selected evidence cells and the prompt for generating ideas from them |
 | `app/backend/idea_briefs.py`, `app/ui/ideas.js` | Task-local idea briefs, their link to the generation turn, and the researcher's editable decision |
+| `app/backend/experiment_plans.py`, `app/backend/experiment_plan_drafting.py` | A chosen idea’s working protocol and frozen versions, and the separate assistant drafting attempt |
 | `app/backend/research/credentials.py`, `app/backend/research_api.py` | Keychain-backed keys and emails, and the Research sources settings methods |
 
 Dependency rules:

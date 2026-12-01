@@ -42,9 +42,14 @@ function apply(m,e){
   case 'message':{
    if(d.role==='user'&&d.client_id)m.items.delete('client:'+d.client_id);
    const message={role:d.role==='user'?'user':'assistant',text:String(d.text??''),final:true};
-   if(d.role==='user'&&/^idea-brief-[0-9a-f]{32}$/.test(d.client_id)){
-    message.idea=true;if(d.truncated&&d.blob_id)message.blob=d.blob_id;
+   if(d.role==='user'){
+    const source=/^(idea-brief|experiment-plan)-[0-9a-f]{32}$/.exec(d.client_id);
+    m.planTurn=source?.[1]==='experiment-plan'?e.turn_id:null;
+    if(source)message.disclosure='View instructions and evidence';
+   }else if(e.turn_id&&e.turn_id===m.planTurn&&/^\s*(?:```(?:json)?\s*)?\{/i.test(message.text)){
+    message.disclosure='View experiment plan response';
    }
+   if(message.disclosure&&d.truncated&&d.blob_id)message.blob=d.blob_id;
    turnItem(m,key,e).message=message;return;
   }
   case 'reasoning':turnItem(m,key,e).reasoning=String(d.text??'');return;
@@ -245,7 +250,7 @@ function digest(m,list){
   const work=[],kept=[];for(const it of turn.items)(stays(m,it,{interim,newestScope})?kept:work).push(it);
   // An earlier turn's long message and reply show their first lines (preview); the newest turn is always whole.
   let reply=null;for(const it of turn.items)if(it.message?.role==='assistant')reply=it;
-  const earlier=i<newest,long=msg=>earlier&&msg.final&&!msg.idea&&!msg.pending&&!msg.failed&&String(msg.text).length>LONG;
+  const earlier=i<newest,long=msg=>earlier&&msg.final&&!msg.disclosure&&!msg.pending&&!msg.failed&&String(msg.text).length>LONG;
   if(turn.lead)entries.push({key:turn.lead.key,it:turn.lead,preview:long(turn.lead.message)?'message':null});
   if(work.length){
    folded+=work.length;
@@ -341,16 +346,17 @@ function citationPointer(m,it,card){
  const box=el('div','card cite-box',null,card);box.id='cite-box-'+id;box.hidden=!open;
  if(open)R.citationCard(box,it.citation,{state:it,bump,brief:true});
 }
-// An app-submitted idea turn keeps its question in the conversation and the original prompt underneath it.
-// The event log can move a long multibyte prompt into a blob. Read that local attachment only on expansion.
-function ideaMessage(m,it,parent,compact){
+// Show the original instructions and structured plan replies on demand, including large local attachments.
+function researchMessage(m,it,parent,compact){
  const message=it.message,text=message.fullText??message.text;
- const start='Develop research ideas from evidence for this question: ';
- const end=text.indexOf('\n\nUse only the selected evidence below.');
- const heading=end<0?text.split('\n',1)[0]:text.slice(0,end);
- el('p','',heading.startsWith(start)?heading.slice(start.length):heading,parent);
+ if(message.role==='user'){
+  const start='Develop research ideas from evidence for this question: ';
+  const end=text.indexOf('\n\nUse only the selected evidence below.');
+  const heading=end<0?text.split('\n',1)[0]:text.slice(0,end);
+  el('p','',heading.startsWith(start)?heading.slice(start.length):heading,parent);
+ }
  const disclosure=el('details','',null,parent);
- const toggle=el('summary','','View instructions and evidence',disclosure);
+ const toggle=el('summary','',message.disclosure,disclosure);
  toggle.id='idea-instructions-'+(compact?'compact-':'')+safe(m.id)+'-'+safe(it.key);
  if(!message.blob||message.fullText!=null){el('p','',text,disclosure);return;}
  const status=el('p',message.loadError?'error-text':'footnote',message.loadError||'Loading the full text…',disclosure);
@@ -374,7 +380,7 @@ function build(m,it,compact,entry){
  if(entry?.end)return workEnd(m,entry);
  if(it.row){const r=el('p','row-event '+it.row,it.text);r.dataset.item=it.key;return r;}
  if(it.message){const msg=el('div','message '+it.message.role+(it.message.pending?' pending':''));msg.dataset.item=it.key;el('small','',it.message.role==='user'?'You':'Agent',msg);
-  if(it.message.idea)ideaMessage(m,it,msg,compact);
+  if(it.message.disclosure)researchMessage(m,it,msg,compact);
   else{
    const box=(it.message.role==='assistant'&&it.message.final?window.glossatorResearchCards.markdown:markdown)(it.message.text,msg);
    if(entry?.preview)preview(m,it,entry,box,msg);

@@ -24,6 +24,7 @@ let allowedMethods: Set<String> = [
     "table_start", "task_table", "table_resolve", "table_export",
     // User-owned idea briefs, saved from evidence in the current research task.
     "idea_briefs", "idea_brief_create", "idea_brief_get", "idea_brief_generate", "idea_brief_challenge", "idea_brief_save",
+    "experiment_plan_get", "experiment_plan_save", "experiment_plan_suggest",
 ]
 
 /// Lines only Swift and the backend exchange (research/credentials.md). They never reach or come from the WebView.

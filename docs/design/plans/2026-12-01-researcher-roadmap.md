@@ -1,6 +1,6 @@
 # Glossator roadmap from literature to a paper
 
-**Product proposal, December 1, 2026.** The next must-have is **Develop research ideas from evidence**. A researcher who has just compared papers should be able to ask what is still uncertain, generate competing explanations, and leave with an idea worth testing or a clear reason to park it.
+**December 1, 2026.** A researcher can compare papers, develop ideas from the evidence and save the idea they choose. The current build adds a versioned experiment plan to that brief. The next milestone carries the frozen plan into an experiment workspace and links it to the resulting run.
 
 ## Charter
 
@@ -8,13 +8,13 @@ Plan for one researcher moving from a literature search to a review, open questi
 
 ## Canonical sources
 
-- Glossator’s merged baseline is `ca06242`. The app guide and design records describe discovery, comparison, export and the idea-challenge preset. [Research workspace](../../../app/README.md#research) · [Compare selected papers](../specs/2026-12-01-selected-paper-comparison-design.md) · [Challenge my research idea](../specs/2026-12-01-idea-challenge-design.md)
+- Glossator’s merged baseline for experiment planning is `2914247`, which includes saved evidence-linked idea briefs. The app guide and design records describe discovery, comparison, export and the idea-challenge preset. [Research workspace](../../../app/README.md#research) · [Compare selected papers](../specs/2026-12-01-selected-paper-comparison-design.md) · [Challenge my research idea](../specs/2026-12-01-idea-challenge-design.md)
 - The researcher's workflow calls for the closest contrary result, a falsifiable hypothesis, a fair comparison and a stopping rule. The original papers, their versions and the researcher’s own decisions have distinct roles. These are design priorities for this roadmap.
 - The public PaperOrchestra CLI documents its raw-materials and template inputs. The authors describe a writing pipeline that can also search for literature. [Upstream CLI](https://github.com/google-research/paper-orchestra/blob/main/paper_writing_cli.py#L24-L48) · [Authors’ project page](https://yiwen-song.github.io/paper_orchestra/)
 
 ## Findings ledger
 
-| Observed today | Product implication |
+| Observed when the roadmap was proposed | Product implication |
 | --- | --- |
 | Challenge my research idea starts with a study the researcher already has in mind. | There is room for an earlier action that generates candidate ideas from reviewed findings and routes the chosen one into the existing challenge. [Preset design](../specs/2026-12-01-idea-challenge-design.md) |
 | A second comparison replaces the first table and its decisions. CSV carries row provenance, while the original extraction quotes are in the table. | Preserve the reviewed evidence behind an idea before another comparison can replace it. A frozen copy of just the cited cells is a small first release. [Comparison design](../specs/2026-12-01-selected-paper-comparison-design.md) |
@@ -35,7 +35,7 @@ Glossator owns the thread connecting the question, evidence and decisions. Zoter
 | --- | --- | --- | --- |
 | **Now** | **1. Find and review closest work** | Build on existing search, Corpus and Compare. Carry selected papers, contrasting results, quotes, warnings and access limits into an idea brief. | A researcher can point to the passages behind an apparent disagreement, start another comparison, then reopen the first brief and recover those passages. |
 | **Now · first release** | **2. Develop ideas from evidence** | From a selected comparison, identify a missing comparison, conflicting result or untested condition. Suggest competing explanations and testable ideas. The researcher can edit, challenge, select or park them. | The selected idea names its closest rival, a prediction that distinguishes them and evidence that would change the decision. When the decisive text is unavailable, the brief proposes a reading check. |
-| **Next** | **3. Design the smallest fair experiment** | Turn the idea into a versioned protocol with a baseline, comparison units, controls, metric, success and stop criteria, data access and resource budget. | A second reader can say what to run, what outcome favors each explanation and when to stop before seeing a result. |
+| **Current build** | **3. Design the smallest fair experiment** | Turn the chosen idea into a [versioned experiment plan](../specs/2026-12-01-experiment-plans-design.md) with a baseline, comparison units, controls, metric, success and stop criteria, data access and resource budget. | A second reader can say what to run, what outcome favors each explanation and when to stop before seeing a result. |
 | **Next** | **4. Run and record the experiment** | Export the protocol to a user-selected workspace and import a record of the run. A notebook or script is the first path. Evaluate Hermes Agent later as an optional runner using that same exchange. | A completed run and a failed run can both be linked to the right protocol. The researcher can trace a reported measurement to its output. Retrying creates a distinct run. |
 | **Later** | **5. Reconcile the results with the idea** | Put predicted and observed outcomes side by side. Record uncertainty, deviations and negative findings. Choose to advance, narrow, repeat or stop. | A null or inconclusive result can send the researcher back to the literature or protocol, with the earlier hypothesis, result and reason still visible. |
 | **Later** | **6. Write and audit the paper** | Export a writing packet and optionally open it in PaperOrchestra. Give the author a map from literature claims to papers and from experimental claims to runs, tables or figures. | For a draft containing a prior-work claim and a numerical result, the author can recover the source passage and the originating run. A newly introduced citation or unsupported number is flagged for review. |

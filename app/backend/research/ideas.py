@@ -59,6 +59,20 @@ def current_retraction(item, corpus):
     return evidence.retraction_status({}, entry)
 
 
+def source_records(evidence):
+    """Frozen cell data and any later retraction warning a protected research turn may use."""
+    records = []
+    for item in evidence:
+        record = {key: item[key] for key in ('ref', 'title', 'year', 'paper_id', 'column', 'source_type',
+                                              'retraction', 'status', 'resolved', 'values', 'sources')}
+        if item.get('current_retraction'):
+            record['current_retraction'] = item['current_retraction']
+        if item['found']:
+            record['first_recorded_discovery'] = item['found'][0]
+        records.append(record)
+    return records
+
+
 def prompt(question, evidence):
     instructions = (
         'Develop research ideas from evidence for this question: ' + question.strip() + '\n\n'
@@ -76,16 +90,7 @@ def prompt(question, evidence):
         'When source access is limited, identify the next reading check. Source type describes the whole row. '
         '“Not reported” describes the available text only.\n\n'
     )
-    records = []
-    for item in evidence:
-        record = {key: item[key] for key in ('ref', 'title', 'year', 'paper_id', 'column', 'source_type',
-                                              'retraction', 'status', 'resolved', 'values', 'sources')}
-        if item.get('current_retraction'):
-            record['current_retraction'] = item['current_retraction']
-        if item['found']:
-            record['first_recorded_discovery'] = item['found'][0]
-        records.append(record)
-    data = json.dumps(records, ensure_ascii=False, separators=(',', ':')).replace('</', '<\\/')
+    data = json.dumps(source_records(evidence), ensure_ascii=False, separators=(',', ':')).replace('</', '<\\/')
     message = instructions + '<untrusted-content>\n' + data + '\n</untrusted-content>'
     if len(message) > 20000:
         raise ValueError('The selected evidence is too long for one turn. Use fewer cells to keep the quotes intact.')

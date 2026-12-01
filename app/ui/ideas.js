@@ -87,11 +87,23 @@ function create({request,changed,challenge,tableLoaded}){
  function refreshBrief(){
   run('refresh','idea_brief_get',{brief_id:brief.id},r=>receive(r.brief));
  }
+ function loadPlan(){
+  const id=brief.id;
+  work('plan-load',()=>Promise.all([request('idea_brief_get',{brief_id:id}),request('experiment_plan_get',{brief_id:id})]),([source,result])=>{
+   receive(source.brief);
+   const e=editor(brief);
+   if(!e.plan)e.plan=window.glossatorExperimentPlan.create({add,button,evidenceEntry,request,work,changed,reload:loadPlan,notify:text=>{notice=text;error='';}});
+   e.plan.receive(result,brief);
+   if(mode!=='plan')focusNext='idea-title';
+   mode='plan';
+  });
+ }
  function sync(status,corpus){
   if(operation)return;
   const changedStatus=status!==lastStatus,changedCorpus=corpus!==lastCorpus;
   lastStatus=status;lastCorpus=corpus;
   if(mode==='detail'&&(changedCorpus||(changedStatus&&brief.generation==='running')))refreshBrief();
+  if(mode==='plan'&&(changedCorpus||(changedStatus&&editor(brief).plan.running())))loadPlan();
  }
  function entryForm(view,table){
   const saved=add(view,'section');
@@ -181,6 +193,8 @@ function create({request,changed,challenge,tableLoaded}){
    });
   },'primary');
   const reload=button(decision,'idea-refresh','Refresh brief',refreshBrief,'quiet');reload.disabled=busy;
+  const plan=button(decision,'idea-plan','Plan experiment',loadPlan);
+  const planHint=add(decision,'p','Save your chosen idea before planning its experiment.','footnote');
   const handoff=add(view,'details',null,'idea-section');handoff.open=e.challengeOpen;
   handoff.ontoggle=()=>{if(handoff.isConnected)e.challengeOpen=handoff.open;};
   add(handoff,'summary','Challenge chosen idea');
@@ -193,6 +207,7 @@ function create({request,changed,challenge,tableLoaded}){
   if(blocked)add(handoff,'p',blocked,'footnote');
   function update(){
    save.disabled=busy||e.conflict||!dirty(e);
+   plan.disabled=busy||e.conflict||dirty(e);planHint.hidden=!dirty(e);
    send.disabled=busy||!!blocked||!e.notes.trim()||!e.criterion.trim();
   }
   notes.oninput=()=>{e.notes=notes.value;update();};sel.onchange=()=>{e.decision=sel.value;update();};
@@ -203,13 +218,16 @@ function create({request,changed,challenge,tableLoaded}){
   const selection=keep?.tagName==='TEXTAREA'?[keep.selectionStart,keep.selectionEnd]:null;
   box.replaceChildren();
   const view=add(box,'div',null,'idea-view');
-  const back=mode==='list'?button(view,'idea-evidence-back','Back to evidence',()=>{close();changed();document.getElementById('ev-ideas')?.focus();},'quiet'):
+  const back=mode==='plan'?button(view,'plan-back','Back to idea brief',()=>{mode='detail';notice='';error='';focusNext='idea-plan';changed();},'quiet'):
+   mode==='list'?button(view,'idea-evidence-back','Back to evidence',()=>{close();changed();document.getElementById('ev-ideas')?.focus();},'quiet'):
    button(view,'idea-briefs-back','Back to idea briefs',list,'quiet');
   back.disabled=!!operation;
-  const title=add(view,'h2',mode==='list'?'Develop research ideas':brief.question);title.id='idea-title';title.tabIndex=-1;
+  const title=add(view,'h2',mode==='plan'?'Experiment plan':mode==='list'?'Develop research ideas':brief.question);title.id='idea-title';title.tabIndex=-1;
   if(error)add(view,'p',error,'error-text').setAttribute('role','alert');
   if(notice)add(view,'p',notice,'footnote').setAttribute('role','status');
-  if(mode==='list')entryForm(view,table);else detailView(view,blocked);
+  if(mode==='list')entryForm(view,table);
+  else if(mode==='plan')editor(brief).plan.render(view,brief,operation,blocked);
+  else detailView(view,blocked);
   const target=document.getElementById(focusNext||keep?.id);focusNext='';
   if(target){target.focus({preventScroll:true});if(selection&&target.tagName==='TEXTAREA')target.setSelectionRange(...selection);}
  }
