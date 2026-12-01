@@ -1,5 +1,7 @@
 # Glossator documentation
 
+The [researcher roadmap](design/plans/2026-12-01-researcher-roadmap.md) proposes how Glossator can take a literature review through idea generation, experiments and manuscript drafting.
+
 | Where | What it holds |
 | --- | --- |
 | [`../README.md`](../README.md) | What Glossator does, requirements, a quick start and how to use it |
