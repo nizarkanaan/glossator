@@ -79,6 +79,8 @@ Plan: `docs/design/plans/2026-11-19-research-workspace.md`; contracts: `docs/des
 | `app/backend/research/<source>.py` | One client per source (Semantic Scholar, OpenAlex, arXiv, Crossref, Unpaywall); search, lookup, citations, open-access link, BibTeX, status |
 | `app/backend/research/__init__.py` | Source registry and tool dispatch; authorizes each source call through the run context |
 | `app/backend/research/citations.py` | The deterministic citation checker; no model calls |
+| `app/backend/research/ideas.py` | Snapshots of selected evidence cells and the prompt for generating ideas from them |
+| `app/backend/idea_briefs.py`, `app/ui/ideas.js` | Task-local idea briefs, their link to the generation turn, and the researcher's editable decision |
 | `app/backend/research/credentials.py`, `app/backend/research_api.py` | Keychain-backed keys and emails, and the Research sources settings methods |
 
 Dependency rules:

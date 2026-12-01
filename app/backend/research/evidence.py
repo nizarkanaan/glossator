@@ -4,7 +4,9 @@ Pure functions: columns and rows, each provider's values with quotes that must a
 comparison of the two providers' values, the user's resolutions, and the CSV export.
 """
 import csv
+import hashlib
 import io
+import json
 import re
 
 from research import claims, records
@@ -230,7 +232,7 @@ def _safe(text):
     return "'" + text if text[:1] in ('=', '+', '-', '@') else text
 
 
-def _corpus_entry(paper, entries):
+def corpus_entry(paper, entries):
     """Link an evidence snapshot to current flags without assigning another paper's ID or retraction."""
     if paper.get('corpus_id'):
         matches = [entry for entry in entries if entry.get('selection_id') == paper['corpus_id']]
@@ -256,9 +258,18 @@ def _corpus_entry(paper, entries):
     return match or {}
 
 
-def _provenance(row, entries):
+def retraction_status(paper, entry):
+    flags = (paper.get('retracted'), entry.get('paper', {}).get('retracted'))
+    if True in flags or (entry.get('check') or {}).get('status') == 'retracted':
+        return 'retracted'
+    if False in flags:
+        return 'not flagged by source'
+    return 'unknown'
+
+
+def provenance(row, entry):
+    """Scholarly identifier, retraction and row-level source type shared by exports and idea briefs."""
     paper = row['paper']
-    entry = _corpus_entry(paper, entries)
     current = entry.get('paper', {})
     paper_id = ''
     for key, prefix in PAPER_IDS:
@@ -268,13 +279,6 @@ def _provenance(row, entries):
         if value:
             paper_id = prefix + ':' + value
             break
-    flags = (paper.get('retracted'), current.get('retracted'))
-    if True in flags or (entry.get('check') or {}).get('status') == 'retracted':
-        retraction = 'retracted'
-    elif False in flags:
-        retraction = 'not flagged by source'
-    else:
-        retraction = 'unknown'
     kind = row.get('source_kind')
     if kind == 'full text':
         source = 'full-text passages'
@@ -286,7 +290,7 @@ def _provenance(row, entries):
         source = 'no readable text'
     else:
         source = 'unknown'
-    return [paper_id, retraction, source]
+    return [paper_id, retraction_status(paper, entry), source]
 
 
 def to_csv(table, corpus=None):
@@ -306,7 +310,7 @@ def to_csv(table, corpus=None):
         label = '%s (%s)' % (paper.get('title') or 'Untitled', paper.get('year')) if paper.get('year') else paper.get('title')
         cells = table['cells'][row['id']]
         writer.writerow([_safe(label)] + [_safe(final(cells[c['id']], c)) for c in cols]
-                        + [status(cells[c['id']], c) for c in cols] + _provenance(row, entries))
+                        + [status(cells[c['id']], c) for c in cols] + provenance(row, corpus_entry(paper, entries)))
     return out.getvalue()
 
 
@@ -314,9 +318,15 @@ def public(table, providers=2):
     if not table:
         return {'table': None, 'presets': list(PRESETS)}
     cols = {c['id']: c for c in table['columns']}
-    view = {'started_at': table.get('started_at'), 'columns': table['columns'], 'counts': counts(table, providers),
+    view = {'revision': revision(table), 'started_at': table.get('started_at'),
+            'columns': table['columns'], 'counts': counts(table, providers),
             'rows': [{'id': r['id'], 'paper': {k: r['paper'].get(k) for k in ('title', 'year', 'authors', 'doi')},
                       'source_kind': r.get('source_kind'),
                       'cells': {cid: dict(cell, status=status(cell, cols[cid], providers))
                                 for cid, cell in table['cells'][r['id']].items()}} for r in table['rows']]}
     return {'table': view, 'presets': list(PRESETS)}
+
+
+def revision(table):
+    """Identify the exact table a researcher saw, even when a replacement reuses its row and column IDs."""
+    return hashlib.sha256(json.dumps(table, sort_keys=True, separators=(',', ':')).encode()).hexdigest()

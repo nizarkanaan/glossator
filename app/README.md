@@ -7,7 +7,7 @@ Launch `dist/Glossator.app` with a double-click. It opens its own native window;
 - **Read only:** every agent only searches and reads. Agents never run commands or change files.
 - **Research:** scholarly sources with your own keys, a corpus of found papers, a citation checker, a report reader, a claim check and a two-agent evidence table. See [Research](#research).
 - **Removed:** Code mode (projects, code tasks, writing subagents in their own copies of a project, review and merge) and the Earlier work viewer on 2026-11-30, and earlier the Read-only review and Fix & test (Python) modes, project sources, Workspace advice, the Observatory, project conversation and connected apps. Git history keeps them. What older versions saved for them stays in `state.json`, untouched, and is not shown or run.
-- **Verification:** the team flow and the research screens are tested with fake command-line tools, recorded fixtures and fake replies, never the network. Live runs with real sign-ins have started, but the claim check, full text and evidence table have not yet been tried live.
+- **Verification:** the team flow and research screens are tested offline with fake command-line tools, recorded fixtures and fake replies. Live runs with real sign-ins have started. The claim check, full text, evidence table and idea briefs still await a live evaluation.
 
 ## Tasks
 
@@ -69,6 +69,9 @@ For **Challenge my research idea**, enter the study you propose and the earlier 
   - The table fills the pane. Each cell shows its value and a short status word: **Agree**, **Check**, **Disagree**, **Not reported**, **Waiting** or **Decided**. The longer wording ("Agree, check the number", "Decided by you") is in the cell details. A disagreement shows both values on two lines, "Claude: x" and "Codex: y". Papers are labelled like "Zhang et al. 2022"; hover for the title. **Needs you** filters to what needs a decision.
   - Click a cell or press Enter to inspect each extraction and its quote. For a flagged number, confirm the value or enter a correction. For a disagreement, choose an extractor's value or type your own. The original extractions remain visible alongside your decision. **Undo** restores the original status.
   - **Export CSV** saves each field’s chosen value and status. Each row also includes a **Paper ID** (DOI, arXiv, Semantic Scholar or OpenAlex when available), **Retraction status** and **Source type**. A verified citation can still have an unknown retraction status. Source type records whether extractors had an abstract or full-text passages, found no readable text, or have yet to examine the paper. Older rows with insufficient information show “unknown”.
+  - **Develop research ideas** lets you save a question with one to four cells that contain an extraction or your own decision. Each brief keeps the selected values, quotations, corrections and paper identities as reviewed. You can reopen it after replacing the comparison or restarting Glossator.
+  - Choose **Generate ideas** to send the selected evidence to the task’s Orchestrator under its approved scope and token budget. Review the assistant’s suggestions, write your chosen idea or next reading check, and save your decision. Saving and reopening a brief are local actions.
+  - To test your chosen idea against earlier work, open **Challenge chosen idea**, describe a result that would change your mind, and select **Send challenge**. The challenge continues in the same research conversation.
 - **Scope and outputs.** Status, scope and outputs.
 
 **Focus.** In the split reader (a window 1100px or wider), **Focus** on the results tab row hides the conversation and the sidebar so the results use the whole window. A narrower window has no Focus. **Exit focus** or Esc brings them back (Esc closes an open cell drawer first). If a team, a question or a scope needs you, a banner says so, with **Go to conversation**.
@@ -116,7 +119,7 @@ Tasks saved by earlier versions keep the limit they were created with: a turn th
 
 ## Data protection
 
-Tasks, events, usage records, audit logs, research outputs (`report.md`, `references.bib`, `evidence.csv`), each research task's corpus, claim check, evidence table and full-text cache, and the research response cache live in `~/Library/Application Support/Glossator`. Research keys and emails live only in the macOS Keychain.
+Tasks, events, usage records, audit logs, research outputs (`report.md`, `references.bib`, `evidence.csv`), each research task's corpus, claim check, evidence table, idea briefs and full-text cache, and the research response cache live in `~/Library/Application Support/Glossator`. Research keys and emails live only in the macOS Keychain.
 
 Always refused:
 - credential files;

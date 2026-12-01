@@ -39,7 +39,14 @@ function apply(m,e){
    // An open proposal closes for good when its turn ends (stopped, interrupted, idle): a later turn never reopens it.
    if(TERMINAL.has(d.state)||d.state==='idle')for(const it of m.items.values())if(it.team&&!it.team.answered&&!it.team.closed){it.team.closed=statusText(d).toLowerCase();it.version++;}return;}
   case 'message_delta':{const it=turnItem(m,key,e);it.message={role:d.role||'assistant',text:(it.message&&!it.message.final?it.message.text:'')+(d.text_delta||''),final:false};return;}
-  case 'message':{if(d.role==='user'&&d.client_id)m.items.delete('client:'+d.client_id);turnItem(m,key,e).message={role:d.role==='user'?'user':'assistant',text:String(d.text??''),final:true};return;}
+  case 'message':{
+   if(d.role==='user'&&d.client_id)m.items.delete('client:'+d.client_id);
+   const message={role:d.role==='user'?'user':'assistant',text:String(d.text??''),final:true};
+   if(d.role==='user'&&/^idea-brief-[0-9a-f]{32}$/.test(d.client_id)){
+    message.idea=true;if(d.truncated&&d.blob_id)message.blob=d.blob_id;
+   }
+   turnItem(m,key,e).message=message;return;
+  }
   case 'reasoning':turnItem(m,key,e).reasoning=String(d.text??'');return;
   case 'plan_update':item(m,'plan').plan=Array.isArray(d.steps)?d.steps:[];return;
   case 'tool_call':item(m,key).call=d;return;
@@ -238,7 +245,7 @@ function digest(m,list){
   const work=[],kept=[];for(const it of turn.items)(stays(m,it,{interim,newestScope})?kept:work).push(it);
   // An earlier turn's long message and reply show their first lines (preview); the newest turn is always whole.
   let reply=null;for(const it of turn.items)if(it.message?.role==='assistant')reply=it;
-  const earlier=i<newest,long=msg=>earlier&&msg.final&&!msg.pending&&!msg.failed&&String(msg.text).length>LONG;
+  const earlier=i<newest,long=msg=>earlier&&msg.final&&!msg.idea&&!msg.pending&&!msg.failed&&String(msg.text).length>LONG;
   if(turn.lead)entries.push({key:turn.lead.key,it:turn.lead,preview:long(turn.lead.message)?'message':null});
   if(work.length){
    folded+=work.length;
@@ -334,13 +341,44 @@ function citationPointer(m,it,card){
  const box=el('div','card cite-box',null,card);box.id='cite-box-'+id;box.hidden=!open;
  if(open)R.citationCard(box,it.citation,{state:it,bump,brief:true});
 }
+// An app-submitted idea turn keeps its question in the conversation and the original prompt underneath it.
+// The event log can move a long multibyte prompt into a blob. Read that local attachment only on expansion.
+function ideaMessage(m,it,parent,compact){
+ const message=it.message,text=message.fullText??message.text;
+ const start='Develop research ideas from evidence for this question: ';
+ const end=text.indexOf('\n\nUse only the selected evidence below.');
+ const heading=end<0?text.split('\n',1)[0]:text.slice(0,end);
+ el('p','',heading.startsWith(start)?heading.slice(start.length):heading,parent);
+ const disclosure=el('details','',null,parent);
+ const toggle=el('summary','','View instructions and evidence',disclosure);
+ toggle.id='idea-instructions-'+(compact?'compact-':'')+safe(m.id)+'-'+safe(it.key);
+ if(!message.blob||message.fullText!=null){el('p','',text,disclosure);return;}
+ const status=el('p',message.loadError?'error-text':'footnote',message.loadError||'Loading the full text…',disclosure);
+ status.setAttribute('role','status');
+ function read(){
+  if(message.loading||message.fullText!=null)return;
+  message.loading=true;message.loadError='';it.version++;changed(m.id);
+  request('task_blob',{task_id:m.id,blob_id:message.blob},{manual:true}).then(r=>{
+   if(typeof r?.text!=='string')throw Error('The full text could not be loaded.');
+   message.fullText=r.text;
+  }).catch(e=>{message.loadError=e.message||'The full text could not be loaded.';})
+   .finally(()=>{message.loading=false;it.version++;changed(m.id);});
+ }
+ if(message.loadError){
+  const retry=el('button','link-button','Retry loading full text',disclosure);retry.type='button';retry.onclick=()=>{toggle.focus();read();};
+ }
+ disclosure.ontoggle=()=>{if(disclosure.open&&disclosure.isConnected&&!message.loadError)read();};
+}
 function build(m,it,compact,entry){
  if(entry?.work)return workLine(m,entry);
  if(entry?.end)return workEnd(m,entry);
  if(it.row){const r=el('p','row-event '+it.row,it.text);r.dataset.item=it.key;return r;}
  if(it.message){const msg=el('div','message '+it.message.role+(it.message.pending?' pending':''));msg.dataset.item=it.key;el('small','',it.message.role==='user'?'You':'Agent',msg);
-  const box=(it.message.role==='assistant'&&it.message.final?window.glossatorResearchCards.markdown:markdown)(it.message.text,msg);
-  if(entry?.preview)preview(m,it,entry,box,msg);
+  if(it.message.idea)ideaMessage(m,it,msg,compact);
+  else{
+   const box=(it.message.role==='assistant'&&it.message.final?window.glossatorResearchCards.markdown:markdown)(it.message.text,msg);
+   if(entry?.preview)preview(m,it,entry,box,msg);
+  }
   if(!it.message.final&&!it.message.pending)el('span','streaming footnote','Writing…',msg);if(it.message.pending&&!it.message.failed)el('span','footnote','Sending…',msg);if(it.message.failed)el('p','error-text','Not sent: '+it.message.failed,msg);return msg;}
  const card=el('article','card');card.dataset.item=it.key;
  // Simple folds team and subagent cards until they are opened; the compact copy (Running view) never folds.

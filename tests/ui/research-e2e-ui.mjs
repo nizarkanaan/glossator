@@ -7,6 +7,7 @@
       live, the citation report, report.md and references.bib in Outputs, Save through the save panel, research call
       counts, no Review/Merge, listed under Research, and no Code mode control anywhere.
    3. Verify my references: select a retracted paper from the resulting Corpus, decline extraction and export its CSV.
+      Develop an idea from a corrected cell, generate with the fake Orchestrator, park it and reopen after replacing the table.
    4. Archive, Restore and Delete of a research task: the backend archives and restores it, and Delete removes its row
       and its research-runs folder. */
 import {spawn} from 'node:child_process';
@@ -51,7 +52,7 @@ export default async function check(page,url){
  const events=(kind,task)=>received.filter(m=>m.type==='event'&&m.event.kind===kind&&(!task||m.event.task_id===task)).map(m=>m.event);
  const shot=async name=>page.screenshot({path:path.join(SHOTS,name+'.png'),fullPage:true});
  let harnessSeq=0;
- const harness=async method=>{const id='h-'+(++harnessSeq);write({id,method,params:{}});await until(()=>received.some(r=>r.id===id),method);return received.find(r=>r.id===id).result;};
+ const harness=async(method,params={})=>{const id='h-'+(++harnessSeq);write({id,method,params});await until(()=>received.some(r=>r.id===id),method);const response=received.find(r=>r.id===id);if(response.error)throw Error(method+': '+JSON.stringify(response.error));return response.result;};
  try{
   write({type:'bridge_hello',keychain:1,save_panel:1});
   await page.exposeFunction('glossatorE2EPost',message=>{
@@ -241,6 +242,38 @@ export default async function check(page,url){
   const csv=readFileSync(saves.find(s=>s.suggested_name.endsWith('.csv')).path,'utf8').trimEnd().split(/\r?\n/);
   assert(csv.length===2&&csv[0].endsWith('Paper ID,Retraction status,Source type')&&csv[1].endsWith('doi:10.1016/s0140-6736(97)11096-0,retracted,not yet examined'),'Incorrect provenance in the exported comparison: '+JSON.stringify(csv));
 
+  // A researcher can retain a decision about an unread, retracted paper and request a reading check.
+  const column=reply(selectedStart).result.table.columns[0];
+  await harness('table_resolve',{task_id:verify,row:'r1',column:column.id,value:'Excluded from inference after review.'});
+  const develop=page.locator('#ev-ideas');
+  assert(await develop.count()===1,'The Evidence table must offer Develop research ideas');
+  await develop.click();
+  await page.locator('#idea-question').fill('What needs checking before interpreting this reference?');
+  await page.locator('#idea-cells input[data-row="r1"]').first().check();
+  await page.locator('#idea-create').click();
+  const decision=page.locator('#idea-decision');
+  await decision.waitFor();
+  assert(calls('idea_brief_generate').length===0,'Saving a brief started a model turn');
+  await page.locator('#idea-generate').click();
+  const responseText='[E1] This paper is retracted. Check an independent primary source before proposing a study.';
+  const evidencePane=page.locator('#agent-evidence');
+  await until(async()=>(await text(evidencePane)).includes(responseText),'the linked assistant suggestion',30000);
+  const payload=page.locator('details').filter({has:page.getByText('View instructions and evidence',{exact:true})});
+  assert(await payload.count()===1&&await payload.getAttribute('open')===null,'The generated evidence payload should be collapsed in the conversation');
+  await payload.locator('summary').click();
+  assert((await payload.innerText()).includes('Excluded from inference after review.'),'The prompt disclosure lost the submitted evidence');
+  await payload.locator('summary').click();
+  await decision.selectOption('park');
+  await page.locator('#idea-notes').fill('Look for an independent comparison first.');
+  await page.locator('#idea-save').click();
+  await until(()=>calls('idea_brief_save').some(m=>reply(m)?.result?.brief?.decision==='park'),'the saved researcher decision');
+  await harness('table_start',{task_id:verify,columns:[column],rows:'checked'});
+  await page.locator('#idea-briefs-back').click();
+  await page.locator('#idea-briefs-list').getByRole('button',{name:/What needs checking/}).click();
+  await until(async()=>await decision.inputValue()==='park'&&(await text(evidencePane)).includes(responseText),'the reopened idea brief');
+  assert((await text(evidencePane)).includes('Excluded from inference after review.')&&await page.locator('#idea-notes').inputValue()==='Look for an independent comparison first.'&&calls('idea_brief_generate').length===1,'The evidence, reply or decision changed after table replacement');
+  await shot('evidence-idea-brief');
+
   // 4. Archive, Restore and Delete through the real backend --------------------------------------------------------
   const side=page.locator('#sidebar-tasks'),menu=page.locator('.task-menu'),dialog=page.locator('#delete-dialog');
   const row=id=>side.locator('[data-sidebar-task="'+id+'"]');
@@ -288,7 +321,7 @@ export default async function check(page,url){
    const cite=page.locator('#agent-stream .card.subagent .sub-citation').first();await cite.scrollIntoViewIfNeeded();await page.screenshot({path:path.join(SHOTS,'citation-'+colorScheme+'-'+width+'.png')});}
   await page.emulateMedia({colorScheme:'light'});await page.setViewportSize({width:1280,height:1000});
   assert(!errors.length,'Page errors: '+errors.join(' | '));
-  return {checks:'real backend, fake Swift bridge (Keychain, save panel), fixture HTTP: research key and email saved write-only and never shown back, Test, Remove with confirmation; opens on Research with no Code mode control; Literature review, research scope allow/ask/off, research tool cards with source badges and https links, researcher + citation_checker team approved read-only, both running live, citation report verified/mismatch/not found/retracted, report.md and references.bib viewed, Save through the save panel, research call counts, no Review/Merge, listed under Research; Verify my references ('+vrows.join(',')+'); selected retracted Corpus paper exported with its DOI and unexamined source after declining the evidence team; archive, restore and delete through the real backend with the research-runs folder removed; no secret reached the page or a URL; only source hosts over https; light/dark 320/768/1280 fit',responsiveStates:fits.length,researchUrls:urls.length};
+  return {checks:'real backend, fake Swift bridge (Keychain, save panel), fixture HTTP: research key and email saved write-only and never shown back, Test, Remove with confirmation; opens on Research with no Code mode control; Literature review, research scope allow/ask/off, research tool cards with source badges and https links, researcher + citation_checker team approved read-only, both running live, citation report verified/mismatch/not found/retracted, report.md and references.bib viewed, Save through the save panel, research call counts, no Review/Merge, listed under Research; Verify my references ('+vrows.join(',')+'); selected retracted Corpus paper exported with its DOI and unexamined source after declining the evidence team; corrected evidence frozen in an idea brief, explicitly generated suggestions and parked decision reopened after a replacement comparison; archive, restore and delete through the real backend with the research-runs folder removed; no secret reached the page or a URL; only source hosts over https; light/dark 320/768/1280 fit',responsiveStates:fits.length,researchUrls:urls.length};
  }catch(error){
   try{await shot('failure');}catch{}
   throw error;

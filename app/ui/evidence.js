@@ -139,8 +139,8 @@ function closeDrawer(){
  close(live.container,live.ui);return true;
 }
 
-function render(container,data,ui,{busy,fillBlocked,error,note,onFill,onResolve,onExport,onCancelSelection}){
- ui.rerender=()=>render(container,data,ui,{busy,fillBlocked,error,note,onFill,onResolve,onExport,onCancelSelection});
+function render(container,data,ui,{busy,fillBlocked,error,note,onFill,onResolve,onExport,onCancelSelection,onIdeas}){
+ ui.rerender=()=>render(container,data,ui,{busy,fillBlocked,error,note,onFill,onResolve,onExport,onCancelSelection,onIdeas});
  live={container,ui};
  // Keyboard focus, the table's scroll and the drawer's scroll survive the rebuild.
  const active=document.activeElement,mine=!!active&&container.contains(active);
@@ -153,8 +153,10 @@ function render(container,data,ui,{busy,fillBlocked,error,note,onFill,onResolve,
  if(note)el('p','footnote',note,container).setAttribute('role','status');
  if(!data){el('p','muted','Loading the evidence table…',container);return;}
  const table=data.table;
+ const ideasButton=parent=>{const b=el('button','','Develop research ideas',parent);b.type='button';b.id='ev-ideas';b.onclick=onIdeas;};
  if(!table||ui.editing||ui.selection){
   const onCancel=ui.selection?onCancelSelection:table?()=>{ui.editing=false;ui.rerender();}:null;
+  if(!table&&!ui.selection)ideasButton(container);
   picker(container,data,ui,{busy,fillBlocked,onFill,onCancel});return;
  }
  container.classList.add('has-table');
@@ -163,6 +165,7 @@ function render(container,data,ui,{busy,fillBlocked,error,note,onFill,onResolve,
  const sum=el('p','claim-summary',null,bar);sum.setAttribute('role','status');
  sum.textContent=c.cells+' cells: '+[[c.agree+c.check,'agree'+(c.check?' ('+c.check+' number'+(c.check===1?'':'s')+' to check)':'')],[c.disagree,'disagree'],[c.resolved,'decided by you'],[c.not_reported,'not reported'],[c.waiting,'waiting'],[c.one_source,'from one source']].filter(([n])=>n).map(([n,w])=>n+' '+w).join(', ')+'.';
  const acts=el('span','reader-actions',null,bar);
+ ideasButton(acts);
  const f=el('button','',ui.needs?'Show all cells':'Needs you',acts);f.type='button';f.id='ev-filter';f.setAttribute('aria-pressed',String(!!ui.needs));f.onclick=()=>{ui.needs=!ui.needs;ui.rerender();};
  const x=el('button','','Export CSV',acts);x.type='button';x.id='ev-export';x.onclick=onExport;
  // Inline confirmation: native confirm() dialogs do not show in the app's web view.

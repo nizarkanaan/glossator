@@ -206,6 +206,13 @@ def verify_references(ctx, text):
 
 
 def orchestrator_turn(session, text, ctx):
+    if 'What needs checking before interpreting this reference?' in text:
+        if ('Excluded from inference after review.' not in text or
+                '10.1016/s0140-6736(97)11096-0' not in text or 'retracted' not in text.lower()):
+            return {'status': 'failed', 'usage': None,
+                    'error': {'code': 'harness', 'message': 'Missing the selected evidence or retraction.'}}
+        say(ctx, '[E1] This paper is retracted. Check an independent primary source before proposing a study.')
+        return done()
     if text == 'Fill the evidence table.':
         ctx.call_tool('propose_team', {
             'summary': 'Extract the selected papers independently.',
