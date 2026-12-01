@@ -62,8 +62,8 @@ IDEA_CHALLENGE_RULE = ('Challenge the researcher’s chosen idea against prior w
 
 class IdeaTurn:
     """One brief action and its approved team share an isolated group of provider sessions."""
-    def __init__(self, *, challenge=False):
-        self.instructions = IDEA_CHALLENGE_RULE if challenge else IDEA_BRIEF_RULE
+    def __init__(self, instructions=IDEA_BRIEF_RULE):
+        self.instructions = instructions
 
 
 CLAIM_CHECK_RULE = ('Claim check: when the user asks to check the claims in the saved report, do not judge them '

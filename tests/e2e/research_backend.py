@@ -13,13 +13,14 @@ lets waiting subagents finish once the browser has seen them running at once; `#
 earlier versions) is ignored; every other line goes to the router.
 """
 import json
+import os
 from pathlib import Path
 import sys
 import threading
 import urllib.parse
 
 ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT / 'app/backend'))
+sys.path.insert(0, os.environ.get('GLOSSATOR_E2E_BACKEND', str(ROOT / 'app/backend')))
 sys.path.insert(0, str(ROOT / 'tests'))
 import service  # noqa: E402
 from research import http as research_http  # noqa: E402
@@ -206,6 +207,20 @@ def verify_references(ctx, text):
 
 
 def orchestrator_turn(session, text, ctx):
+    if text.startswith('Draft a small experiment plan for the chosen idea.'):
+        if any(value not in text for value in ('Look for an independent comparison first.',
+                                               'Excluded from inference after review.', 'retracted')):
+            raise ValueError('Planning lost the chosen idea or its reviewed evidence.')
+        if any(tool['name'] in ('save_report', 'record_table_cells') for tool in ctx.tools()):
+            raise ValueError('Planning can change saved research outputs.')
+        say(ctx, json.dumps({
+            'baseline': 'Compare the ordinary DOI check on the same ten records.',
+            'comparison': 'Run both checks on each held-out reference with the same input and time limit. Compare both answers with a blinded reviewer’s label.',
+            'prediction': 'Adding an independent index should correctly flag more mismatches. Equal counts on these paired references would favor the simpler DOI check.',
+            'measurement': 'Proposed success criterion: flag at least one additional true mismatch among ten references without adding a false alarm.',
+            'stopping_rule': 'Stop after ten pairs or thirty minutes. If time expires before ten, record the pilot as inconclusive.',
+            'resources': 'Confirm access to ten labeled references withheld from tuning and a second index. Cap reviewer time at thirty minutes.'}))
+        return done()
     if text.startswith('Challenge my research idea:'):
         ctx.call_tool('verify_citations', {'references': [REFERENCES[0]]})
         try:

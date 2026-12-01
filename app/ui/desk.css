@@ -609,3 +609,10 @@ body:has(#agent-view.focus:not([hidden])) .shell>aside{display:none}
 .idea-choices legend,.idea-source h4{font-weight:550}.idea-source p,.idea-provenance{margin:4px 0}
 .idea-saved,.idea-provenance{padding-left:20px}.idea-saved:empty{display:none}
 .idea-text{white-space:pre-wrap}.idea-view .link-button{text-align:start;overflow-wrap:anywhere}
+.plan-field{display:grid;gap:3px;margin:.3em 0;min-width:0}
+.plan-field label,.plan-values dt{font-weight:600}
+.plan-field textarea{width:100%;box-sizing:border-box;margin-top:3px}
+.plan-values{display:grid;gap:3px;margin:12px 0}
+.plan-values dd{margin:0 0 8px}
+.plan-version,.plan-sources{margin:10px 0}
+.plan-version summary,.plan-sources summary{cursor:pointer}

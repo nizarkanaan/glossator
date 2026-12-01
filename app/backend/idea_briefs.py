@@ -113,7 +113,7 @@ def _reply_text(app, task_id, blocks):
     return '\n\n'.join(parts), ''
 
 
-def _outcome(app, task_id, attempt):
+def _outcome(app, task_id, attempt, *, final_block_only=False):
     """Replay only this submission, up to its first terminal status. Later turns may already have finished."""
     after = attempt['after_seq']
     _unlinked(app.events.root / task_id / 'events.jsonl')
@@ -138,6 +138,8 @@ def _outcome(app, task_id, attempt):
             elif turn_id and event['kind'] == 'status':
                 state = data.get('state')
                 if state in ('idle', 'completed'):
+                    if final_block_only and blocks:
+                        return _reply_text(app, task_id, (next(reversed(blocks.values())),))
                     return _reply_text(app, task_id, blocks.values())
                 if state in scheduler.TERMINAL:
                     if state in ('failed', 'budget_exhausted', 'time_limit') and error:
@@ -196,7 +198,8 @@ def idea_brief_challenge(app, params):
         if not isinstance(text, str) or not text.strip() or len(text) > 6000:
             raise ValueError('The challenge must contain 1 to 6,000 characters.')
         _unlinked(path.parent.parent / 'events.jsonl', path.parent.parent / 'blobs')
-        return app.scheduler.submit(task['id'], text, params.get('client_id'), idea_turn=orchestrator.IdeaTurn(challenge=True))
+        return app.scheduler.submit(task['id'], text, params.get('client_id'),
+                                    idea_turn=orchestrator.IdeaTurn(orchestrator.IDEA_CHALLENGE_RULE))
 
 
 def idea_brief_save(app, params):

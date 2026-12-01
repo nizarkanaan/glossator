@@ -8,6 +8,7 @@
       counts, no Review/Merge, listed under Research, and no Code mode control anywhere.
    3. Verify my references: select a retracted paper from the resulting Corpus, decline extraction and export its CSV.
       Develop an idea from a corrected cell, generate with the fake Orchestrator, park it and reopen after replacing the table.
+      Draft a protocol from that choice, freeze two versions and confirm the earlier stopping rule and research outputs survive.
    4. Archive, Restore and Delete of a research task: the backend archives and restores it, and Delete removes its row
       and its research-runs folder. */
 import {spawn} from 'node:child_process';
@@ -26,7 +27,7 @@ export default async function check(page,url){
  const text=async loc=>(await loc.textContent())||'';
  const root=mkdtempSync(path.join(tmpdir(),'glossator-research-e2e-'));
  mkdirSync(SHOTS,{recursive:true});
- const child=spawn(process.env.GLOSSATOR_PYTHON||'python3',[path.resolve('tests/e2e/research_backend.py'),root],{cwd:process.cwd(),stdio:['pipe','pipe','pipe']});
+ const child=spawn(process.env.GLOSSATOR_PYTHON||'python3',['-B',path.resolve('tests/e2e/research_backend.py'),root],{cwd:process.cwd(),stdio:['pipe','pipe','pipe']});
  let stderr='';child.stderr.on('data',d=>{stderr+=d;});let exited=null;child.on('exit',code=>{exited=code;});
  const write=m=>child.stdin.write((typeof m==='string'?m:JSON.stringify(m))+'\n');
  // The fake Swift side: a Keychain held in memory here, and a save panel that "saves" without a real file dialog.
@@ -244,7 +245,7 @@ export default async function check(page,url){
 
   // A researcher can retain a decision about an unread, retracted paper and request a reading check.
   const outputDir=path.join(root,'data','tasks',verify,'outputs');
-  const savedOutputs=['report.md','references.bib'].map(name=>[name,readFileSync(path.join(outputDir,name))]);
+  const savedOutputs=['report.md','references.bib','evidence.csv'].map(name=>[name,readFileSync(path.join(outputDir,name))]);
   const column=reply(selectedStart).result.table.columns[0];
   await harness('table_resolve',{task_id:verify,row:'r1',column:column.id,value:'Excluded from inference after review.'});
   const develop=page.locator('#ev-ideas');
@@ -275,6 +276,47 @@ export default async function check(page,url){
   await until(async()=>await decision.inputValue()==='park'&&(await text(evidencePane)).includes(responseText),'the reopened idea brief');
   assert((await text(evidencePane)).includes('Excluded from inference after review.')&&await page.locator('#idea-notes').inputValue()==='Look for an independent comparison first.'&&calls('idea_brief_generate').length===1,'The evidence, reply or decision changed after table replacement');
   await shot('evidence-idea-brief');
+  // Carry the researcher's saved idea into a plan, then revise its stopping rule without rewriting version 1.
+  const briefId=calls('idea_brief_get').at(-1).params.brief_id;
+  const researchFiles=['evidence.json',path.join('idea-briefs',briefId+'.json')].map(name=>path.join(root,'data','tasks',verify,name));
+  const beforePlanning=researchFiles.map(file=>readFileSync(file));
+  await page.locator('#idea-plan').click({timeout:4500});
+  const baseline=page.locator('#plan-baseline'),stop=page.locator('#plan-stopping_rule');
+  await baseline.fill('Use the existing DOI-only reference check.');
+  await page.locator('#plan-save').click();
+  await until(()=>calls('experiment_plan_save').some(m=>reply(m)?.result?.plan?.draft),'the locally saved partial plan');
+  assert(!calls('experiment_plan_suggest').length,'Saving a partial plan submitted a model turn');
+  await page.locator('#plan-suggest').click();
+  await page.locator('#plan-apply').waitFor({timeout:30000});
+  assert(await baseline.inputValue()==='Use the existing DOI-only reference check.','The assistant replaced a researcher edit before review');
+  const planMessage=page.locator('#agent-stream .message.user').filter({hasText:'Draft a small experiment plan for the chosen idea.'});
+  assert(await planMessage.locator('details:not([open])').count()===1,'The planning request should keep the full evidence available in a disclosure');
+  const structuredReply=page.locator('#agent-stream .message.assistant details').filter({has:page.getByText('View experiment plan response',{exact:true})});
+  assert(await structuredReply.count()===1&&await structuredReply.getAttribute('open')===null,'Keep the structured plan reply readable on demand in the conversation');
+  await structuredReply.locator('summary').click();
+  assert((await structuredReply.innerText()).includes('blinded reviewer'),'The full assistant response should be available');
+  await structuredReply.locator('summary').click();
+  await page.locator('#plan-apply').click();
+  assert(await baseline.inputValue()==='Use the existing DOI-only reference check.','Applying suggestions replaced the researcher’s baseline');
+  const firstStop='Stop after ten paired checks or thirty minutes, whichever comes first.';
+  await stop.fill(firstStop);
+  await page.locator('#plan-freeze').click();
+  await until(()=>calls('experiment_plan_save').some(m=>reply(m)?.result?.plan?.versions?.length===1),'the first frozen version');
+  await page.getByRole('button',{name:'Revise version'}).click();
+  await stop.fill('Stop after five paired checks or fifteen minutes.');
+  await page.locator('#plan-freeze').click();
+  await until(()=>calls('experiment_plan_save').some(m=>reply(m)?.result?.plan?.versions?.length===2),'the amended version');
+  await page.locator('#plan-back').click();
+  await page.locator('#idea-plan').click();
+  const history=page.locator('#plan-history');
+  await until(async()=>(await text(history)).includes('Version 2'),'frozen versions after reopening');
+  const reopenedPlan=reply(calls('experiment_plan_get').at(-1)).result.plan;
+  assert(reopenedPlan.versions[0].fields.stopping_rule===firstStop&&reopenedPlan.versions[0].idea==='Look for an independent comparison first.'&&reopenedPlan.versions[1].fields.stopping_rule!==firstStop,'The new version changed the original protocol or idea');
+  assert(calls('experiment_plan_suggest').length===1,'Revising or reopening submitted another planning turn');
+  assert(researchFiles.every((file,i)=>readFileSync(file).equals(beforePlanning[i])),'Planning changed the original idea or evidence table');
+  await page.locator('#plan-back').scrollIntoViewIfNeeded();
+  await page.screenshot({path:path.join(SHOTS,'frozen-experiment-plan.png')});
+  await page.locator('#plan-back').click();
   await evidencePane.getByText('Challenge chosen idea',{exact:true}).click();
   await page.locator('#idea-criterion').fill('An independent replication would change this decision.');
   await page.locator('#idea-challenge').click();
@@ -330,7 +372,7 @@ export default async function check(page,url){
    const cite=page.locator('#agent-stream .card.subagent .sub-citation').first();await cite.scrollIntoViewIfNeeded();await page.screenshot({path:path.join(SHOTS,'citation-'+colorScheme+'-'+width+'.png')});}
   await page.emulateMedia({colorScheme:'light'});await page.setViewportSize({width:1280,height:1000});
   assert(!errors.length,'Page errors: '+errors.join(' | '));
-  return {checks:'real backend, fake Swift bridge (Keychain, save panel), fixture HTTP: research key and email saved write-only and never shown back, Test, Remove with confirmation; opens on Research with no Code mode control; Literature review, research scope allow/ask/off, research tool cards with source badges and https links, researcher + citation_checker team approved read-only, both running live, citation report verified/mismatch/not found/retracted, report.md and references.bib viewed, Save through the save panel, research call counts, no Review/Merge, listed under Research; Verify my references ('+vrows.join(',')+'); selected retracted Corpus paper exported with its DOI and unexamined source after declining the evidence team; corrected evidence frozen in an idea brief, explicitly generated suggestions and parked decision reopened after a replacement comparison; archive, restore and delete through the real backend with the research-runs folder removed; no secret reached the page or a URL; only source hosts over https; light/dark 320/768/1280 fit',responsiveStates:fits.length,researchUrls:urls.length};
+  return {checks:'real backend, fake Swift bridge (Keychain, save panel), fixture HTTP: research key and email saved write-only and never shown back, Test, Remove with confirmation; opens on Research with no Code mode control; Literature review, research scope allow/ask/off, research tool cards with source badges and https links, researcher + citation_checker team approved read-only, both running live, citation report verified/mismatch/not found/retracted, report.md and references.bib viewed, Save through the save panel, research call counts, no Review/Merge, listed under Research; Verify my references ('+vrows.join(',')+'); selected retracted Corpus paper exported with its DOI and unexamined source after declining the evidence team; corrected evidence frozen in an idea brief, explicitly generated suggestions and parked decision reopened after a replacement comparison; manual baseline and evidence preserved through assistant drafting, freezing and reopening two protocol versions; archive, restore and delete through the real backend with the research-runs folder removed; no secret reached the page or a URL; only source hosts over https; light/dark 320/768/1280 fit',responsiveStates:fits.length,researchUrls:urls.length};
  }catch(error){
   try{await shot('failure');}catch{}
   throw error;
