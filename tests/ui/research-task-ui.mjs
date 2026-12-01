@@ -113,6 +113,48 @@ export default async function check(page,url){
  await page.locator('#new-task').click();
  assert(await page.locator('input[name=new-preset][value=question]').isChecked()&&!(await page.locator('#propose-task').isDisabled()),'Empty new question form');
 
+ // The challenge keeps the researcher's two inputs together through drafting, approval and the actual first turn.
+ const challenge=page.getByRole('radio',{name:'Challenge my research idea',exact:true});
+ assert(await challenge.count()===1,'New research questions must offer Challenge my research idea');
+ await challenge.check();
+ const idea='An adaptive threshold reduces failed handovers.';
+ const criterion='An earlier study beats the tuned baseline at the same ping-pong rate.';
+ const ideaField=page.getByLabel('Your research idea',{exact:true});
+ const criterionField=page.getByLabel('What earlier result would make you change or drop this idea?',{exact:true});
+ const reviewScope=page.getByRole('button',{name:'Review scope',exact:true});
+ await ideaField.fill(idea);
+ await reviewScope.click();
+ assert(await criterionField.evaluate(field=>!field.validity.valid)&&(await requests(page,'scope_default')).length===0,'A challenge needs the researcher’s comparison criterion');
+ await page.getByRole('radio',{name:'Open question',exact:true}).check();
+ await reviewScope.click();
+ await page.getByRole('button',{name:'Back',exact:true}).click();
+ await challenge.check();
+ await criterionField.fill(criterion);
+ const preview=page.locator('#new-preview-text');
+ const prompt=await text(preview);
+ assert(prompt.includes(idea)&&prompt.includes(criterion)&&prompt.includes('citation checker'),'Preview is missing a researcher input or citation check');
+ assert(prompt.includes('metadata only')&&prompt.includes('overlap undetermined')&&prompt.includes('Leave that decision to me'),'The challenge must distinguish unread evidence and preserve the researcher’s decision');
+ await page.getByRole('radio',{name:'Related work',exact:true}).check();
+ assert(!(await text(preview)).includes(criterion)&&await criterionField.isHidden(),'The challenge criterion leaked into Related work');
+ await challenge.check();
+ await page.locator('[data-view=settings]').click();
+ await page.locator('#sidebar-new').click();
+ assert(await challenge.isChecked()&&await criterionField.inputValue()===criterion&&await text(preview)===prompt,'Challenge draft lost during navigation');
+ const challengeSizes=await fit(page,'idea-challenge',null,true,[320,390,1280]);
+ await ideaField.fill('a'.repeat(5900));
+ await reviewScope.click();
+ assert((await requests(page,'scope_default')).length===1,'An oversized challenge advanced to scope review');
+ await ideaField.fill(idea);
+ await reviewScope.click();
+ await page.getByRole('button',{name:'Create task',exact:true}).click();
+ await page.getByRole('button',{name:'Approve scope',exact:true}).waitFor();
+ assert(await page.locator('#agent-message').inputValue()===prompt&&await page.locator('#agent-send').isDisabled(),'Challenge did not wait for scope approval with the previewed text');
+ await page.getByRole('button',{name:'Approve scope',exact:true}).click();
+ assert((await requests(page,'agent_message')).length===0,'Approving the scope sent the challenge automatically');
+ await page.locator('#agent-send').click();
+ const sent=await requests(page,'agent_message');
+ assert(sent.length===1&&sent[0].text===prompt,'The first challenge message differed from the preview');
+
  // Replies keep their place, and each task keeps its own cards. Every task's log starts at seq 1 and every task's
  // first message is user_u1, so a node cache shared between tasks shows one task's cards in another. A restarted
  // Claude session numbered its replies from msg_1 again, so turn 4's reply must not replace turn 1's.
@@ -248,5 +290,5 @@ export default async function check(page,url){
  assert(!runningText.includes('Agent task')&&!runningText.includes('Deleted question')&&!runningText.includes('Citation checker'),'Deleted task left in Running: '+runningText);
  assert(!(await page.evaluate(()=>window.pwned)),'Script ran');
  assert(!errors.length,'Page errors: '+errors.join(' | '));
- return {checks:'opens on Research with no Code mode switch, project picker, New code task or code desk, Research entry from state.research.tasks with count, literal row text, New research question with no kind or project field, Literature review preset by keyboard and Verify my references, validation before scope_default, message preview, draft kept, scope_default {}, research scope editor without project/commands/network, source hints, agent_create with no project or kind, no project or desk request, first message waiting in the composer, research chips, scope edit sends one changed source, Back to Research, bibliography required and sent unchanged, research team read-only with no access control, citation checker and no Review, empty Research page, light/dark 320-1280 fit, a restarted session\'s colliding msg_1 kept in turns 4 and 7 and its colliding rs_2 in turn 4 under turn-scoped keys, parent and child keep their own cached cards, Back names the parent and returns to it (also through Part of and the sidebar row) with the child card where it was after the stream above it grew and focus on its Open button, sidebar marks the parent current, Esc stays, Conversation and Details only at 900, long parent title cut at 320/390/600, parent gone falls back to Research without Part of, Running now forgets a deleted task and its subagents',responsiveStates:fits.length+fitsNew.length+backFits.length};
+ return {checks:'opens on Research with no Code mode switch, project picker, New code task or code desk, Research entry from state.research.tasks with count, literal row text, New research question with no kind or project field, Literature review preset by keyboard, Verify my references, idea challenge with a required criterion and preview preserved through approval and Send, validation before scope_default, message preview, draft kept, scope_default {}, research scope editor without project/commands/network, source hints, agent_create with no project or kind, no project or desk request, first message waiting in the composer, research chips, scope edit sends one changed source, Back to Research, bibliography required and sent unchanged, research team read-only with no access control, citation checker and no Review, empty Research page, light/dark 320-1280 fit, a restarted session\'s colliding msg_1 kept in turns 4 and 7 and its colliding rs_2 in turn 4 under turn-scoped keys, parent and child keep their own cached cards, Back names the parent and returns to it (also through Part of and the sidebar row) with the child card where it was after the stream above it grew and focus on its Open button, sidebar marks the parent current, Esc stays, Conversation and Details only at 900, long parent title cut at 320/390/600, parent gone falls back to Research without Part of, Running now forgets a deleted task and its subagents',responsiveStates:fits.length+fitsNew.length+challengeSizes.length+backFits.length};
 }

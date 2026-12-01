@@ -149,6 +149,34 @@ export default async function check(page,url){
  // Esc and × close it.
  await page.keyboard.press('Escape');
  await page.waitForFunction(()=>!document.querySelector('#ev-drawer'));
+
+ // Both extractors agree on the number. A researcher can confirm it, undo, or correct it.
+ await tab.locator('#ev-filter').click();
+ const flagged=tab.locator('[data-cell="r1:sample"]');
+ await flagged.press('Enter');
+ const confirmNumber=drawer.getByRole('button',{name:'Confirm number'});
+ assert(await confirmNumber.count()===1,'A flagged number must have a confirmation action');
+ await confirmNumber.click();
+ await drawer.getByRole('button',{name:'Undo'}).waitFor();
+ assert((await requests(page,'table_resolve')).at(-1).value==='1,200','Confirm the displayed number');
+ assert(await flagged.count()===0&&await inDrawer()==='ev-undo','A confirmed number leaves Needs you and focus moves to Undo');
+ await drawer.getByRole('button',{name:'Undo'}).click();
+ await confirmNumber.waitFor();
+ assert(await word('r1:sample')==='Check'&&await inDrawer()==='ev-confirm','Undo restores the flagged number and its keyboard action');
+
+ await drawer.getByRole('button',{name:'Correct number'}).click();
+ const numberInput=drawer.getByLabel('Your value for Sample size');
+ await numberInput.fill('40');
+ await numberInput.press('Enter');
+ await drawer.getByRole('button',{name:'Undo'}).waitFor();
+ const corrected=(await requests(page,'table_resolve')).at(-1);
+ assert(corrected.row==='r1'&&corrected.column==='sample'&&corrected.value==='40','Save the researcher’s correction');
+ assert(JSON.stringify(await drawer.locator('.ev-value').allTextContents())===JSON.stringify(['1,200','1200','40']),'Both extractions are retained beside the correction');
+ await page.keyboard.press('Escape');
+ assert(await page.evaluate(()=>document.activeElement?.id)==='ev-filter','Return focus to the filter when the reviewed row is hidden');
+ await tab.locator('#ev-filter').click();
+ assert(await word('r1:sample')==='Decided'&&await text(flagged.locator('.ev-value'))==='40','The table shows the corrected number');
+
  await tab.locator('[data-cell="r2:design"]').click();await drawer.waitFor();
  assert((await text(drawer)).includes(LONG),'Full value in the drawer');
  await drawer.locator('button.ev-drawer-close').click();

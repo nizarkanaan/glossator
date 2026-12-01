@@ -47,7 +47,12 @@ A **research question** is the only kind of task: agents search scholarly source
 
 Keys and emails are your own. They are kept in this Mac's Keychain, are never shown again after you save them, and never reach agents, logs, events or git. Research calls use no tokens; each task shows, per source, the requests it sent and the answers that came from the cache, never money.
 
-**Scope.** **New research question** offers **Open question**, **Literature review**, **Related work** and **Verify my references**.
+**Starting a question.** Choose **Open question**, **Literature review**, **Related work**, **Challenge my research idea** or **Verify my references**.
+
+For **Challenge my research idea**, enter the study you propose and the earlier result that would change your mind. Preview the message, review and approve the scope, then send. The prompt asks the Orchestrator to compare the closest papers' settings, baselines and outcomes, quote the evidence it could read, and identify one next check. You can record your decision in the conversation.
+
+**Scope**
+
 - The scope has research sources only: no files, commands or network. **Edit scope** changes the sources, web search and the time limit.
 - Each source is **Allow**, **Ask** (each call waits for you) or **Off**.
 - **Open-access full text** is a separate permission for downloading free copies of papers from publishers' own sites. New research tasks have it on **Ask**; for an older task, add it in **Edit scope**.
@@ -62,8 +67,8 @@ Keys and emails are your own. They are kept in this Mac's Keychain, are never sh
 - **Evidence.** Choose columns, from presets or your own, and rows: the cited papers, or every checked paper.
   - **Fill table** asks for two extractors, one on Claude and one on Codex. Each fills the table alone, with a quote for every value.
   - The table fills the pane. Each cell shows its value and a short status word: **Agree**, **Check**, **Disagree**, **Not reported**, **Waiting** or **Decided**. The longer wording ("Agree, check the number", "Decided by you") is in the cell details. A disagreement shows both values on two lines, "Claude: x" and "Codex: y". Papers are labelled like "Zhang et al. 2022"; hover for the title. **Needs you** filters to what needs a decision.
-  - Click a cell, or press Enter on it, to open **Cell details** beside the table: the paper, the column, and each value with its quote. A disagreement adds **Use Claude's**, **Use Codex's** and **Type my own**; a decided cell shows your value with **Undo**. Esc or **×** closes it (Esc while typing your own value only stops typing).
-  - **Export CSV** saves `evidence.csv`.
+  - Click a cell or press Enter to inspect each extraction and its quote. For a flagged number, confirm the value or enter a correction. For a disagreement, choose an extractor's value or type your own. The original extractions remain visible alongside your decision. **Undo** restores the original status.
+  - **Export CSV** saves `evidence.csv` with the chosen value and its status for each field.
 - **Scope and outputs.** Status, scope and outputs.
 
 **Focus.** In the split reader (a window 1100px or wider), **Focus** on the results tab row hides the conversation and the sidebar so the results use the whole window. A narrower window has no Focus. **Exit focus** or Esc brings them back (Esc closes an open cell drawer first). If a team, a question or a scope needs you, a banner says so, with **Go to conversation**.
