@@ -130,6 +130,17 @@ class ExperimentPlanDraftingTests(unittest.TestCase):
             with self.subTest(requirement=requirement):
                 self.assertIn(requirement, instructions)
 
+    def test_provider_gets_proxy_attribution_and_comparator_checks_for_every_arm(self):
+        self.answer(json.dumps(FIELDS))
+        self.suggest()
+        self.wait()
+        instructions = self.runtime.sessions[-1].ctx.instructions.lower()
+        for requirement in ('including each reference', 'fixed or adjustable', 'descriptive reference',
+                            'verified implementation', 'neutral arm names', 'the same implementation',
+                            'only the chosen factor', 'what the proxy tests'):
+            with self.subTest(requirement=requirement):
+                self.assertIn(requirement, instructions)
+
     def test_local_open_and_protected_suggestion_do_not_edit_existing_work(self):
         initial = self.result()
         self.assertEqual(initial['suggestion'], {'status': 'idle', 'fields': None,'error': '', 'brief_revision': None})
