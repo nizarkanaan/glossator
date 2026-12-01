@@ -118,6 +118,18 @@ class ExperimentPlanDraftingTests(unittest.TestCase):
         self.assertIn('chosen idea', result['suggestion']['error'])
         self.assertIsNone(result['plan']['draft'])
 
+    def test_provider_gets_the_rules_for_a_discriminating_bounded_pilot(self):
+        self.answer(json.dumps(FIELDS))
+        self.suggest()
+        self.wait()
+        instructions = self.runtime.sessions[-1].ctx.instructions.lower()
+        for requirement in ('who decides', 'feasible actions', 'published benchmark', 'adaptation',
+                            'exogenous conditions', 'one primary prediction', 'guardrail',
+                            'matched endpoint', 'resource denominator', 'one binding limit',
+                            'never extend', 'observable feasibility', 'negative and inconclusive', 'resource cap'):
+            with self.subTest(requirement=requirement):
+                self.assertIn(requirement, instructions)
+
     def test_local_open_and_protected_suggestion_do_not_edit_existing_work(self):
         initial = self.result()
         self.assertEqual(initial['suggestion'], {'status': 'idle', 'fields': None,'error': '', 'brief_revision': None})

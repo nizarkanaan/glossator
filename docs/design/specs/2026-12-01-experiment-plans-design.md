@@ -6,11 +6,11 @@ Open **Plan experiment** on a saved research idea brief. The starting point is t
 
 | Field | Question the protocol answers |
 | --- | --- |
-| Fair baseline | Which credible alternative could win, and why is it the right comparator? |
+| Fair baseline | Which credible alternative could win? What information, actions and resource limits make the comparison fair? |
 | Comparison and controls | What is the independent unit? What changes, and what inputs, information and tuning budget do both conditions share? |
-| Prediction | What pattern favors the idea, and what outcome favors its rival? |
+| Prediction | Which directional result on the prespecified outcome favors the idea, and which result favors its rival? |
 | Measurement | Which outcome, unit and success criterion will decide the comparison? |
-| Stopping rule | When will data collection end? Which outcomes would make the pilot inconclusive or justify stopping early? |
+| Stopping rule | What fixed limit ends the pilot? Which observable feasibility failures end it early, and how are incomplete or inconclusive results reported? |
 | Data and resources | What data and permissions are available, and how much time or compute can the pilot use? |
 
 ## Draft and freeze
