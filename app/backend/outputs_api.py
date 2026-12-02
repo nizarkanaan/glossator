@@ -11,6 +11,7 @@ import re
 import experiment_plans
 import experiment_runs
 import idea_briefs
+import manuscript_audits
 import result_comparisons
 import scheduler
 import writing_packets
@@ -113,3 +114,4 @@ METHODS.update(experiment_plans.METHODS)
 METHODS.update(experiment_runs.METHODS)
 METHODS.update(result_comparisons.METHODS)
 METHODS.update(writing_packets.METHODS)
+METHODS.update(manuscript_audits.METHODS)

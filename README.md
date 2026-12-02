@@ -86,6 +86,7 @@ Then:
 - From a frozen version, export a run file to your experiment workspace. Return a completed or failed attempt to that version, with each measurement linked to its output reference.
 - **Compare prediction with results** puts a run's observations beside its frozen prediction. Record your assessment and the reason to advance, narrow, repeat or stop. Each attempt keeps its own decision history.
 - **Export writing packet** saves the reviewed idea, experiment log and evidence map together. The map connects literature findings to paper passages and measurements to their original outputs.
+- **Audit a manuscript paragraph** in the Report tab checks draft sentences against a selected writing packet. Read the recorded passage or measured output beside the sentence and inspect any change in wording, method or quantity that needs review.
 - **Scope and outputs:** the task's scope, `report.md`, `references.bib` and `evidence.csv`.
 
 **Reports and costs.** Only a finished report, with a title and a numbered References list, can become `report.md`. Research requests are counted per source, never priced.

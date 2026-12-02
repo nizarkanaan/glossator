@@ -165,12 +165,12 @@ function layoutTabs(id){
  if(split){
   // Split reader (2026-11-20-split-reader-design.md): the conversation is always beside the results.
   const info=scopeInfo(id),waiting=!!info.scope&&!Scope.approved(info);
-  if(tab==='conversation'||tab==='report'&&!report)tab=waiting?'details':report?'report':'corpus';
+  if(tab==='conversation')tab=waiting?'details':report?'report':'corpus';
  }else{
   if((tab==='corpus'||tab==='evidence')&&!root||tab==='details'&&!narrow)tab='conversation';
-  if(tab==='report'&&!report)tab='conversation';
+  if(tab==='report'&&!root)tab='conversation';
  }
- const shown={conversation:!split,report,corpus:root,evidence:root,details:split||narrow};
+ const shown={conversation:!split,report:root,corpus:root,evidence:root,details:split||narrow};
  for(const b of nav.querySelectorAll('[data-agent-tab]')){b.hidden=!shown[b.dataset.agentTab];b.setAttribute('aria-pressed',String(b.dataset.agentTab===tab));}
  nav.querySelector('[data-agent-tab=details]').textContent=split?'Scope and outputs':'Details';
  nav.hidden=Object.values(shown).filter(Boolean).length<2;
@@ -294,18 +294,22 @@ const reportOutput=id=>(Array.isArray(S.outputs(id)?.outputs)?S.outputs(id).outp
 function reportInfo(id){if(!reports.has(id))reports.set(id,{text:null,truncated:false,loading:false,error:'',key:null,rev:0,saving:false,note:'',saveError:''});return reports.get(id);}
 function reportArea(id){
  const r=reportInfo(id),o=reportOutput(id),key=JSON.stringify(o),c=corpusInfo(id);
- if(!c.data&&!c.loading&&!c.error)loadCorpus(id);
+ if(o&&!c.data&&!c.loading&&!c.error)loadCorpus(id);
  if(o&&r.key!==key&&!r.loading){r.key=key;r.loading=true;r.error='';r.rev++;
   host.request('task_output_read',{task_id:id,name:'report.md'},{manual:true}).then(x=>{if(typeof x?.text!=='string')throw Error('The report could not be read.');r.text=x.text;r.truncated=!!x.truncated;})
    .catch(e=>{r.error=e.message||'The report could not be read.';}).finally(()=>{r.loading=false;r.rev++;refresh();});}
  // Claim check (2026-11-20-claim-check-design.md): loaded when the tab opens and again after each `claims` event.
  const ev=JSON.stringify(S.claims(id));
- if(r.claimsSeen!==ev&&!r.claimsLoading){r.claimsSeen=ev;r.claimsLoading=true;host.request('task_claims',{task_id:id},{manual:true}).then(x=>{r.claims=x;}).catch(()=>{}).finally(()=>{r.claimsLoading=false;r.rev++;refresh();});}
+ if(o&&r.claimsSeen!==ev&&!r.claimsLoading){r.claimsSeen=ev;r.claimsLoading=true;host.request('task_claims',{task_id:id},{manual:true}).then(x=>{r.claims=x;}).catch(()=>{}).finally(()=>{r.claimsLoading=false;r.rev++;refresh();});}
  const busy=['queued','starting','running','waiting_lock','cancelling'].includes(status(id)?.state);
  const box=$('agent-report'),k=id+':'+r.rev+':'+c.rev+':'+busy;if(box.dataset.key===k)return;box.dataset.key=k;
- const keep=document.activeElement&&box.contains(document.activeElement)?document.activeElement.id:null;
  box.tabIndex=-1;
- window.glossatorReader.render(box,{name:'report.md',bytes:o?.bytes,text:r.text,truncated:r.truncated,corpus:c.data,loading:r.loading,error:r.error,saving:r.saving,note:r.note,saveError:r.saveError,
+ if(!r.audit)r.audit=window.glossatorManuscriptAudit.create((method,params)=>host.request(method,params,{manual:true}));
+ if(box.firstElementChild!==r.audit)box.replaceChildren(r.audit,el('div','report-reader'));
+ const body=box.lastElementChild;
+ if(!o){body.replaceChildren();el('p','muted','No report has been saved for this task.',body);return;}
+ const keep=body.contains(document.activeElement)?document.activeElement.id:null;
+ window.glossatorReader.render(body,{name:'report.md',bytes:o?.bytes,text:r.text,truncated:r.truncated,corpus:c.data,loading:r.loading,error:r.error,saving:r.saving,note:r.note,saveError:r.saveError,
   claims:r.claims,checking:r.checking,checkError:r.checkError,canCheck:!!r.text&&!busy,
   onCheck:()=>{r.checking=true;r.checkError='';r.rev++;refresh();
    host.request('claims_start',{task_id:id},{manual:true}).then(x=>{r.claims=x;const why=gate(id);if(why)throw Error(why);post(id,'Check the claims in the saved report.');})

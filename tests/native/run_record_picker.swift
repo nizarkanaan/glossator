@@ -14,6 +14,23 @@ func awaitCompletion(_ done: () -> Bool) {
 check(["experiment_run_export", "experiment_run_import", "experiment_run_list"].allSatisfy(allowedMethods.contains), "Missing run method")
 check(["experiment_result_get", "experiment_result_save"].allSatisfy(allowedMethods.contains), "Result comparison is unavailable in the native window")
 check(allowedMethods.contains("writing_packet_export"), "Writing packet export is unavailable in the native window")
+check(["manuscript_packet_open", "manuscript_paragraph_audit"].allSatisfy(allowedMethods.contains), "Missing manuscript audit methods")
+let packetRequest: [String: Any] = ["id": "packet", "method": "manuscript_packet_open", "params": [String: Any]()]
+for params in [["path": "/unselected/study.zip"], ["archive_b64": "anything"]] {
+    var bad = packetRequest; bad["params"] = params
+    delegate.openWritingPacket(bad) { _ in check(false, "Unselected packet supplied by the page") }
+    check(delegate.queued.last?["error"] is String, "Unselected packet should be rejected")
+    delegate.queued.removeAll()
+}
+delegate.openWritingPacket(packetRequest) { $0(nil) }
+check((delegate.queued.last?["result"] as? [String: Bool])?["cancelled"] == true, "Packet cancellation lost")
+delegate.queued.removeAll()
+for name in ["large.zip", "linked.zip", "valid.JSON"] {
+    delegate.openWritingPacket(packetRequest) { select in select(fixtures.appendingPathComponent(name)) }
+    awaitCompletion { !delegate.queued.isEmpty }
+    check(delegate.queued.last?["error"] is String, "Wrong packet input was accepted")
+    delegate.queued.removeAll()
+}
 for bad in [target.merging(["record_json": "{}"]) { _, v in v },
             target.merging(["path": "/unselected/record.json"]) { _, v in v },
             target.merging(["version": true]) { _, v in v },
@@ -50,10 +67,18 @@ for name in ["valid.JSON", "boundary.json"] {
     delegate.importRunRecord(request) { select in select(fixtures.appendingPathComponent(name)) }
     awaitCompletion { (try? Data(contentsOf: messages).dropFirst(previous).last) == 10 }
 }
+let previous = (try Data(contentsOf: messages)).count
+delegate.openWritingPacket(packetRequest) { select in select(fixtures.appendingPathComponent("study.ZIP")) }
+awaitCompletion { (try? Data(contentsOf: messages).dropFirst(previous).last) == 10 }
 try input.fileHandleForWriting.close()
 child.waitUntilExit(); try sink.close()
 let lines = try String(contentsOf: messages, encoding: .utf8).split(separator: "\n")
-check(lines.count == 2 && delegate.queued.isEmpty, "Expected two successful requests")
+let packetSent = try JSONSerialization.jsonObject(with: Data(lines.last!.utf8)) as! [String: Any]
+let packetParams = packetSent["params"] as! [String: String]
+let selectedBytes = try Data(contentsOf: fixtures.appendingPathComponent("study.ZIP"))
+check(packetSent["method"] as? String == "manuscript_packet_open" && packetSent["id"] as? String == "packet", "Lost packet RPC")
+check(packetParams == ["name": "study.ZIP", "archive_b64": selectedBytes.base64EncodedString()], "Incorrect packet payload or path leak")
+check(lines.count == 3 && delegate.queued.isEmpty, "Expected two successful requests")
 for (line, name) in zip(lines, ["valid.JSON", "boundary.json"]) {
     let sent = try JSONSerialization.jsonObject(with: Data(line.utf8)) as! [String: Any]
     let params = sent["params"] as! [String: Any]
