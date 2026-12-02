@@ -2,7 +2,7 @@
 const {chromium}=require('playwright');
 const path=require('path');
 const {pathToFileURL}=require('url');
-const SUITES=['task-desk-ui','agent-ui','team-card-ui','subagents-ui','providers-ui','live-ui','hardening-ui','research-settings-ui','research-cards-ui','research-task-ui','corpus-ui','display-ui','reader-ui','sidebar-ui','manage-ui','claims-ui','evidence-ui','ideas-ui','experiment-plan-ui','research-e2e-ui','simple-view-ui'];
+const SUITES=['task-desk-ui','agent-ui','team-card-ui','subagents-ui','providers-ui','live-ui','hardening-ui','research-settings-ui','research-cards-ui','research-task-ui','corpus-ui','display-ui','reader-ui','manuscript-audit-ui','sidebar-ui','manage-ui','claims-ui','evidence-ui','ideas-ui','experiment-plan-ui','research-e2e-ui','simple-view-ui'];
 (async()=>{
  const browser=await chromium.launch({headless:true,executablePath:'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'});
  try{

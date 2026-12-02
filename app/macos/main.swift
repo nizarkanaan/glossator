@@ -29,7 +29,7 @@ let allowedMethods: Set<String> = [
     "experiment_plan_get", "experiment_plan_save", "experiment_plan_suggest",
     "experiment_run_export", "experiment_run_import", "experiment_run_list",
     "experiment_result_get", "experiment_result_save",
-    "writing_packet_export",
+    "writing_packet_export", "manuscript_packet_open", "manuscript_paragraph_audit",
 ]
 
 /// Lines only Swift and the backend exchange (research/credentials.md). They never reach or come from the WebView.
@@ -111,32 +111,43 @@ enum ResearchKeychain {
     }
 }
 
-enum RunRecordReadError: String, Error {
-    case unreadable = "Choose a readable JSON run file."
-    case oversized = "Choose a run file no larger than 256 KiB."
-    case encoding = "The run file must use UTF-8 text."
+enum StudyFile: String {
+    case run = "json"
+    case packet = "zip"
+    var limit: Int { self == .run ? 256 * 1024 : 8 * 1024 * 1024 }
+}
+
+enum SelectedFileError: Error {
+    case unreadable, oversized, encoding
+
+    func message(for kind: StudyFile) -> String {
+        switch self {
+        case .unreadable: return kind == .run ? "Choose a readable JSON run file." : "Choose a readable writing packet ZIP."
+        case .oversized: return kind == .run ? "Choose a run file no larger than 256 KiB." : "Choose a writing packet no larger than 8 MiB."
+        case .encoding: return "The run file must use UTF-8 text."
+        }
+    }
 }
 
 /// Inspect and read the same descriptor. A changed file, symlink or named pipe must not bypass the size/type limits.
-func readRunRecord(_ file: URL) throws -> String {
-    guard file.isFileURL, file.pathExtension.lowercased() == "json" else { throw RunRecordReadError.unreadable }
+func readSelectedFile(_ file: URL, kind: StudyFile) throws -> Data {
+    guard file.isFileURL, file.pathExtension.lowercased() == kind.rawValue else { throw SelectedFileError.unreadable }
     let descriptor = Darwin.open(file.path, O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK)
-    guard descriptor >= 0 else { throw RunRecordReadError.unreadable }
+    guard descriptor >= 0 else { throw SelectedFileError.unreadable }
     let handle = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
     defer { try? handle.close() }
     var metadata = stat()
     guard fstat(descriptor, &metadata) == 0, metadata.st_mode & S_IFMT == S_IFREG else {
-        throw RunRecordReadError.unreadable
+        throw SelectedFileError.unreadable
     }
-    let limit = 256 * 1024
-    guard metadata.st_size <= limit else { throw RunRecordReadError.oversized }
+    let limit = kind.limit
+    guard metadata.st_size <= limit else { throw SelectedFileError.oversized }
     var bytes = Data()
     while let chunk = try handle.read(upToCount: limit + 1 - bytes.count), !chunk.isEmpty {
         bytes.append(chunk)
-        guard bytes.count <= limit else { throw RunRecordReadError.oversized }
+        guard bytes.count <= limit else { throw SelectedFileError.oversized }
     }
-    guard let text = String(data: bytes, encoding: .utf8) else { throw RunRecordReadError.encoding }
-    return text
+    return bytes
 }
 
 final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNavigationDelegate, NSWindowDelegate {
@@ -330,16 +341,37 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
         if !writeLine(message) { deliver(["id": message["id"] ?? NSNull(), "error": "Connection to local backend closed."]) }
     }
 
-    func chooseRunFile(_ finish: @escaping (URL?) -> Void) {
+    func chooseStudyFile(_ kind: StudyFile, finish: @escaping (URL?) -> Void) {
         let panel = NSOpenPanel()
-        panel.title = "Import run record"
-        panel.prompt = "Import"
-        panel.allowedContentTypes = [.json]
+        panel.title = kind == .run ? "Import run record" : "Choose a writing packet"
+        panel.prompt = kind == .run ? "Import" : "Open"
+        panel.allowedContentTypes = kind == .run ? [.json] : [.zip]
         panel.canChooseDirectories = false
         panel.canChooseFiles = true
         panel.allowsMultipleSelection = false
         panel.resolvesAliases = false
         panel.beginSheetModal(for: window) { result in finish(result == .OK ? panel.url : nil) }
+    }
+
+    func chooseRunFile(_ finish: @escaping (URL?) -> Void) { chooseStudyFile(.run, finish: finish) }
+
+    func chooseWritingPacket(_ finish: @escaping (URL?) -> Void) { chooseStudyFile(.packet, finish: finish) }
+
+    func sendSelectedFile(id: Any, method: String, kind: StudyFile, chooseFile: (@escaping (URL?) -> Void) -> Void,
+                          parameters: @escaping (URL, Data) throws -> [String: Any]) {
+        chooseFile { file in
+            guard let file else { self.deliver(["id": id, "result": ["cancelled": true]]); return }
+            DispatchQueue.global(qos: .userInitiated).async {
+                do {
+                    let bytes = try readSelectedFile(file, kind: kind)
+                    let params = try parameters(file, bytes)
+                    DispatchQueue.main.async { self.send(["id": id, "method": method, "params": params]) }
+                } catch {
+                    let message = (error as? SelectedFileError ?? .unreadable).message(for: kind)
+                    DispatchQueue.main.async { self.deliver(["id": id, "error": message]) }
+                }
+            }
+        }
     }
 
     func importRunRecord(_ request: [String: Any], chooseFile: (@escaping (URL?) -> Void) -> Void) {
@@ -352,18 +384,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
               let version = number as? Int, version > 0 else {
             deliver(["id": id, "error": "Choose a frozen protocol version to import a run."]); return
         }
-        chooseFile { file in
-            guard let file else { self.deliver(["id": id, "result": ["cancelled": true]]); return }
-            DispatchQueue.global(qos: .userInitiated).async {
-                do {
-                    let text = try readRunRecord(file)
-                    let params: [String: Any] = ["task_id": task, "brief_id": brief, "version": version, "record_json": text]
-                    DispatchQueue.main.async { self.send(["id": id, "method": "experiment_run_import", "params": params]) }
-                } catch {
-                    let message = (error as? RunRecordReadError ?? .unreadable).rawValue
-                    DispatchQueue.main.async { self.deliver(["id": id, "error": message]) }
-                }
-            }
+        sendSelectedFile(id: id, method: "experiment_run_import", kind: .run, chooseFile: chooseFile) { _, bytes in
+            guard let text = String(data: bytes, encoding: .utf8) else { throw SelectedFileError.encoding }
+            return ["task_id": task, "brief_id": brief, "version": version, "record_json": text]
+        }
+    }
+
+    func openWritingPacket(_ request: [String: Any], chooseFile: (@escaping (URL?) -> Void) -> Void) {
+        let id = request["id"] ?? NSNull()
+        guard let target = request["params"] as? [String: Any], target.isEmpty else {
+            deliver(["id": id, "error": "Choose a writing packet from the file picker."]); return
+        }
+        sendSelectedFile(id: id, method: "manuscript_packet_open", kind: .packet, chooseFile: chooseFile) { file, bytes in
+            return ["name": file.lastPathComponent, "archive_b64": bytes.base64EncodedString()]
         }
     }
 
@@ -378,6 +411,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
         }
         if method == "experiment_run_import" {
             importRunRecord(request, chooseFile: chooseRunFile)
+            return
+        }
+        if method == "manuscript_packet_open" {
+            openWritingPacket(request, chooseFile: chooseWritingPacket)
             return
         }
         // Forward only id, method and params, so the WebView can never add other fields to a backend line.

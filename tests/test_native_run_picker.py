@@ -22,6 +22,11 @@ class NativeRunPickerTests(unittest.TestCase):
         self.assertLess(guard, picker)
         self.assertRegex(handler[picker:forward], r'importRunRecord\(request, chooseFile: chooseRunFile\)\s+return')
 
+    def test_writing_packet_is_intercepted_before_generic_forwarding(self):
+        source = (ROOT / 'app/macos/main.swift').read_text()
+        handler = source.split('    func userContentController(', 1)[1].split('    func webView(', 1)[0]
+        self.assertIn('if method == "manuscript_packet_open"', handler.split('send(["id": request["id"]')[0])
+
     def test_user_selection_is_bounded_and_only_record_contents_reach_the_backend(self):
         with tempfile.TemporaryDirectory() as tmp:
             folder = Path(tmp)
@@ -33,6 +38,10 @@ class NativeRunPickerTests(unittest.TestCase):
             (folder / 'linked.json').symlink_to(folder / 'valid.JSON')
             (folder / 'directory.json').mkdir()
             os.mkfifo(folder / 'pipe.json')
+            (folder / 'study.ZIP').write_bytes(b'PK\x03\x04\x00\xff')
+            (folder / 'linked.zip').symlink_to(folder / 'study.ZIP')
+            with (folder / 'large.zip').open('wb') as stream:
+                stream.truncate(8 * 1024 * 1024 + 1)
             source = (ROOT / 'app/macos/main.swift').read_text()
             # Exercise the real AppDelegate with a fixture selection callback and no running application.
             before_app, bootstrap, _ = source.partition('\nlet app = NSApplication.shared\n')

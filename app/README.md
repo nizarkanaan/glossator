@@ -60,6 +60,7 @@ For **Challenge my research idea**, enter the study you propose and the earlier 
 
 **The split reader.** In a window 1100px or wider, a research task shows the conversation on the left and the results on the right. Drag the divider, or use its arrow keys, to resize them; double-click it to reset.
 - **Report.** `report.md` at reading width.
+  - **Audit a manuscript paragraph** is available even before the task has a report. Choose a writing packet ZIP and paste draft text. Each finding displays a reason and any matching paper passage or output reference. You can edit and recheck the paragraph using the same ZIP. [Paragraph audit](../docs/design/specs/2026-12-01-manuscript-paragraph-audit-design.md)
   - Each `[n]` links to its reference, and each reference shows the citation checker's verdict: Verified, Retracted, Not verified, Not checked, or Not found by the agents (possibly cited from memory).
   - **Check claims** splits the report into cited sentences and asks the Orchestrator for an independent checker on the other provider. The checker judges each sentence against the cited paper's abstract and, when an open-access copy exists, its most relevant passages: Supported, Partly, Not supported or Can't tell.
   - Each verdict carries a reason and a quote, and the quote must appear in the source. Citations take their verdict's colour, and **Claims to look at** lists the problems first.

@@ -34,7 +34,7 @@ export default async function check(page,url){
  const keychain=new Map(),bridge=[],saves=[],toPage=[],received=[];
  const lab=path.join(root,'notebook-workspace');
  mkdirSync(lab);
- let chosenRunFile=null;
+ let chosenRunFile=null,chosenWritingPacket=null;
  let chain=Promise.resolve(),buffer='';
  const swift=m=>{
   bridge.push({type:m.type,op:m.op,account:m.account});
@@ -72,6 +72,9 @@ export default async function check(page,url){
     assert(Object.keys(message.params).sort().join(',')==='brief_id,task_id,version','The page should request only a frozen version from the native picker');
     assert(chosenRunFile,'This test must select an actual run file');
     write({...message,params:{...message.params,record_json:readFileSync(chosenRunFile,'utf8')}});
+   }else if(message.method==='manuscript_packet_open'){
+    assert(Object.keys(message.params).length===0&&chosenWritingPacket,'Packet selection must come from the native picker');
+    write({...message,params:{archive_b64:readFileSync(chosenWritingPacket).toString('base64'),name:path.basename(chosenWritingPacket)}});
    }else write(message);
   });
   await page.addInitScript(()=>{window.webkit={messageHandlers:{glossator:{postMessage:m=>window.glossatorE2EPost(m)}}};});
@@ -421,6 +424,24 @@ export default async function check(page,url){
   await until(()=>events('message',verify).some(e=>e.data.text==='The independent comparison still needs checking.'),'the challenge result');
   await until(()=>events('status',verify).at(-1)?.data.state==='idle','the finished challenge');
   for(const [name,bytes] of savedOutputs)assert(readFileSync(path.join(outputDir,name)).equals(bytes),'The idea workflow replaced '+name);
+
+  // Use the ZIP exported above as an author would. Editing the paragraph reuses that selection.
+  chosenWritingPacket=archive;
+  await page.locator('[data-agent-tab=report]').click();
+  const auditArea=page.locator('#agent-report');
+  await auditArea.getByText('Audit a manuscript paragraph',{exact:true}).first().click({timeout:3000});
+  await auditArea.getByRole('button',{name:'Choose writing packet'}).click();
+  const draft=auditArea.getByLabel('Manuscript paragraph',{exact:true});
+  await draft.fill('Flagged references: 1 references [M1].');
+  const checkParagraph=auditArea.getByRole('button',{name:'Audit paragraph',exact:true});
+  await checkParagraph.click();
+  await until(()=>calls('manuscript_paragraph_audit').some(m=>reply(m)?.result?.claims?.length),'the first manuscript audit');
+  const firstClaim=reply(calls('manuscript_paragraph_audit').at(-1)).result.claims[0];
+  assert(firstClaim.sources.some(source=>source.ref==='M1'&&source.locator.includes('observations.csv')),'The paragraph lost its measurement and output.');
+  await draft.fill('The intervention tripled survival in a randomized trial [M1].');
+  await checkParagraph.click();
+  await until(()=>calls('manuscript_paragraph_audit').length===2&&reply(calls('manuscript_paragraph_audit').at(-1))?.result,'the edited manuscript audit');
+  assert(reply(calls('manuscript_paragraph_audit').at(-1)).result.claims[0].status==='needs_review'&&calls('manuscript_packet_open').length===1,'An unrelated trial must need review with the same selected packet.');
 
   // 4. Archive, Restore and Delete through the real backend --------------------------------------------------------
   const side=page.locator('#sidebar-tasks'),menu=page.locator('.task-menu'),dialog=page.locator('#delete-dialog');

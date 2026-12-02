@@ -631,3 +631,18 @@ body:has(#agent-view.focus:not([hidden])) .shell>aside{display:none}
 .result-pair ul{margin:6px 0;padding-left:18px}
 .result-review{margin:6px 0;padding:6px 0;border-top:1px solid var(--line)}
 .result-form{margin:10px 0}
+
+.manuscript-audit{border-bottom:1px solid var(--line);padding-bottom:12px;overflow-wrap:anywhere}
+.manuscript-audit summary{cursor:pointer;font-weight:600}
+.audit-form{display:grid;gap:10px;margin-top:12px;min-width:0}
+.audit-form>p,.audit-claim p{margin:0}
+.audit-form>label{font-weight:600}
+.audit-form>textarea{width:100%;min-width:0}
+.audit-form>button{justify-self:start}
+.audit-form .actions{justify-content:flex-start;align-items:center}
+.audit-results{display:grid;gap:12px}
+.audit-claim{border-top:1px solid var(--line);padding-top:10px;min-width:0}
+.audit-claim h4{color:var(--accent);margin:0 0 6px}
+.audit-claim[data-status=needs_review] h4{color:var(--warn)}
+.audit-sentence,.audit-source-text{white-space:pre-wrap}
+.audit-claim ul{margin:8px 0 0;padding-left:18px}
