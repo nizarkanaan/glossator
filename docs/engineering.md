@@ -83,6 +83,7 @@ Plan: `docs/design/plans/2026-11-19-research-workspace.md`; contracts: `docs/des
 | `app/backend/idea_briefs.py`, `app/ui/ideas.js` | Task-local idea briefs, their link to the generation turn, and the researcher's editable decision |
 | `app/backend/experiment_plans.py`, `app/backend/experiment_plan_drafting.py` | A chosen idea’s working protocol and frozen versions, and the separate assistant drafting attempt |
 | `app/backend/experiment_runs.py` | Frozen protocol handoff files and immutable, task-local records returned from external experiments |
+| `app/backend/result_comparisons.py` | A researcher's dated assessments and decisions for each imported attempt, bound to its frozen version |
 | `app/backend/research/credentials.py`, `app/backend/research_api.py` | Keychain-backed keys and emails, and the Research sources settings methods |
 
 Dependency rules:

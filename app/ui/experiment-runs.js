@@ -1,8 +1,9 @@
 /* File exchange and imported attempts for one idea brief, grouped by frozen protocol version. */
 (()=>{
-function create({add,button,request,work}){
+function create({add,button,request,work,changed}){
  const history=new Map();
  let feedback=null;
+ const comparisons=window.glossatorResultComparison.create({add,button,request,work,changed,measurements});
 
  function runAction(name,version,action,onSuccess){
   feedback=null;
@@ -14,11 +15,23 @@ function create({add,button,request,work}){
   });
  }
 
- function runRecord(parent,run){
+ function measurements(parent,items){
+  const list=add(parent,'ul',null,'run-measurements');
+  for(const metric of items){
+   const item=add(list,'li');
+   add(item,'strong',metric.name);item.append(' · '+metric.value+(metric.unit?' '+metric.unit:''));
+   add(item,'span','Output · '+metric.output,'footnote');
+  }
+ }
+
+ function runRecord(parent,run,briefId,version,busy){
   const article=add(parent,'article',null,'plan-run');
   add(article,'h5',run.status==='completed'?'Completed run':'Failed run');
-  add(article,'p',run.summary,'idea-text');
-  const details=add(article,'dl',null,'plan-values');
+  const comparing=comparisons.render(article,{brief_id:briefId,version,run_id:run.id},busy);
+  const provenance=comparing?add(article,'details'):article;
+  if(comparing)add(provenance,'summary','Run details');
+  else add(article,'p',run.summary,'idea-text');
+  const details=add(provenance,'dl',null,'plan-values');
   function field(label,value){
    add(details,'dt',label);return add(details,'dd',value,'idea-text');
   }
@@ -30,14 +43,7 @@ function create({add,button,request,work}){
   if(run.data)field('Data',run.data);
   if(run.code)field('Code',run.code);
   if(run.settings)field('Settings',run.settings);
-  if(run.measurements.length){
-   const measurements=add(field('Measurements'),'ul');
-   for(const metric of run.measurements){
-    const item=add(measurements,'li');
-    add(item,'strong',metric.name);item.append(' · '+metric.value+(metric.unit?' '+metric.unit:''));
-    add(item,'span','Output · '+metric.output,'footnote');
-   }
-  }
+  if(!comparing&&run.measurements.length)measurements(field('Measurements'),run.measurements);
   if(run.outputs.length){
    const outputs=add(field('Outputs'),'ul');
    for(const output of run.outputs)add(outputs,'li',output);
@@ -86,7 +92,7 @@ function create({add,button,request,work}){
   const runs=history.get(version);
   if(!runs)return;
   if(!runs.length)add(records,'p','No imported runs for this version.','footnote');
-  for(const run of runs)runRecord(records,run);
+  for(const run of runs)runRecord(records,run,briefId,version,busy);
  }
  return {render};
 }

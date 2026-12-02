@@ -84,6 +84,7 @@ Then:
 - **Develop research ideas** opens from Evidence. Save a question with up to four comparison cells, ask the Orchestrator for competing hypotheses, and record the idea you want to advance, narrow, park or stop. Reopen the brief after changing the table.
 - **Plan experiment** opens from a saved idea brief. Write the smallest fair test, review an optional assistant draft, and freeze a version with its prediction and stopping rule. You can reopen it or save a revision before you run the study.
 - From a frozen version, export a run file to your experiment workspace. Return a completed or failed attempt to that version, with each measurement linked to its output reference.
+- **Compare prediction with results** puts a run's observations beside its frozen prediction. Record your assessment and the reason to advance, narrow, repeat or stop. Each attempt keeps its own decision history.
 - **Scope and outputs:** the task's scope, `report.md`, `references.bib` and `evidence.csv`.
 
 **Reports and costs.** Only a finished report, with a title and a numbered References list, can become `report.md`. Research requests are counted per source, never priced.

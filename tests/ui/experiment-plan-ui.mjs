@@ -27,7 +27,7 @@ async function open(page,url,fixture={}){
   const bridge=window.webkit.messageHandlers.glossator;
   const post=bridge.postMessage.bind(bridge);
   bridge.postMessage=r=>{
-   if(!r.method.startsWith('experiment_plan_')&&!r.method.startsWith('experiment_run_')&&!['idea_briefs','idea_brief_get'].includes(r.method))return post(r);
+   if(!r.method.startsWith('experiment_plan_')&&!r.method.startsWith('experiment_run_')&&!r.method.startsWith('experiment_result_')&&!['idea_briefs','idea_brief_get'].includes(r.method))return post(r);
    const p=r.params;f.requests.push(structuredClone(r));let result;
    const fail=reason=>queueMicrotask(()=>f.fail(r,reason));
    if(f.failNext[r.method]){const message=f.failNext[r.method];delete f.failNext[r.method];return fail(message);}
@@ -44,6 +44,18 @@ async function open(page,url,fixture={}){
      if(!duplicate)runs.push(run);
      result={run,duplicate};
     }
+   }
+   if(r.method.startsWith('experiment_result_')){
+    const version=f.plan.versions.find(v=>v.number===p.version);
+    const run=f.runs?.[p.version]?.find(entry=>entry.id===p.run_id);
+    if(!run||!version||p.task_id!=='r1'||p.brief_id!==f.savedBrief.id)return fail('Unknown run.');
+    f.resultReviews??={};const reviews=f.resultReviews[p.run_id]??=[];
+    if(r.method==='experiment_result_save'){
+     if(p.revision!==reviews.length)return fail('A newer review was saved. Reload before saving.');
+     const {assessment,decision,reason,uncertainty,deviations}=p;
+     reviews.push({revision:p.revision+1,created_at:'2026-12-01T16:00:00Z',assessment,decision,reason,uncertainty,deviations});
+    }
+    result={protocol:{...version,version:p.version},run,reviews};
    }
    if(r.method==='experiment_plan_get')result={plan:f.plan,suggestion:f.suggestion};
    if(r.method==='experiment_plan_suggest'){
@@ -196,6 +208,53 @@ export default async function check(page,url){
  await secondVersion.locator('#run-history-2').getByText(/no imported runs/i).waitFor();
  await page.setViewportSize({width:320,height:850});
  assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'Imported run records must fit a 320px screen');
+ const completedCard=firstVersion.locator('.plan-run').filter({has:page.getByRole('heading',{name:'Completed run',exact:true})});
+ const failedCard=firstVersion.locator('.plan-run').filter({has:page.getByRole('heading',{name:'Failed run',exact:true})});
+ const compare=completedCard.getByRole('button',{name:'Compare prediction with results',exact:true});
+ assert(await compare.count()===1,'Each imported run must offer Compare prediction with results');
+ await compare.click();
+ const comparison=completedCard.locator('.result-comparison');
+ await comparison.getByText(fields.prediction,{exact:true}).waitFor();
+ assert((await comparison.innerText()).includes(fields.stopping_rule)&&(await comparison.innerText()).includes(fields.measurement),'Compare against the frozen prediction, criterion and stopping rule');
+ assert((await comparison.innerText()).includes(completed.summary)&&(await comparison.innerText()).includes('0 patients')&&
+  (await comparison.innerText()).includes(completed.measurements[0].output),'Keep the exact measured zero, unit and output reference beside the prediction');
+ const assessment=comparison.getByLabel('Assessment',{exact:true}),decision=comparison.getByLabel('Decision',{exact:true});
+ const reason=comparison.getByLabel('Reason',{exact:true}),saveReview=comparison.getByRole('button',{name:'Save review',exact:true});
+ assert(await assessment.inputValue()===''&&await decision.inputValue()===''&&await saveReview.isDisabled(),'Only the researcher interprets the result and chooses the decision');
+ await assessment.selectOption('mixed');await decision.selectOption('narrow');await reason.fill('This null estimate only addresses winter.');
+ await comparison.getByLabel('Uncertainty (optional)').fill('One small cohort.');
+ await comparison.getByLabel('Protocol deviations (optional)').fill('The last clinic withdrew.');
+ await failedCard.getByRole('button',{name:'Compare prediction with results'}).click();
+ const failedPanel=failedCard.locator('.result-comparison');
+ await failedPanel.getByText(/no measurements/i).waitFor();
+ assert((await failedPanel.innerText()).includes(failed.summary)&&(await failedPanel.innerText()).includes(failed.outputs[0])&&
+  !await failedPanel.locator('img,a').count(),'A failed attempt shows its diagnostic and inert output references');
+ assert(await failedPanel.getByLabel('Assessment',{exact:true}).inputValue()===''&&await failedPanel.getByLabel('Reason',{exact:true}).inputValue()==='','A failed run starts with its own blank interpretation');
+ await compare.click();await reason.waitFor();
+ assert(await reason.inputValue()==='This null estimate only addresses winter.','Return to the correct run with its local edits');
+ await saveReview.click();const savedReviews=comparison.locator('.result-reviews');
+ await savedReviews.getByText('This null estimate only addresses winter.',{exact:true}).waitFor();
+ const reviewed=(await requests(page,'experiment_result_save')).at(-1);
+ assert(reviewed.run_id===completed.id&&reviewed.task_id==='r1'&&reviewed.brief_id==='b1'&&reviewed.version===1&&reviewed.revision===0&&
+  reviewed.assessment==='mixed'&&reviewed.decision==='narrow'&&reviewed.uncertainty==='One small cohort.'&&reviewed.deviations==='The last clinic withdrew.','Review binds to the imported run and frozen version with researcher-authored fields');
+ assert(await saveReview.isDisabled(),'A saved review should not be submitted again without edits');
+ await reason.fill('Request more data before advancing.');
+ await page.evaluate(id=>{const reviews=window.rFixture.resultReviews[id];reviews.push({...reviews[0],reason:'New information from another window.',revision:2});},completed.id);
+ await saveReview.click();await comparison.getByRole('alert').waitFor();
+ assert(await reason.inputValue()==='Request more data before advancing.','A stale review save discarded the researcher’s edits');
+ await comparison.getByRole('button',{name:'Reload saved reviews'}).click();
+ await savedReviews.getByText('New information from another window.',{exact:true}).waitFor();
+ assert(await saveReview.isDisabled()&&await reason.inputValue()==='Request more data before advancing.','Refreshing newer reviews must not silently rebase a decision');
+ await comparison.getByRole('button',{name:'Keep my review edits'}).click();await saveReview.click();
+ await savedReviews.getByText('Request more data before advancing.',{exact:true}).waitFor();
+ assert((await requests(page,'experiment_result_save')).at(-1).revision===2,'A revised decision records its reviewed base');
+ await savedReviews.locator('summary').filter({hasText:'Review 1 ·'}).click();
+ await savedReviews.getByText('This null estimate only addresses winter.',{exact:true}).waitFor();
+ const columns=comparison.locator('.result-pair > section');
+ const narrowBoxes=await columns.evaluateAll(nodes=>nodes.map(node=>node.getBoundingClientRect().toJSON()));
+ assert(narrowBoxes.length===2&&narrowBoxes[0].bottom<=narrowBoxes[1].top&&narrowBoxes.every(box=>box.width>=200&&box.left>=0&&box.right<=320),'Prediction and observations must stack within the 320px viewport');
+ assert(await baseline.inputValue()==='A baseline still being edited.','Reviewing results discarded unrelated plan edits');
+ assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'Comparison fits the 320px viewport');
  assert(!errors.length,'Uncaught plan editor errors: '+errors.join(', '));
- return {checks:'local draft and freeze, chosen idea snapshots, assistant preview and controlled adoption, concurrent edits, immutable history after restart, version-bound run export and import, cancelled and duplicate imports, failed and completed run history',minimumWidth:320};
+ return {checks:'local draft and freeze, chosen idea snapshots, assistant preview and controlled adoption, concurrent edits, immutable history after restart, version-bound run export and import, cancelled and duplicate imports, failed and completed run history, prediction against output-linked results and versioned researcher decisions',minimumWidth:320};
 }
