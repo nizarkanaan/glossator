@@ -1,0 +1,95 @@
+"""Portable writing materials trace extractions and measurements to their recorded sources."""
+import copy
+import json
+from pathlib import Path
+import sys
+import unittest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'app/backend'))
+
+from research.writing_packet import packet_files
+
+
+class WritingPacketFormatTests(unittest.TestCase):
+    def setUp(self):
+        self.protocol = dict(task_id='task', brief_id='brief', version=2, brief_revision=3,
+                             created_at='2026-12-01T12:10:00Z', idea='Test warmed and cold caches.',
+                             fields=dict(baseline='Cold cache', comparison='Use the same queries.',
+                                         prediction='Warming reduces latency.', measurement='Median delay',
+                                         stopping_rule='Stop after 20 queries.', resources='One CPU-hour'))
+        self.cells = [dict(ref='E1', title='Query latency', year=2021, paper_id='doi:10.5/example',
+                           corpus_id='paper-key', column='Median latency', source_type='abstract', status='resolved',
+                           retraction='unknown', current_retraction='not flagged by source', resolved='12 ms',
+                           values=[dict(provider='first', value='11 ms', quote='Latency dropped to 11 ms.'),
+                                   dict(provider='second', value='9 ms', quote='The minimum was 9 ms.')],
+                           bibtex_key='glossator1', sources=['crossref'], found=[dict(query='Private discovery query')])]
+        self.run = dict(id='run-2', status='completed', summary='Paired measurements finished.',
+                        data='Queries v2', code='Notebook v1', settings='20 matched pairs',
+                        imported_at='2026-12-01T15:00:00Z', outputs=['metrics.csv#row=A', 'metrics.csv#row=B'],
+                        measurements=[dict(name='Median change', value='0.0000', unit='ms', output='metrics.csv#row=A'),
+                                      dict(name='Cache misses', value=0, unit='', output='metrics.csv#row=B')])
+        self.review = dict(revision=2, assessment='not_supported', decision='repeat',
+                           reason='The predicted improvement was absent.', uncertainty='Wide dispersion.',
+                           deviations='One machine was replaced.', created_at='2026-12-01T16:00:00Z')
+        self.bib = '@misc{glossator1, title={Query latency}}\n'
+
+    def packet(self):
+        return packet_files('When does warming help?', self.cells, self.protocol, self.run, self.review, self.bib)
+
+    def test_literature_records_separate_the_correction_from_both_source_passages(self):
+        packet = self.packet()
+        self.assertEqual(set(packet), {'idea_sparse.md', 'experimental_log.md', 'evidence-map.json', 'references.bib'})
+        ledger = json.loads(packet['evidence-map.json'])
+        self.assertEqual(ledger['schema'], 'glossator.writing-packet.v1')
+        self.assertEqual(ledger['literature'][0]['resolved'], '12 ms')
+        self.assertEqual(ledger['literature'][0]['values'], self.cells[0]['values'])
+        self.assertEqual(ledger['literature'][0]['paper_id'], 'doi:10.5/example')
+        self.assertEqual(ledger['literature'][0]['bibtex_key'], 'glossator1')
+        self.assertEqual(ledger['literature'][0]['sources'], ['crossref'])
+        self.assertNotIn('Private discovery query', ''.join(packet.values()))
+        self.assertEqual(packet['references.bib'], self.bib)
+        idea = packet['idea_sparse.md']
+        for value in ('E1', '12 ms', 'Latency dropped to 11 ms.', 'The minimum was 9 ms.',
+                      'doi:10.5/example', 'glossator1', 'evidence-map.json', self.protocol['idea']):
+            self.assertIn(value, idea)
+
+    def test_numerical_results_keep_their_type_and_exact_row_and_review(self):
+        originals = copy.deepcopy((self.protocol, self.run, self.review))
+        packet = self.packet()
+        ledger = json.loads(packet['evidence-map.json'])
+        self.assertEqual(ledger['protocol'], self.protocol)
+        self.assertEqual(ledger['review'], self.review)
+        measurements = ledger['run']['measurements']
+        self.assertEqual(measurements, [dict(self.run['measurements'][0], ref='M1'),
+                                        dict(self.run['measurements'][1], ref='M2')])
+        self.assertEqual((self.protocol, self.run, self.review), originals)
+        log = packet['experimental_log.md']
+        first, second = log.split('### M1')[1].split('### M2')
+        for value in ('Median change', '0.0000', 'ms', 'metrics.csv#row=A'):
+            self.assertIn(value, first)
+        self.assertIn('metrics.csv#row=B', second)
+        for value in ('run-2', 'Stop after 20 queries.', 'The predicted improvement was absent.',
+                      'One machine was replaced.', 'Wide dispersion.', 'evidence-map.json'):
+            self.assertIn(value, log)
+
+    def test_failed_run_missing_passages_and_retraction_are_explicit(self):
+        self.cells[0].update(current_retraction='retracted', bibtex_key=None, resolved=None,
+                             values=[dict(provider='first', value='Not reported', quote=None)])
+        self.bib = ''
+        self.run.update(status='failed', measurements=[], outputs=['failure.log'])
+        packet = self.packet()
+        self.assertNotIn('references.bib', packet)
+        self.assertIn('retracted', packet['idea_sparse.md'])
+        self.assertIn('No source passage', packet['idea_sparse.md'])
+        self.assertIn('No verified bibliography entry', packet['idea_sparse.md'])
+        self.assertIn('No measurements', packet['experimental_log.md'])
+        self.assertIn('failure.log', packet['experimental_log.md'])
+
+    def test_arbitrary_markdown_in_source_text_stays_literal(self):
+        specimen = 'Quoted text\r\n\r\n```\n![figure](https://example.invalid/img)\n</pre><img src=x>\n~~~'
+        self.cells[0]['values'][0]['quote'] = specimen
+        packet = self.packet()
+        self.assertEqual(json.loads(packet['evidence-map.json'])['literature'][0]['values'][0]['quote'], specimen)
+        for line in ('```', '![figure](https://example.invalid/img)', '</pre><img src=x>', '~~~'):
+            self.assertIn('\n    ' + line + '\n', packet['idea_sparse.md'])
+            self.assertNotIn('\n' + line + '\n', packet['idea_sparse.md'])

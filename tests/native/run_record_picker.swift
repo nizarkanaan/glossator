@@ -13,6 +13,7 @@ func awaitCompletion(_ done: () -> Bool) {
 }
 check(["experiment_run_export", "experiment_run_import", "experiment_run_list"].allSatisfy(allowedMethods.contains), "Missing run method")
 check(["experiment_result_get", "experiment_result_save"].allSatisfy(allowedMethods.contains), "Result comparison is unavailable in the native window")
+check(allowedMethods.contains("writing_packet_export"), "Writing packet export is unavailable in the native window")
 for bad in [target.merging(["record_json": "{}"]) { _, v in v },
             target.merging(["path": "/unselected/record.json"]) { _, v in v },
             target.merging(["version": true]) { _, v in v },

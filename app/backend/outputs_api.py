@@ -13,6 +13,7 @@ import experiment_runs
 import idea_briefs
 import result_comparisons
 import scheduler
+import writing_packets
 
 NAMES = dict(scheduler.OUTPUT_NAMES)
 MAX_READ_BYTES = 1024 * 1024  # task_output_read returns at most 1 MiB of text (research/tasks.md).
@@ -111,3 +112,4 @@ METHODS.update(idea_briefs.METHODS)
 METHODS.update(experiment_plans.METHODS)
 METHODS.update(experiment_runs.METHODS)
 METHODS.update(result_comparisons.METHODS)
+METHODS.update(writing_packets.METHODS)
