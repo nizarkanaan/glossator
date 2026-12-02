@@ -380,6 +380,28 @@ export default async function check(page,url){
    pane.scrollTop+=section.getBoundingClientRect().top-pane.querySelector('.results-head').getBoundingClientRect().bottom-8;
   });
   await page.screenshot({path:path.join(SHOTS,'experiment-run-history.png')});
+  // Reconcile one attempt with the version it actually ran; a failed sibling retains its own history.
+  const completedRow=recorded.locator('.plan-run').filter({hasText:success.packet.run.id});
+  await completedRow.getByRole('button',{name:'Compare prediction with results'}).click({timeout:3000});
+  const comparison=completedRow.locator('.result-comparison');
+  await until(async()=>(await text(comparison)).includes(success.packet.protocol.fields.prediction),'the frozen prediction for the completed attempt');
+  const visible=await comparison.innerText();
+  assert(visible.includes(success.packet.protocol.fields.stopping_rule)&&visible.includes('Flagged references')&&visible.includes('observations.csv'),'The comparison lost the frozen stop or the measured output');
+  await comparison.getByLabel('Assessment',{exact:true}).selectOption('inconclusive');
+  await comparison.getByLabel('Decision',{exact:true}).selectOption('repeat');
+  const reason='Two observations cannot resolve the predicted difference.';
+  await comparison.getByLabel('Reason',{exact:true}).fill(reason);
+  await comparison.getByLabel('Protocol deviations (optional)',{exact:true}).fill('Only two checks finished.');
+  await comparison.getByRole('button',{name:'Save review'}).click();
+  await until(async()=>(await text(comparison.locator('.result-reviews'))).includes(reason),'the saved researcher review');
+  await completedRow.getByRole('button',{name:'Hide comparison'}).click();
+  await page.locator('#plan-back').click();await page.locator('#idea-plan').click();
+  await page.locator('#run-list-'+version).click();
+  await completedRow.getByRole('button',{name:'Compare prediction with results'}).click();
+  await until(async()=>(await text(comparison.locator('.result-reviews'))).includes('Only two checks finished.'),'the reopened decision and deviation');
+  const independent=await harness('experiment_result_get',{task_id:verify,brief_id:briefId,version,run_id:failed.packet.run.id});
+  assert(independent.reviews.length===0,'A review for the completed run appeared on its failed sibling.');
+  assert(readFileSync(planPath).equals(frozenBytes)&&researchFiles.every((file,i)=>readFileSync(file).equals(beforePlanning[i])),'Reviewing a result changed its protocol, brief or evidence.');
   await page.locator('#plan-back').click();
   await evidencePane.getByText('Challenge chosen idea',{exact:true}).click();
   await page.locator('#idea-criterion').fill('An independent replication would change this decision.');

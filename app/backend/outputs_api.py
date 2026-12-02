@@ -11,6 +11,7 @@ import re
 import experiment_plans
 import experiment_runs
 import idea_briefs
+import result_comparisons
 import scheduler
 
 NAMES = dict(scheduler.OUTPUT_NAMES)
@@ -109,3 +110,4 @@ METHODS = {'table_start': table_start, 'task_table': task_table, 'table_resolve'
 METHODS.update(idea_briefs.METHODS)
 METHODS.update(experiment_plans.METHODS)
 METHODS.update(experiment_runs.METHODS)
+METHODS.update(result_comparisons.METHODS)

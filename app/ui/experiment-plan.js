@@ -15,7 +15,7 @@ function create({add,button,evidenceEntry,request,work,changed,reload,notify}){
  let plan=null,suggestion=null,values=copy(),base=copy(),editing=false,idea='',conflict=false;
  let evidenceOpen=false,remoteOpen=false,rebased=false;
  const expanded=new Set();
- const runs=window.glossatorExperimentRuns.create({add,button,request,work});
+ const runs=window.glossatorExperimentRuns.create({add,button,request,work,changed});
  function adopt(incoming,b){
   const draft=incoming.draft;
   values=copy(draft?.fields);base=copy(values);

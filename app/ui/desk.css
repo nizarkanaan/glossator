@@ -621,4 +621,13 @@ body:has(#agent-view.focus:not([hidden])) .shell>aside{display:none}
 .version-runs .actions{justify-content:flex-start}
 .plan-run{margin-top:12px;border-top:1px solid var(--line);padding-top:12px}
 .plan-run .plan-values ul{margin:0;padding-left:18px}
-.plan-run .plan-values li .footnote{display:block}
+.run-measurements li .footnote,.result-review time{display:block}
+.plan-run>button{margin:6px 0}
+.result-comparison{margin:12px 0;min-width:0}
+.result-comparison h6{font:600 15px/1.4 var(--sans);margin:0}
+.result-pair{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:12px;margin:12px 0}
+.result-pair>section{min-width:0;background:var(--surface);padding:12px}
+.result-pair p,.result-review p{margin:6px 0}
+.result-pair ul{margin:6px 0;padding-left:18px}
+.result-review{margin:6px 0;padding:6px 0;border-top:1px solid var(--line)}
+.result-form{margin:10px 0}
