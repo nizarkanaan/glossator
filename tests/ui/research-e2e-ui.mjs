@@ -11,7 +11,7 @@
       Draft a protocol from that choice, freeze two versions and confirm the earlier stopping rule and research outputs survive.
    4. Archive, Restore and Delete of a research task: the backend archives and restores it, and Delete removes its row
       and its research-runs folder. */
-import {spawn} from 'node:child_process';
+import {execFileSync,spawn} from 'node:child_process';
 import {mkdtempSync,rmSync,mkdirSync,realpathSync,existsSync,readFileSync,writeFileSync,copyFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
@@ -399,6 +399,17 @@ export default async function check(page,url){
   await page.locator('#run-list-'+version).click();
   await completedRow.getByRole('button',{name:'Compare prediction with results'}).click();
   await until(async()=>(await text(comparison.locator('.result-reviews'))).includes('Only two checks finished.'),'the reopened decision and deviation');
+  const saveCount=saves.length;
+  await comparison.getByRole('button',{name:'Export writing packet',exact:true}).click({timeout:3000});
+  await until(()=>saves.length===saveCount+1&&calls('writing_packet_export').some(m=>reply(m)?.result?.saved),'the writing packet save panel');
+  const archive=saves.at(-1).destination;
+  const readMember=name=>execFileSync('unzip',['-p',archive,name],{encoding:'utf8'});
+  const map=JSON.parse(readMember('evidence-map.json'));
+  assert(map.protocol.version===version&&map.run.id===success.packet.run.id&&map.review.reason===reason,'The writing packet lost the selected protocol, attempt or review.');
+  assert(map.literature.length===1&&map.literature[0].retraction==='retracted'&&map.literature[0].resolved==='Excluded from inference after review.','The packet lost the selected evidence decision or retraction warning.');
+  const measured=map.run.measurements[0];
+  assert(measured.value===observed&&measured.output==='observations.csv'&&measured.unit==='references','A reported value lost its originating output in the packet.');
+  assert(readMember('idea_sparse.md').includes(map.literature[0].ref)&&readMember('experimental_log.md').includes(measured.ref),'The reading and experiment notes must identify their evidence-map entries.');
   const independent=await harness('experiment_result_get',{task_id:verify,brief_id:briefId,version,run_id:failed.packet.run.id});
   assert(independent.reviews.length===0,'A review for the completed run appeared on its failed sibling.');
   assert(readFileSync(planPath).equals(frozenBytes)&&researchFiles.every((file,i)=>readFileSync(file).equals(beforePlanning[i])),'Reviewing a result changed its protocol, brief or evidence.');

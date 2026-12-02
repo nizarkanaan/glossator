@@ -48,15 +48,19 @@ def snapshot(table, corpus, question, cells, table_revision):
     return chosen
 
 
-def current_retraction(item, corpus):
-    """Return the latest known Corpus status separately from the permanent as-reviewed warning."""
+def corpus_match(item, corpus):
+    """Resolve a frozen cell's recorded identity to a unique current Corpus entry."""
     identity = {'corpus_id': item.get('corpus_id')}
     prefix, _, ident = (item.get('paper_id') or '').partition(':')
     for key, label in evidence.PAPER_IDS:
         if prefix == label:
             identity[key] = ident
-    entry = evidence.corpus_entry(identity, (corpus or {}).get('papers') or [])
-    return evidence.retraction_status({}, entry)
+    return evidence.corpus_entry(identity, (corpus or {}).get('papers') or [])
+
+
+def current_retraction(item, corpus):
+    """Return the latest known Corpus status separately from the permanent as-reviewed warning."""
+    return evidence.retraction_status({}, corpus_match(item, corpus))
 
 
 def source_records(evidence):

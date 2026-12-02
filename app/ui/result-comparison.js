@@ -16,7 +16,7 @@ function create({add,button,request,work,changed,measurements}){
   const latest=view.reviews[view.reviews.length-1];
   if(saved||!state.view||equal(state.draft,state.base)||equal(state.draft,values(latest)))adopt(state,latest);
   else state.conflict=state.revision!==(latest?.revision??0);
-  state.view=view;
+  state.view=view;state.needsReload=false;
  }
  function send(state,method,params){
   state.error='';state.notice='';
@@ -24,10 +24,33 @@ function create({add,button,request,work,changed,measurements}){
    try{return {view:await request(method,params)};}
    catch(error){return {error:error.message||'Could not load or save the review.'};}
   },reply=>{
-   if(reply.error){state.error=reply.error;return;}
+   if(reply.error){
+    state.error=reply.error;
+    state.needsReload=true;
+    return;
+   }
    const saved=method==='experiment_result_save';
    receive(state,reply.view,saved);
    if(saved)state.notice='Review saved.';
+  });
+ }
+ function exportPacket(state,target){
+  state.error='';state.notice='';
+  work('writing_packet_export',async()=>{
+   try{return await request('writing_packet_export',{...target,revision:state.revision});}
+   catch(error){
+    const message=error.message||'Could not export the writing packet.';
+    // A newer saved review may have invalidated the selected revision while this view was open.
+    try{return {error:message,current:await request('experiment_result_get',target)};}
+    catch{return {error:message};}
+   }
+  },reply=>{
+   if(reply.error){
+    if(reply.current)receive(state,reply.current,false);
+    else state.needsReload=true;
+    state.error=reply.error;return;
+   }
+   state.notice=reply.saved?'Writing packet exported.':'Export cancelled.';
   });
  }
  function comparison(parent,view){
@@ -74,12 +97,14 @@ function create({add,button,request,work,changed,measurements}){
    }
   }
  }
- function editor(parent,state,target,key,busy){
+ function editor(parent,state,target,key,busy,packet){
   const form=add(parent,'section',null,'idea-form result-form');
   add(form,'h6',state.view.reviews.length?'Revise your review':'Your review');
   function update(){
    const d=state.draft;
-   save.disabled=busy||state.conflict||!d.assessment||!d.decision||!d.reason.trim()||equal(d,state.base);
+   const hasEdits=!equal(d,state.base);
+   save.disabled=busy||state.conflict||!d.assessment||!d.decision||!d.reason.trim()||!hasEdits;
+   if(packet)packet.disabled=busy||state.conflict||state.needsReload||hasEdits;
   }
   function control(name,label,options){
    const field=add(form,'div',null,'plan-field');
@@ -135,8 +160,14 @@ function create({add,button,request,work,changed,measurements}){
    add(panel,'p','Loading comparison…','footnote').setAttribute('role','status');
   }else{
    if(state.view)history(panel,state.view.reviews);
+   let packet=null;
+   if(state.view?.reviews.length){
+    packet=button(panel,'writing-packet-'+key,'Export writing packet',()=>exportPacket(state,target));
+    const hint=add(panel,'p','Export a ZIP with the chosen idea and selected evidence, frozen plan, this run and your saved review. Output references point to files in your experiment workspace.','footnote');
+    hint.id='packet-hint-'+key;packet.setAttribute('aria-describedby',hint.id);
+   }
    button(panel,'review-reload-'+key,'Reload saved reviews',()=>send(state,'experiment_result_get',target),'quiet').disabled=busy;
-   if(state.view)editor(panel,state,target,key,busy);
+   if(state.view)editor(panel,state,target,key,busy,packet);
   }
   return !!state.view;
  }

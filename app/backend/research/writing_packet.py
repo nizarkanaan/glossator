@@ -1,0 +1,125 @@
+"""Render portable writing materials from one reviewed idea, protocol and run. No file I/O."""
+import json
+import re
+
+
+# Ordinary prose wraps in a Markdown reader. For identifiers, multiline passages or markup,
+# use an indented literal block so a recorded value cannot introduce links, HTML or headings.
+PLAIN_PROSE = re.compile(r"[^\W\d_][\w ,.?!;'%’()–—-]*")
+
+
+def _block(value):
+    text = str(value)
+    if PLAIN_PROSE.fullmatch(text) and '_' not in text and 'www.' not in text.lower():
+        return '> ' + text
+    return '\n'.join('    ' + line for line in text.splitlines())
+
+
+def _field(parts, label, value):
+    parts.extend(['**' + label + '**', _block(value if value not in (None, '') else 'Not recorded.')])
+
+
+def _idea(question, cells, protocol):
+    parts = ['# Research idea']
+    _field(parts, 'Question behind the brief', question)
+    _field(parts, 'Chosen idea from the frozen protocol', protocol['idea'])
+    _field(parts, 'Prediction', protocol['fields']['prediction'])
+    parts += ['## Literature behind the idea',
+              'Use each E identifier to find the paper, extracted values and recorded passages in `evidence-map.json`. '
+              'Each passage belongs to the extraction directly above it. Check the original text before citing a correction.']
+    if not cells:
+        parts.append('No evidence cells were recorded in this brief.')
+    for cell in cells:
+        parts.append('### ' + cell['ref'])
+        _field(parts, 'Paper', cell['title'])
+        _field(parts, 'Paper identifier', cell['paper_id'] or cell['corpus_id'])
+        if cell['year'] is not None:
+            _field(parts, 'Year', cell['year'])
+        _field(parts, 'Reviewed field', cell['column'])
+        _field(parts, 'Source material for this row', cell['source_type'])
+        if cell['sources']:
+            _field(parts, 'Source databases', ', '.join(cell['sources']))
+        _field(parts, 'Extraction status', cell['status'])
+        _field(parts, 'Retraction status when selected', cell['retraction'])
+        _field(parts, 'Current recorded retraction status', cell['current_retraction'])
+        if 'retracted' in (cell['retraction'], cell['current_retraction']):
+            parts.append('A source flagged this paper as retracted. Use it as context only.')
+        if cell['bibtex_key']:
+            _field(parts, 'Citation key in references.bib', cell['bibtex_key'])
+        else:
+            parts.append('No verified bibliography entry was included for this paper.')
+        if cell['resolved'] is not None:
+            _field(parts, 'Value recorded by the researcher', cell['resolved'])
+        if not cell['values']:
+            parts.append('No source passage was recorded for this cell.')
+        for number, extraction in enumerate(cell['values'], 1):
+            parts.append('#### Extraction ' + str(number))
+            _field(parts, 'Extractor', extraction['provider'])
+            _field(parts, 'Extracted value', extraction['value'])
+            if extraction['quote']:
+                _field(parts, 'Recorded passage', extraction['quote'])
+            else:
+                parts.append('No source passage was recorded for this extraction.')
+    return '\n\n'.join(parts) + '\n'
+
+
+def _log(protocol, run, review):
+    parts = ['# Experimental log']
+    _field(parts, 'Frozen protocol version', protocol['version'])
+    _field(parts, 'Protocol frozen on', protocol['created_at'])
+    for key, label in (('baseline', 'Baseline'), ('comparison', 'Comparison and controls'),
+                       ('prediction', 'Prediction'), ('measurement', 'Measurement and success criterion'),
+                       ('stopping_rule', 'Stopping rule'), ('resources', 'Resource budget')):
+        _field(parts, label, protocol['fields'][key])
+    parts.append('## Recorded attempt')
+    for key, label in (('id', 'Run ID'), ('status', 'Status'), ('imported_at', 'Imported on'),
+                       ('summary', 'Reported outcome'), ('data', 'Data'), ('code', 'Code'),
+                       ('settings', 'Settings')):
+        _field(parts, label, run[key])
+    parts += ['## Measurements',
+              'Match each M identifier to its measurement in `evidence-map.json`. '
+              'Use the exact output reference to locate the observation in the experiment workspace.']
+    if not run['measurements']:
+        parts.append('No measurements were reported for this attempt.')
+    for measurement in run['measurements']:
+        parts.append('### ' + measurement['ref'])
+        _field(parts, 'Measurement', measurement['name'])
+        value = str(measurement['value'])
+        if measurement['unit']:
+            value += ' ' + measurement['unit']
+        _field(parts, 'Reported value', value)
+        _field(parts, 'Output reference', measurement['output'])
+    if run['outputs']:
+        parts.append('## Recorded outputs')
+        parts.extend(_block(output) for output in run['outputs'])
+    parts.append('## Researcher’s saved interpretation')
+    _field(parts, 'Review revision', review['revision'])
+    _field(parts, 'Saved on', review['created_at'])
+    _field(parts, 'Assessment', review['assessment'].replace('_', ' ').capitalize())
+    _field(parts, 'Decision', review['decision'].capitalize())
+    for key, label in (('reason', 'Reason'), ('uncertainty', 'Uncertainty'), ('deviations', 'Protocol deviations')):
+        _field(parts, label, review[key])
+    return '\n\n'.join(parts) + '\n'
+
+
+def packet_files(question, evidence, protocol, run, review, bibliography):
+    """Render fixed archive members with distinct IDs for paper evidence and run measurements."""
+    literature = []
+    for number, item in enumerate(evidence, 1):
+        cell = {key: item.get(key) for key in ('title', 'year', 'paper_id', 'corpus_id', 'column', 'source_type',
+                                               'status', 'resolved', 'retraction', 'current_retraction', 'bibtex_key')}
+        cell['ref'] = 'E%d' % number
+        cell['sources'] = item.get('sources') or []
+        cell['values'] = [{key: extraction.get(key) for key in ('provider', 'value', 'quote')}
+                          for extraction in item.get('values', [])]
+        literature.append(cell)
+    measured_run = dict(run, measurements=[dict(item, ref='M%d' % number)
+                                           for number, item in enumerate(run['measurements'], 1)])
+    ledger = {'schema': 'glossator.writing-packet.v1', 'question': question, 'protocol': protocol,
+              'literature': literature, 'run': measured_run, 'review': review}
+    files = {'idea_sparse.md': _idea(question, literature, protocol),
+             'experimental_log.md': _log(protocol, measured_run, review),
+             'evidence-map.json': json.dumps(ledger, indent=2, ensure_ascii=False, allow_nan=False) + '\n'}
+    if bibliography:
+        files['references.bib'] = bibliography
+    return files
