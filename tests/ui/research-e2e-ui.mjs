@@ -12,7 +12,7 @@
    4. Archive, Restore and Delete of a research task: the backend archives and restores it, and Delete removes its row
       and its research-runs folder. */
 import {spawn} from 'node:child_process';
-import {mkdtempSync,rmSync,mkdirSync,realpathSync,existsSync,readFileSync} from 'node:fs';
+import {mkdtempSync,rmSync,mkdirSync,realpathSync,existsSync,readFileSync,writeFileSync,copyFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
 
@@ -32,6 +32,9 @@ export default async function check(page,url){
  const write=m=>child.stdin.write((typeof m==='string'?m:JSON.stringify(m))+'\n');
  // The fake Swift side: a Keychain held in memory here, and a save panel that "saves" without a real file dialog.
  const keychain=new Map(),bridge=[],saves=[],toPage=[],received=[];
+ const lab=path.join(root,'notebook-workspace');
+ mkdirSync(lab);
+ let chosenRunFile=null;
  let chain=Promise.resolve(),buffer='';
  const swift=m=>{
   bridge.push({type:m.type,op:m.op,account:m.account});
@@ -40,7 +43,12 @@ export default async function check(page,url){
    else if(m.op==='delete'){keychain.delete(m.account);write({type:'keychain_reply',id:m.id,ok:true});}
    else if(keychain.has(m.account))write({type:'keychain_reply',id:m.id,ok:true,secret:keychain.get(m.account)});
    else write({type:'keychain_reply',id:m.id,ok:false,error:'not_found'});
-  }else if(m.type==='save_panel'){saves.push({suggested_name:m.suggested_name,path:m.path});write({type:'save_panel_reply',id:m.id,ok:true});}
+  }else if(m.type==='save_panel'){
+   const destination=path.join(lab,path.basename(m.suggested_name));
+   copyFileSync(m.path,destination);
+   saves.push({suggested_name:m.suggested_name,path:m.path,destination});
+   write({type:'save_panel_reply',id:m.id,ok:true});
+  }
  };
  child.stdout.on('data',data=>{buffer+=data;let at;while((at=buffer.indexOf('\n'))>=0){const line=buffer.slice(0,at);buffer=buffer.slice(at+1);if(!line.trim())continue;const message=JSON.parse(line);received.push(message);
   if(message.type==='keychain'||message.type==='save_panel'){swift(message);continue;}
@@ -59,7 +67,13 @@ export default async function check(page,url){
   await page.exposeFunction('glossatorE2EPost',message=>{
    // The WebView may never send bridge types; Swift would drop them. Fail loudly instead.
    if(['keychain','keychain_reply','bridge_hello','save_panel_reply'].includes(message?.type))throw Error('The page sent a bridge message');
-   sent.push(message);write(message);});
+   sent.push(message);
+   if(message.method==='experiment_run_import'){
+    assert(Object.keys(message.params).sort().join(',')==='brief_id,task_id,version','The page should request only a frozen version from the native picker');
+    assert(chosenRunFile,'This test must select an actual run file');
+    write({...message,params:{...message.params,record_json:readFileSync(chosenRunFile,'utf8')}});
+   }else write(message);
+  });
   await page.addInitScript(()=>{window.webkit={messageHandlers:{glossator:{postMessage:m=>window.glossatorE2EPost(m)}}};});
   await page.goto(url);
   await page.evaluate(()=>window.glossatorBoot());
@@ -316,6 +330,56 @@ export default async function check(page,url){
   assert(researchFiles.every((file,i)=>readFileSync(file).equals(beforePlanning[i])),'Planning changed the original idea or evidence table');
   await page.locator('#plan-back').scrollIntoViewIfNeeded();
   await page.screenshot({path:path.join(SHOTS,'frozen-experiment-plan.png')});
+  // A notebook can return both a failed attempt and a subsequent measurement against the same frozen protocol.
+  const version=2,exportRun=page.locator('#run-export-'+version),importRun=page.locator('#run-import-'+version);
+  const planPath=path.join(root,'data','tasks',verify,'experiment-plans',briefId+'.json');
+  const frozenBytes=readFileSync(planPath);
+  const exportToWorkspace=async()=>{
+   const n=saves.length;
+   await exportRun.click({timeout:5000});
+   await until(()=>saves.length===n+1&&calls('experiment_run_export').some(m=>reply(m)?.result?.saved),'the exported run file');
+   const file=saves.at(-1).destination,packet=JSON.parse(readFileSync(file,'utf8'));
+   assert(packet.protocol.version===version&&packet.protocol.fields.stopping_rule===reopenedPlan.versions[1].fields.stopping_rule,'The exported protocol did not match the selected version');
+   return {file,packet};
+  };
+  const submitRun=async(file)=>{
+   chosenRunFile=file;
+   const n=calls('experiment_run_import').length;
+   await importRun.click();
+   await until(()=>calls('experiment_run_import').length===n+1&&reply(calls('experiment_run_import').at(-1)),'the run import reply');
+   const response=reply(calls('experiment_run_import').at(-1));
+   assert(!response.error,'Import error: '+JSON.stringify(response.error));
+   return response.result;
+  };
+  const failed=await exportToWorkspace();
+  assert(failed.packet.run.status==='planned','An export must begin as an unexecuted attempt');
+  Object.assign(failed.packet.run,{status:'failed',summary:'The fixture input was missing.',outputs:['attempt.log']});
+  writeFileSync(path.join(lab,'attempt.log'),'Input missing. No measurements recorded.');
+  writeFileSync(failed.file,JSON.stringify(failed.packet));
+  await submitRun(failed.file);
+  const success=await exportToWorkspace();
+  assert(success.packet.run.id!==failed.packet.run.id,'Retrying must have its own run ID');
+  writeFileSync(path.join(lab,'observations.csv'),'case,flagged\n1,1\n2,0\n');
+  const observed=readFileSync(path.join(lab,'observations.csv'),'utf8').trim().split('\n').slice(1).reduce((sum,line)=>sum+Number(line.split(',')[1]),0);
+  Object.assign(success.packet.run,{status:'completed',summary:'Finished two fixture checks.',data:'Two synthetic references',code:'fixture checker',settings:'DOI only',
+   outputs:['observations.csv'],measurements:[{name:'Flagged references',value:observed,unit:'references',output:'observations.csv'}]});
+  writeFileSync(success.file,JSON.stringify(success.packet));
+  assert(!(await submitRun(success.file)).duplicate,'New measurement was already present');
+  assert((await submitRun(success.file)).duplicate,'Re-importing one attempt should be idempotent');
+  await page.locator('#plan-back').click();await page.locator('#idea-plan').click();
+  await page.locator('#run-list-'+version).click();
+  const recorded=page.locator('#run-history-'+version);
+  await until(async()=>(await text(recorded)).includes('Finished two fixture checks.')&&(await text(recorded)).includes('The fixture input was missing.'),'both reopened attempts');
+  assert((await text(recorded)).includes('observations.csv'),'The measured result lost its output reference');
+  assert(readFileSync(planPath).equals(frozenBytes)&&researchFiles.every((file,i)=>readFileSync(file).equals(beforePlanning[i])),'A run changed its plan, evidence or idea');
+  const previous=await harness('experiment_run_list',{task_id:verify,brief_id:briefId,version:1});
+  assert(previous.runs.length===0,'A run from version 2 appeared on version 1');
+  await recorded.evaluate(node=>{
+   window.scrollTo(0,0);
+   const pane=node.closest('.agent-results'),section=node.closest('.version-runs');
+   pane.scrollTop+=section.getBoundingClientRect().top-pane.querySelector('.results-head').getBoundingClientRect().bottom-8;
+  });
+  await page.screenshot({path:path.join(SHOTS,'experiment-run-history.png')});
   await page.locator('#plan-back').click();
   await evidencePane.getByText('Challenge chosen idea',{exact:true}).click();
   await page.locator('#idea-criterion').fill('An independent replication would change this decision.');
@@ -372,7 +436,7 @@ export default async function check(page,url){
    const cite=page.locator('#agent-stream .card.subagent .sub-citation').first();await cite.scrollIntoViewIfNeeded();await page.screenshot({path:path.join(SHOTS,'citation-'+colorScheme+'-'+width+'.png')});}
   await page.emulateMedia({colorScheme:'light'});await page.setViewportSize({width:1280,height:1000});
   assert(!errors.length,'Page errors: '+errors.join(' | '));
-  return {checks:'real backend, fake Swift bridge (Keychain, save panel), fixture HTTP: research key and email saved write-only and never shown back, Test, Remove with confirmation; opens on Research with no Code mode control; Literature review, research scope allow/ask/off, research tool cards with source badges and https links, researcher + citation_checker team approved read-only, both running live, citation report verified/mismatch/not found/retracted, report.md and references.bib viewed, Save through the save panel, research call counts, no Review/Merge, listed under Research; Verify my references ('+vrows.join(',')+'); selected retracted Corpus paper exported with its DOI and unexamined source after declining the evidence team; corrected evidence frozen in an idea brief, explicitly generated suggestions and parked decision reopened after a replacement comparison; manual baseline and evidence preserved through assistant drafting, freezing and reopening two protocol versions; archive, restore and delete through the real backend with the research-runs folder removed; no secret reached the page or a URL; only source hosts over https; light/dark 320/768/1280 fit',responsiveStates:fits.length,researchUrls:urls.length};
+  return {checks:'real backend, fake Swift bridge (Keychain, save panel), fixture HTTP: research key and email saved write-only and never shown back, Test, Remove with confirmation; opens on Research with no Code mode control; Literature review, research scope allow/ask/off, research tool cards with source badges and https links, researcher + citation_checker team approved read-only, both running live, citation report verified/mismatch/not found/retracted, report.md and references.bib viewed, Save through the save panel, research call counts, no Review/Merge, listed under Research; Verify my references ('+vrows.join(',')+'); selected retracted Corpus paper exported with its DOI and unexamined source after declining the evidence team; corrected evidence frozen in an idea brief, explicitly generated suggestions and parked decision reopened after a replacement comparison; manual baseline and evidence preserved through assistant drafting, freezing and reopening two protocol versions; a failed external attempt and a completed retry returned to the selected version with a traceable measurement and idempotent import; archive, restore and delete through the real backend with the research-runs folder removed; no secret reached the page or a URL; only source hosts over https; light/dark 320/768/1280 fit',responsiveStates:fits.length,researchUrls:urls.length};
  }catch(error){
   try{await shot('failure');}catch{}
   throw error;
