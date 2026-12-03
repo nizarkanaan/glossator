@@ -88,7 +88,7 @@ export default async function check(page,url){
   await page.getByRole('button',{name:'Settings',exact:true}).click();
   const settings=page.locator('#research-settings');
   const item=name=>settings.locator('.research-source[data-source='+name+']');
-  await until(async()=>await settings.locator('.research-source').count()===5,'five research sources');
+  await until(async()=>await settings.locator('.research-source').count()===9,'nine research sources');
   assert((await text(item('unpaywall'))).includes('Needs your email address'),'Unpaywall before: '+await text(item('unpaywall')));
   await shot('settings-before');
   const key=item('semantic_scholar').locator('input');
@@ -131,7 +131,7 @@ export default async function check(page,url){
   await shot('new-literature-review');
   await page.getByRole('button',{name:'Review scope',exact:true}).click();
   await until(()=>page.locator('#new-agent-scope .scope-editor').isVisible(),'the research scope editor');
-  for(const [label,value] of [['Semantic Scholar','allow'],['OpenAlex','allow'],['arXiv','allow'],['Crossref','allow'],['Unpaywall','allow']])
+  for(const [label,value] of [['Semantic Scholar','allow'],['OpenAlex','allow'],['arXiv','allow'],['Crossref','allow'],['Unpaywall','allow'],['DBLP','allow'],['PubMed','allow'],['Europe PMC','allow'],['IEEE Xplore','off']])
    assert(await page.locator('#new-agent-scope').getByLabel(label,{exact:true}).inputValue()===value,label+' default');
   // Each source offers allow / ask / off.
   assert(JSON.stringify(await page.locator('#new-agent-scope').getByLabel('arXiv',{exact:true}).locator('option').evaluateAll(o=>o.map(x=>x.value)))===JSON.stringify(['allow','ask','off']),'Source choices');
@@ -474,7 +474,7 @@ export default async function check(page,url){
   assert(!leaked.length,'A secret reached the page: '+leaked[0]?.slice(0,200));
   const urls=(await harness('harness_urls')).urls;
   const hosts=[...new Set(urls.map(u=>new URL(u).hostname))];
-  assert(urls.length>0&&urls.every(u=>u.startsWith('https://'))&&hosts.every(h=>['api.semanticscholar.org','api.openalex.org','export.arxiv.org','arxiv.org','api.crossref.org','api.unpaywall.org'].includes(h)),'Hosts: '+hosts);
+  assert(urls.length>0&&urls.every(u=>u.startsWith('https://'))&&hosts.every(h=>['api.semanticscholar.org','api.openalex.org','export.arxiv.org','arxiv.org','api.crossref.org','api.unpaywall.org','dblp.org','eutils.ncbi.nlm.nih.gov','www.ebi.ac.uk','ieeexploreapi.ieee.org'].includes(h)),'Hosts: '+hosts);
   assert(!urls.some(u=>u.includes(FAKE_KEY)),'The key went into a URL');
   assert(events('research_usage',review).length>0&&events('outputs',review).length>0&&events('citation_report').length>=2,'Research events missing');
 

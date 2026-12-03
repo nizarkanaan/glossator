@@ -151,7 +151,7 @@ export default async function check(page,url){
  await editor.getByRole('button',{name:'Save scope',exact:true}).click();
  const updates=await req('scope_update');
  // Every source the app knows is written out; one the scope did not name goes in as off.
- const expected={...scope,web_search:'allow',limits:{...scope.limits,time_limit_s:5400},research:{sources:{...scope.research.sources,openalex:'off',crossref:'off'}}};
+ const expected={...scope,web_search:'allow',limits:{...scope.limits,time_limit_s:5400},research:{sources:{...scope.research.sources,openalex:'off',crossref:'off',dblp:'off',pubmed:'off',europe_pmc:'off',ieee_xplore:'off'}}};
  assert(updates.length===1&&updates[0].params.task_id==='t1'&&updates[0].params.base_version===1&&JSON.stringify(updates[0].params.scope)===JSON.stringify(expected),'Scope edit not exact: '+JSON.stringify(updates[0]?.params));
  assert((await text(page.locator('#agent-view .scope-chips'))).includes('Needs approval'),'Edited scope not marked unapproved');
  await page.locator('#agent-view').getByRole('button',{name:'Approve scope',exact:true}).click();
