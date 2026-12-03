@@ -14,7 +14,31 @@ func awaitCompletion(_ done: () -> Bool) {
 check(["experiment_run_export", "experiment_run_import", "experiment_run_list"].allSatisfy(allowedMethods.contains), "Missing run method")
 check(["experiment_result_get", "experiment_result_save"].allSatisfy(allowedMethods.contains), "Result comparison is unavailable in the native window")
 check(allowedMethods.contains("writing_packet_export"), "Writing packet export is unavailable in the native window")
+check(["experiment_exhibit_list", "experiment_exhibit_add", "experiment_exhibit_update", "experiment_exhibit_remove"].allSatisfy(allowedMethods.contains), "Missing exhibit methods")
 check(["manuscript_packet_open", "manuscript_paragraph_audit"].allSatisfy(allowedMethods.contains), "Missing manuscript audit methods")
+let exhibitTarget: [String: Any] = ["task_id": "task-1", "brief_id": String(repeating: "a", count: 32), "version": 2,
+                                    "run_id": String(repeating: "1", count: 12) + "4abc8123" + String(repeating: "9", count: 12),
+                                    "caption": "Two deterministic schedulers on synthetic traffic.", "measurements": ["M1"]]
+let exhibitRequest: [String: Any] = ["id": "exhibit", "method": "experiment_exhibit_add", "params": exhibitTarget]
+for bad in [exhibitTarget.merging(["content_b64": "e30="]) { _, v in v },
+            exhibitTarget.merging(["path": "/unselected/fig.png"]) { _, v in v },
+            exhibitTarget.merging(["caption": "   "]) { _, v in v },
+            exhibitTarget.merging(["measurements": [String]()]) { _, v in v },
+            exhibitTarget.merging(["measurements": ["E1"]]) { _, v in v }] {
+    var invalid = exhibitRequest; invalid["params"] = bad
+    delegate.addRunExhibit(invalid) { _ in check(false, "Invalid exhibit request opened a picker") }
+    check(delegate.queued.last?["error"] is String, "Invalid exhibit request should be rejected")
+    delegate.queued.removeAll()
+}
+delegate.addRunExhibit(exhibitRequest) { $0(nil) }
+check((delegate.queued.last?["result"] as? [String: Bool])?["cancelled"] == true, "Exhibit cancellation lost")
+delegate.queued.removeAll()
+for name in ["large.png", "linked.png", "wrong.txt"] {
+    delegate.addRunExhibit(exhibitRequest) { select in select(fixtures.appendingPathComponent(name)) }
+    awaitCompletion { !delegate.queued.isEmpty }
+    check(delegate.queued.last?["error"] is String, "Wrong exhibit input was accepted: " + name)
+    delegate.queued.removeAll()
+}
 let packetRequest: [String: Any] = ["id": "packet", "method": "manuscript_packet_open", "params": [String: Any]()]
 for params in [["path": "/unselected/study.zip"], ["archive_b64": "anything"]] {
     var bad = packetRequest; bad["params"] = params
@@ -70,15 +94,24 @@ for name in ["valid.JSON", "boundary.json"] {
 let previous = (try Data(contentsOf: messages)).count
 delegate.openWritingPacket(packetRequest) { select in select(fixtures.appendingPathComponent("study.ZIP")) }
 awaitCompletion { (try? Data(contentsOf: messages).dropFirst(previous).last) == 10 }
+let beforeExhibit = (try Data(contentsOf: messages)).count
+delegate.addRunExhibit(exhibitRequest) { select in select(fixtures.appendingPathComponent("figure.PNG")) }
+awaitCompletion { (try? Data(contentsOf: messages).dropFirst(beforeExhibit).last) == 10 }
 try input.fileHandleForWriting.close()
 child.waitUntilExit(); try sink.close()
 let lines = try String(contentsOf: messages, encoding: .utf8).split(separator: "\n")
-let packetSent = try JSONSerialization.jsonObject(with: Data(lines.last!.utf8)) as! [String: Any]
+let exhibitSent = try JSONSerialization.jsonObject(with: Data(lines.last!.utf8)) as! [String: Any]
+let exhibitParams = exhibitSent["params"] as! [String: Any]
+let figureBytes = try Data(contentsOf: fixtures.appendingPathComponent("figure.PNG"))
+check(exhibitSent["method"] as? String == "experiment_exhibit_add" && exhibitSent["id"] as? String == "exhibit", "Lost exhibit RPC")
+check(exhibitParams["name"] as? String == "figure.PNG" && exhibitParams["content_b64"] as? String == figureBytes.base64EncodedString(), "Incorrect exhibit payload")
+check(!String(lines.last!).contains(fixtures.path), "Exhibit path disclosed")
+let packetSent = try JSONSerialization.jsonObject(with: Data(lines[lines.count - 2].utf8)) as! [String: Any]
 let packetParams = packetSent["params"] as! [String: String]
 let selectedBytes = try Data(contentsOf: fixtures.appendingPathComponent("study.ZIP"))
 check(packetSent["method"] as? String == "manuscript_packet_open" && packetSent["id"] as? String == "packet", "Lost packet RPC")
 check(packetParams == ["name": "study.ZIP", "archive_b64": selectedBytes.base64EncodedString()], "Incorrect packet payload or path leak")
-check(lines.count == 3 && delegate.queued.isEmpty, "Expected two successful requests")
+check(lines.count == 4 && delegate.queued.isEmpty, "Expected four successful requests")
 for (line, name) in zip(lines, ["valid.JSON", "boundary.json"]) {
     let sent = try JSONSerialization.jsonObject(with: Data(line.utf8)) as! [String: Any]
     let params = sent["params"] as! [String: Any]

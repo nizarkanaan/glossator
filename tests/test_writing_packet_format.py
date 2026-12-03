@@ -93,3 +93,34 @@ class WritingPacketFormatTests(unittest.TestCase):
         for line in ('```', '![figure](https://example.invalid/img)', '</pre><img src=x>', '~~~'):
             self.assertIn('\n    ' + line + '\n', packet['idea_sparse.md'])
             self.assertNotIn('\n' + line + '\n', packet['idea_sparse.md'])
+
+    def test_figures_and_tables_travel_in_the_packet_with_linked_measurements_and_safe_captions(self):
+        png = b'\x89PNG\r\n\x1a\nfake-png-bytes'
+        csv = b'row,count\njoint,20\n'
+        exhibits = [
+            dict(kind='figure', filename='plot.png', sha256='a' * 64, bytes=len(png), content=png,
+                 caption='Two deterministic schedulers on synthetic traffic.', measurements=['M1']),
+            dict(kind='figure', filename='plot.png', sha256='b' * 64, bytes=len(png), content=png,
+                 caption='Second plot\n# Not a heading\n<img src=x>', measurements=['M1', 'M2']),
+            dict(kind='table', filename='summary.csv', sha256='c' * 64, bytes=len(csv), content=csv,
+                 caption='Summary counts by row.', measurements=['M2']),
+        ]
+        packet = packet_files('When does warming help?', self.cells, self.protocol, self.run, self.review, self.bib, exhibits)
+        self.assertEqual(packet['figures/plot.png'], png)
+        self.assertEqual(packet['figures/plot-2.png'], png)
+        self.assertEqual(packet['tables/summary.csv'], csv)
+        ledger = json.loads(packet['evidence-map.json'])
+        self.assertEqual([e['ref'] for e in ledger['exhibits']], ['F1', 'F2', 'T1'])
+        self.assertEqual([e['path'] for e in ledger['exhibits']], ['figures/plot.png', 'figures/plot-2.png', 'tables/summary.csv'])
+        self.assertEqual(ledger['exhibits'][0]['outputs'], ['metrics.csv#row=A'])
+        self.assertEqual(ledger['exhibits'][1]['outputs'], ['metrics.csv#row=A', 'metrics.csv#row=B'])
+        log = packet['experimental_log.md']
+        self.assertIn('## Figures and tables', log)
+        self.assertIn('### F1', log)
+        self.assertIn('figures/plot.png', log)
+        self.assertIn('Two deterministic schedulers on synthetic traffic.', log)
+        self.assertIn('M1 · Median change · 0.0000 ms · metrics.csv#row=A', log)
+        self.assertIn('### T1', log)
+        self.assertIn('tables/summary.csv', log)
+        self.assertIn('\n    # Not a heading\n', log)
+        self.assertNotIn('\n# Not a heading\n', log)

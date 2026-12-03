@@ -6,6 +6,7 @@ import zipfile
 
 import idea_briefs
 import result_comparisons
+import run_exhibits
 from research import corpus, evidence, ideas, writing_packet
 from scheduler import _record_bibtex
 
@@ -59,7 +60,7 @@ def _sources(items, saved):
 
 def writing_packet_export(app, params):
     with app.lock:
-        _, comparison = result_comparisons._open(app, params)
+        history_path, comparison = result_comparisons._open(app, params)
         if not comparison['reviews']:
             raise ValueError('Save a review before exporting the writing packet.')
         review = comparison['reviews'][-1]
@@ -70,11 +71,12 @@ def writing_packet_export(app, params):
         saved = _saved_corpus(path.parent.parent, task['id'])
         cells, bibliography = _sources(brief['evidence'], saved)
         protocol, run = comparison['protocol'], comparison['run']
+        exhibits = run_exhibits.load_for_export(history_path.parent.parent, run)
         question = brief['question']
     save = getattr(getattr(app, 'bridge', None), 'save_panel', None)
     if not callable(save):
         raise ValueError('Exporting needs the Glossator app window.')
-    files = writing_packet.packet_files(question, cells, protocol, run, review, bibliography)
+    files = writing_packet.packet_files(question, cells, protocol, run, review, bibliography, exhibits)
     name = 'writing-packet-v%d-%s-r%d.zip' % (protocol['version'], run['id'][:8], revision)
     with tempfile.NamedTemporaryFile(dir=app.storage, prefix='.writing-', suffix='.zip') as staged:
         with zipfile.ZipFile(staged, 'w', compression=zipfile.ZIP_DEFLATED) as archive:

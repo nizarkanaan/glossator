@@ -29,6 +29,7 @@ let allowedMethods: Set<String> = [
     "experiment_plan_get", "experiment_plan_save", "experiment_plan_suggest",
     "experiment_run_export", "experiment_run_import", "experiment_run_list",
     "experiment_result_get", "experiment_result_save",
+    "experiment_exhibit_list", "experiment_exhibit_add", "experiment_exhibit_update", "experiment_exhibit_remove",
     "writing_packet_export", "manuscript_packet_open", "manuscript_paragraph_audit",
 ]
 
@@ -111,27 +112,66 @@ enum ResearchKeychain {
     }
 }
 
-enum StudyFile: String {
-    case run = "json"
-    case packet = "zip"
-    var limit: Int { self == .run ? 256 * 1024 : 8 * 1024 * 1024 }
+enum StudyFile {
+    case run, packet, exhibit
+    var allowedExtensions: Set<String> {
+        switch self {
+        case .run: return ["json"]
+        case .packet: return ["zip"]
+        case .exhibit: return ["png", "pdf", "svg", "jpg", "jpeg", "csv", "tsv", "tex", "md"]
+        }
+    }
+    var limit: Int {
+        switch self {
+        case .run: return 256 * 1024
+        case .packet: return 24 * 1024 * 1024
+        case .exhibit: return 4 * 1024 * 1024
+        }
+    }
+    var panelTitle: String {
+        switch self {
+        case .run: return "Import run record"
+        case .packet: return "Choose a writing packet"
+        case .exhibit: return "Choose a figure or table"
+        }
+    }
+    var panelPrompt: String {
+        switch self {
+        case .run: return "Import"
+        case .packet: return "Open"
+        case .exhibit: return "Attach"
+        }
+    }
+    var contentTypes: [UTType] {
+        switch self {
+        case .run: return [.json]
+        case .packet: return [.zip]
+        case .exhibit:
+            return [.png, .pdf, .svg, .jpeg, .commaSeparatedText, .tabSeparatedText]
+                + ["tex", "md"].compactMap { UTType(filenameExtension: $0) }
+        }
+    }
 }
 
 enum SelectedFileError: Error {
     case unreadable, oversized, encoding
 
     func message(for kind: StudyFile) -> String {
-        switch self {
-        case .unreadable: return kind == .run ? "Choose a readable JSON run file." : "Choose a readable writing packet ZIP."
-        case .oversized: return kind == .run ? "Choose a run file no larger than 256 KiB." : "Choose a writing packet no larger than 8 MiB."
-        case .encoding: return "The run file must use UTF-8 text."
+        switch (self, kind) {
+        case (.unreadable, .run): return "Choose a readable JSON run file."
+        case (.unreadable, .packet): return "Choose a readable writing packet ZIP."
+        case (.unreadable, .exhibit): return "Choose a readable PNG, PDF, SVG, JPEG, CSV, TSV, TeX or Markdown file."
+        case (.oversized, .run): return "Choose a run file no larger than 256 KiB."
+        case (.oversized, .packet): return "Choose a writing packet no larger than 24 MiB."
+        case (.oversized, .exhibit): return "Choose a figure or table file no larger than 4 MiB."
+        case (.encoding, _): return "The run file must use UTF-8 text."
         }
     }
 }
 
 /// Inspect and read the same descriptor. A changed file, symlink or named pipe must not bypass the size/type limits.
 func readSelectedFile(_ file: URL, kind: StudyFile) throws -> Data {
-    guard file.isFileURL, file.pathExtension.lowercased() == kind.rawValue else { throw SelectedFileError.unreadable }
+    guard file.isFileURL, kind.allowedExtensions.contains(file.pathExtension.lowercased()) else { throw SelectedFileError.unreadable }
     let descriptor = Darwin.open(file.path, O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK)
     guard descriptor >= 0 else { throw SelectedFileError.unreadable }
     let handle = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
@@ -343,9 +383,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
 
     func chooseStudyFile(_ kind: StudyFile, finish: @escaping (URL?) -> Void) {
         let panel = NSOpenPanel()
-        panel.title = kind == .run ? "Import run record" : "Choose a writing packet"
-        panel.prompt = kind == .run ? "Import" : "Open"
-        panel.allowedContentTypes = kind == .run ? [.json] : [.zip]
+        panel.title = kind.panelTitle
+        panel.prompt = kind.panelPrompt
+        panel.allowedContentTypes = kind.contentTypes
         panel.canChooseDirectories = false
         panel.canChooseFiles = true
         panel.allowsMultipleSelection = false
@@ -356,6 +396,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
     func chooseRunFile(_ finish: @escaping (URL?) -> Void) { chooseStudyFile(.run, finish: finish) }
 
     func chooseWritingPacket(_ finish: @escaping (URL?) -> Void) { chooseStudyFile(.packet, finish: finish) }
+
+    func chooseExhibitFile(_ finish: @escaping (URL?) -> Void) { chooseStudyFile(.exhibit, finish: finish) }
 
     func sendSelectedFile(id: Any, method: String, kind: StudyFile, chooseFile: (@escaping (URL?) -> Void) -> Void,
                           parameters: @escaping (URL, Data) throws -> [String: Any]) {
@@ -400,6 +442,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
         }
     }
 
+    func addRunExhibit(_ request: [String: Any], chooseFile: (@escaping (URL?) -> Void) -> Void) {
+        let id = request["id"] ?? NSNull()
+        guard let target = request["params"] as? [String: Any],
+              Set(target.keys) == ["task_id", "brief_id", "version", "run_id", "caption", "measurements"],
+              let task = target["task_id"] as? String, task.range(of: #"\A[A-Za-z0-9_-]{1,128}\z"#, options: .regularExpression) != nil,
+              let brief = target["brief_id"] as? String, brief.range(of: #"\A[0-9a-f]{32}\z"#, options: .regularExpression) != nil,
+              let number = target["version"] as? NSNumber, CFGetTypeID(number) != CFBooleanGetTypeID(),
+              let version = number as? Int, version > 0,
+              let runId = target["run_id"] as? String, runId.range(of: #"\A[0-9a-f]{12}4[0-9a-f]{3}[89ab][0-9a-f]{15}\z"#, options: .regularExpression) != nil,
+              let caption = target["caption"] as? String, !caption.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, caption.count <= 4000,
+              let measurements = target["measurements"] as? [String], !measurements.isEmpty,
+              measurements.allSatisfy({ $0.range(of: #"\AM[1-9][0-9]*\z"#, options: .regularExpression) != nil }) else {
+            deliver(["id": id, "error": "Enter a caption and select at least one measurement before choosing a figure or table."]); return
+        }
+        sendSelectedFile(id: id, method: "experiment_exhibit_add", kind: .exhibit, chooseFile: chooseFile) { file, bytes in
+            return ["task_id": task, "brief_id": brief, "version": version, "run_id": runId,
+                    "caption": caption, "measurements": measurements,
+                    "name": file.lastPathComponent, "content_b64": bytes.base64EncodedString()]
+        }
+    }
+
     func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
         guard message.frameInfo.isMainFrame, let url = message.frameInfo.request.url,
               url.isFileURL, url.standardizedFileURL == resourceRoot.appendingPathComponent("app/ui/index.html").standardizedFileURL,
@@ -415,6 +478,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
         }
         if method == "manuscript_packet_open" {
             openWritingPacket(request, chooseFile: chooseWritingPacket)
+            return
+        }
+        if method == "experiment_exhibit_add" {
+            addRunExhibit(request, chooseFile: chooseExhibitFile)
             return
         }
         // Forward only id, method and params, so the WebView can never add other fields to a backend line.

@@ -94,3 +94,23 @@ class ManuscriptPacketTests(unittest.TestCase):
         result = self.app.handle('manuscript_paragraph_audit', {'packet_json':json.dumps(old),
                                                                 'paragraph':'A different study was larger.'})
         self.assertEqual(result['claims'][0]['status'], 'needs_review')
+
+    def test_accepts_valid_exhibits_and_rejects_malformed_exhibits(self):
+        base = json.loads(self.text)
+        valid = {'ref': 'F1', 'kind': 'figure', 'path': 'figures/plot.png', 'filename': 'plot.png',
+                 'sha256': 'a' * 64, 'bytes': 128, 'caption': 'Plot of distance.',
+                 'measurements': ['M1'], 'outputs': ['table.csv#r2']}
+        packet = json.dumps(dict(base, exhibits=[valid]))
+        opened = self.choose([('evidence-map.json', packet), ('figures/plot.png', b'\x89PNG\r\n\x1a\n')])
+        self.assertEqual(opened['version'], 1)
+        for bad in (
+            dict(valid, ref='F2'),
+            dict(valid, path='../evil.png'),
+            dict(valid, path='tables/plot.png'),
+            dict(valid, measurements=['M9']),
+            dict(valid, outputs=['wrong.csv']),
+            dict(valid, caption='   '),
+            dict(valid, sha256='not-hex'),
+        ):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                self.choose([('evidence-map.json', json.dumps(dict(base, exhibits=[bad])))])

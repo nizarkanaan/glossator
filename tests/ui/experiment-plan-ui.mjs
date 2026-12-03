@@ -27,7 +27,7 @@ async function open(page,url,fixture={}){
   const bridge=window.webkit.messageHandlers.glossator;
   const post=bridge.postMessage.bind(bridge);
   bridge.postMessage=r=>{
-   if(!r.method.startsWith('experiment_plan_')&&!r.method.startsWith('experiment_run_')&&!r.method.startsWith('experiment_result_')&&!['idea_briefs','idea_brief_get','writing_packet_export'].includes(r.method))return post(r);
+   if(!r.method.startsWith('experiment_plan_')&&!r.method.startsWith('experiment_run_')&&!r.method.startsWith('experiment_result_')&&!r.method.startsWith('experiment_exhibit_')&&!['idea_briefs','idea_brief_get','writing_packet_export'].includes(r.method))return post(r);
    const p=r.params;f.requests.push(structuredClone(r));let result;
    const fail=reason=>queueMicrotask(()=>f.fail(r,reason));
    if(f.failNext[r.method]){const message=f.failNext[r.method];delete f.failNext[r.method];return fail(message);}
@@ -61,6 +61,28 @@ async function open(page,url,fixture={}){
      reviews.push({revision:p.revision+1,created_at:'2026-12-01T16:00:00Z',assessment,decision,reason,uncertainty,deviations});
     }
     result={protocol:{...version,version:p.version},run,reviews};
+   }
+   if(r.method.startsWith('experiment_exhibit_')){
+    f.exhibits??={};const list=f.exhibits[p.run_id]??=[];
+    const present=()=>list.map((e,i)=>({...e,ref:(e.kind==='figure'?'F':'T')+(i+1)}));
+    if(r.method==='experiment_exhibit_list')result={exhibits:present()};
+    if(r.method==='experiment_exhibit_add'){
+     if(f.cancelExhibit)result={cancelled:true};
+     else{
+      const item={id:'ex'+(list.length+1),kind:'figure',filename:f.nextExhibitName||'slicing-joint.png',sha256:'a'.repeat(64),bytes:2048,caption:p.caption,measurements:p.measurements,created_at:'2026-12-02T12:00:00Z'};
+      list.push(item);const all=present();result={exhibit:all.at(-1),exhibits:all};
+     }
+    }
+    if(r.method==='experiment_exhibit_update'){
+     const found=list.find(e=>e.id===p.exhibit_id);
+     found.caption=p.caption;found.measurements=p.measurements;
+     const all=present();result={exhibit:all.find(e=>e.id===p.exhibit_id),exhibits:all};
+    }
+    if(r.method==='experiment_exhibit_remove'){
+     const idx=list.findIndex(e=>e.id===p.exhibit_id);
+     if(idx>=0)list.splice(idx,1);
+     result={exhibits:present()};
+    }
    }
    if(r.method==='experiment_plan_get')result={plan:f.plan,suggestion:f.suggestion};
    if(r.method==='experiment_plan_suggest'){
@@ -269,12 +291,36 @@ export default async function check(page,url){
  await savedReviews.getByText('This null estimate only addresses winter.',{exact:true}).waitFor();
  await completedCard.getByRole('button',{name:'Hide comparison'}).click();
  await compare.click();await packet.waitFor();
+ // Attach a figure linked to M1, test cancel, edit its caption, and verify the export hint updates.
+ await comparison.getByRole('button',{name:'Add figure or table'}).click();
+ const attachBtn=comparison.getByRole('button',{name:'Choose file and attach'});
+ assert(await attachBtn.isDisabled(),'Attach requires a caption');
+ await comparison.getByLabel('Caption',{exact:true}).fill('Two deterministic schedulers on synthetic traffic.');
+ assert(await attachBtn.isEnabled(),'Single measurement is pre-selected so caption enables attach');
+ await page.evaluate(()=>{window.rFixture.cancelExhibit=true;});
+ await attachBtn.click();
+ await comparison.getByRole('status').filter({hasText:'File selection cancelled.'}).waitFor();
+ assert(await comparison.getByLabel('Caption',{exact:true}).inputValue()==='Two deterministic schedulers on synthetic traffic.','Cancelling file selection keeps the caption draft');
+ await page.evaluate(()=>{window.rFixture.cancelExhibit=false;});
+ await attachBtn.click();
+ await comparison.getByText('F1 · slicing-joint.png',{exact:true}).waitFor();
+ const addReq=(await requests(page,'experiment_exhibit_add')).at(-1);
+ assert(addReq.measurements.length===1&&addReq.measurements[0]==='M1'&&addReq.caption==='Two deterministic schedulers on synthetic traffic.','Attach sends caption and linked measurement');
+ assert((await comparison.locator('.result-exhibits').innerText()).includes('slicing-joint.png'),'Attached figure renders in the comparison');
+ await comparison.getByRole('button',{name:'Edit',exact:true}).click();
+ await comparison.locator('.exhibit-item textarea').fill('Updated caption: two deterministic schedulers on synthetic traffic.');
+ await comparison.getByRole('button',{name:'Save changes'}).click();
+ await comparison.getByText('Updated caption: two deterministic schedulers on synthetic traffic.',{exact:true}).waitFor();
+ assert((await comparison.locator('[id^="packet-hint-"]').innerText()).includes('1 attached figure or table'),'Export hint reflects attached figure');
  await page.evaluate(()=>{window.rFixture.holdPacket=true;});
  await packet.click();
  assert(await packet.isDisabled(),'A pending save panel must not launch a second export');
  await page.evaluate(()=>{window.rFixture.finishPacket();window.rFixture.holdPacket=false;});
  await comparison.getByRole('status').filter({hasText:'Writing packet exported.'}).waitFor();
  assert((await requests(page,'writing_packet_export')).at(-1).revision===3,'Reopening should export the current saved review revision');
+ await comparison.getByRole('button',{name:'Remove',exact:true}).click();
+ await comparison.getByRole('status').filter({hasText:'Figure or table removed.'}).waitFor();
+ assert(!await comparison.locator('.exhibit-item').count(),'Removed figure disappears from the list');
  await page.evaluate(id=>{const reviews=window.rFixture.resultReviews[id];reviews.push({...reviews.at(-1),reason:'Corrected interpretation before export.',revision:4});},completed.id);
  await packet.click();await comparison.getByRole('alert').filter({hasText:'saved review changed'}).waitFor();
  await savedReviews.getByText('Corrected interpretation before export.',{exact:true}).waitFor();

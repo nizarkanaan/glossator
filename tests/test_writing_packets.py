@@ -1,4 +1,6 @@
 """One saved interpretation can travel with the sources of its literature and numerical claims."""
+import base64
+import hashlib
 import json
 from pathlib import Path
 import tempfile
@@ -69,8 +71,11 @@ class WritingPacketTests(unittest.TestCase):
         path = Path(source)
         self.assertEqual(path.parent, self.root)
         self.staging.append(path)
+        self.archive_bytes = path.read_bytes()
         with zipfile.ZipFile(path) as archive:
-            self.files = {n: archive.read(n).decode('utf-8') for n in archive.namelist()}
+            self.raw_files = {n: archive.read(n) for n in archive.namelist()}
+            self.files = {n: data.decode('utf-8') for n, data in self.raw_files.items()
+                          if not n.startswith(('figures/', 'tables/'))}
         return self.reply
 
     def test_export_binds_frozen_idea_selected_run_latest_review_and_verified_paper(self):
@@ -164,3 +169,57 @@ class WritingPacketTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.call('writing_packet_export', revision=1)
         self.assertFalse(any(path.exists() for path in self.staging))
+
+    def test_slicing_study_packet_includes_figure_linked_to_joint_row_and_opens_for_audit(self):
+        slicing_run = dict(
+            self.run,
+            id='3' * 12 + '4abc8123' + '9' * 12,
+            summary='Only two deterministic schedulers were evaluated. 20 of 20 met joint criterion.',
+            data='synthetic traffic seeds',
+            code='slicing_eval.ipynb (commit abc123)',
+            settings='20 seeds, deterministic scheduler A vs B',
+            outputs=['summary.csv#joint'],
+            measurements=[{'name': 'Joint criterion', 'value': 20, 'unit': 'seeds', 'output': 'summary.csv#joint'}],
+        )
+        self.import_run(slicing_run)
+        self.review(run_id=slicing_run['id'], assessment='supported', decision='advance',
+                    reason='Both deterministic schedulers met the joint criterion across all 20 synthetic traffic seeds.')
+        png = b'\x89PNG\r\n\x1a\n' + b'slicing-figure-payload'
+        caption = 'Joint criterion satisfaction across 20 synthetic traffic seeds for two deterministic schedulers.'
+        self.call('experiment_exhibit_add', run_id=slicing_run['id'], name='slicing-joint.png',
+                  content_b64=base64.b64encode(png).decode('ascii'), caption=caption, measurements=['M1'])
+
+        self.assertEqual(self.call('writing_packet_export', run_id=slicing_run['id'], revision=1), {'saved': True})
+        self.assertIn('figures/slicing-joint.png', self.raw_files)
+        self.assertEqual(self.raw_files['figures/slicing-joint.png'], png)
+
+        # A coauthor opening the packet outside Glossator can find the figure, reproduce the 20 of 20 count,
+        # and read from the caption that the study evaluated two deterministic schedulers on synthetic traffic.
+        ledger = json.loads(self.files['evidence-map.json'])
+        exhibit = ledger['exhibits'][0]
+        self.assertEqual(exhibit['ref'], 'F1')
+        self.assertEqual(exhibit['path'], 'figures/slicing-joint.png')
+        self.assertEqual(exhibit['sha256'], hashlib.sha256(png).hexdigest())
+        self.assertEqual(exhibit['measurements'], ['M1'])
+        self.assertEqual(exhibit['outputs'], ['summary.csv#joint'])
+        self.assertIn('two deterministic schedulers', exhibit['caption'])
+        self.assertIn('synthetic traffic', exhibit['caption'])
+        log = self.files['experimental_log.md']
+        self.assertIn('figures/slicing-joint.png', log)
+        self.assertIn('M1 · Joint criterion · 20 seeds · summary.csv#joint', log)
+        self.assertIn('slicing_eval.ipynb (commit abc123)', log)
+        self.assertIn('20 of 20 met joint criterion', log)
+        self.assertIn(caption, log)
+
+        # The exported packet with the figure still opens cleanly in the manuscript paragraph audit.
+        opened = self.app.handle('manuscript_packet_open', {
+            'name': 'slicing-packet.zip',
+            'archive_b64': base64.b64encode(self.archive_bytes).decode('ascii'),
+        })
+        self.assertEqual(opened['run_id'], slicing_run['id'])
+        audited = self.app.handle('manuscript_paragraph_audit', {
+            'packet_json': opened['packet_json'],
+            'paragraph': 'Two deterministic schedulers met joint criterion on 20 of 20 synthetic traffic seeds.',
+        })
+        self.assertEqual(audited['claims'][0]['status'], 'traced')
+        self.assertEqual(audited['claims'][0]['sources'][0]['locator'], 'summary.csv#joint')

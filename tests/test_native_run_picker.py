@@ -24,8 +24,9 @@ class NativeRunPickerTests(unittest.TestCase):
 
     def test_writing_packet_is_intercepted_before_generic_forwarding(self):
         source = (ROOT / 'app/macos/main.swift').read_text()
-        handler = source.split('    func userContentController(', 1)[1].split('    func webView(', 1)[0]
+        handler = source.split('    func userContentController(', 1)[1].split('    func webView(', 0)[0]
         self.assertIn('if method == "manuscript_packet_open"', handler.split('send(["id": request["id"]')[0])
+        self.assertIn('if method == "experiment_exhibit_add"', handler.split('send(["id": request["id"]')[0])
 
     def test_user_selection_is_bounded_and_only_record_contents_reach_the_backend(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -41,7 +42,11 @@ class NativeRunPickerTests(unittest.TestCase):
             (folder / 'study.ZIP').write_bytes(b'PK\x03\x04\x00\xff')
             (folder / 'linked.zip').symlink_to(folder / 'study.ZIP')
             with (folder / 'large.zip').open('wb') as stream:
-                stream.truncate(8 * 1024 * 1024 + 1)
+                stream.truncate(24 * 1024 * 1024 + 1)
+            (folder / 'figure.PNG').write_bytes(b'\x89PNG\r\n\x1a\nplot')
+            (folder / 'linked.png').symlink_to(folder / 'figure.PNG')
+            with (folder / 'large.png').open('wb') as stream:
+                stream.truncate(4 * 1024 * 1024 + 1)
             source = (ROOT / 'app/macos/main.swift').read_text()
             # Exercise the real AppDelegate with a fixture selection callback and no running application.
             before_app, bootstrap, _ = source.partition('\nlet app = NSApplication.shared\n')

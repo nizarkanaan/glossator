@@ -630,6 +630,16 @@ body:has(#agent-view.focus:not([hidden])) .shell>aside{display:none}
 .result-pair p,.result-review p{margin:6px 0}
 .result-pair ul{margin:6px 0;padding-left:18px}
 .result-review{margin:6px 0;padding:6px 0;border-top:1px solid var(--line)}
+.result-exhibits{margin:12px 0;padding-top:10px;border-top:1px solid var(--line);min-width:0}
+.exhibit-list{list-style:none;padding:0;margin:8px 0;display:grid;gap:10px}
+.exhibit-item{background:var(--surface);padding:10px;border:1px solid var(--line);min-width:0;overflow-wrap:anywhere}
+.exhibit-head{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:baseline;justify-content:space-between}
+.exhibit-links{margin:6px 0;padding-left:18px}
+.exhibit-form{margin:8px 0;padding:10px;background:var(--surface);border:1px solid var(--line)}
+.exhibit-measurements{border:1px solid var(--line);padding:8px 10px;margin:0 0 8px;display:grid;gap:6px;min-width:0}
+.exhibit-measurements legend{font-weight:600;padding:0 4px}
+.exhibit-check{display:flex;gap:8px;align-items:flex-start;min-width:0;overflow-wrap:anywhere}
+.exhibit-check input{margin-top:3px;flex:0 0 auto}
 .result-form{margin:10px 0}
 
 .manuscript-audit{border-bottom:1px solid var(--line);padding-bottom:12px;overflow-wrap:anywhere}

@@ -13,6 +13,7 @@ import experiment_runs
 import idea_briefs
 import manuscript_audits
 import result_comparisons
+import run_exhibits
 import scheduler
 import writing_packets
 
@@ -113,5 +114,6 @@ METHODS.update(idea_briefs.METHODS)
 METHODS.update(experiment_plans.METHODS)
 METHODS.update(experiment_runs.METHODS)
 METHODS.update(result_comparisons.METHODS)
+METHODS.update(run_exhibits.METHODS)
 METHODS.update(writing_packets.METHODS)
 METHODS.update(manuscript_audits.METHODS)

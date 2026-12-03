@@ -7,10 +7,12 @@ import zlib
 
 import experiment_runs
 import result_comparisons
+import run_exhibits
 from research import experiment_plan, ideas, paragraph_audit
 
 
 MAX_BYTES = 8 * 1024 * 1024
+MAX_ARCHIVE_BYTES = 24 * 1024 * 1024
 MAP_NAME = 'evidence-map.json'
 SCHEMA = 'glossator.writing-packet.v1'
 
@@ -61,6 +63,44 @@ def _run(record):
     experiment_runs._validate_run(run)
 
 
+def _exhibits(items, run):
+    if items is None:
+        return
+    _require(isinstance(items, list) and len(items) <= run_exhibits.MAX_EXHIBITS)
+    by_ref = {item['ref']: item['output'] for item in run.get('measurements') or []}
+    counts = {'figure': 0, 'table': 0}
+    seen_paths = set()
+    for item in items:
+        _require(isinstance(item, dict))
+        kind = item.get('kind')
+        _require(kind in ('figure', 'table'))
+        counts[kind] += 1
+        expected_ref = ('F%d' if kind == 'figure' else 'T%d') % counts[kind]
+        _require(item.get('ref') == expected_ref)
+        prefix = 'figures/' if kind == 'figure' else 'tables/'
+        path = item.get('path')
+        _text(path, 255)
+        _require(path.startswith(prefix) and '/' not in path[len(prefix):] and '..' not in path and '\x00' not in path)
+        _require(path.lower() not in seen_paths)
+        seen_paths.add(path.lower())
+        _text(item.get('filename'), run_exhibits.FILENAME_LIMIT)
+        sha = item.get('sha256')
+        _require(isinstance(sha, str) and bool(run_exhibits.SHA256_HEX.fullmatch(sha)))
+        size = item.get('bytes')
+        _require(type(size) is int and 1 <= size <= run_exhibits.MAX_EXHIBIT_BYTES)
+        caption = item.get('caption')
+        _text(caption, run_exhibits.CAPTION_LIMIT)
+        _require(bool(caption.strip()))
+        refs = item.get('measurements')
+        _require(isinstance(refs, list) and bool(refs) and len(refs) == len(set(refs)))
+        expected_outputs = []
+        for ref in refs:
+            _require(isinstance(ref, str) and ref in by_ref)
+            if by_ref[ref] not in expected_outputs:
+                expected_outputs.append(by_ref[ref])
+        _require(item.get('outputs') == expected_outputs)
+
+
 def _ledger(text):
     if not isinstance(text, str) or len(text) > MAX_BYTES:
         raise ValueError('Choose a writing packet with an evidence map up to 8 MiB.')
@@ -82,6 +122,7 @@ def _ledger(text):
     result_comparisons._review_fields(review)
     _literature(data.get('literature'))
     _run(data.get('run'))
+    _exhibits(data.get('exhibits'), data.get('run'))
     return data
 
 
@@ -89,15 +130,15 @@ def manuscript_packet_open(app, params):
     name, content = params.get('name'), params.get('archive_b64')
     if (set(params) != {'name', 'archive_b64'} or not isinstance(name, str)
             or not name.lower().endswith('.zip') or '/' in name or '\x00' in name
-            or not isinstance(content, str) or len(content) > 4 * ((MAX_BYTES + 2) // 3)):
-        raise ValueError('Select one writing packet ZIP up to 8 MiB.')
+            or not isinstance(content, str) or len(content) > 4 * ((MAX_ARCHIVE_BYTES + 2) // 3)):
+        raise ValueError('Select one writing packet ZIP up to 24 MiB.')
     _text(name, 255)
     try:
         raw = base64.b64decode(content, validate=True)
     except (ValueError, binascii.Error):
         raise ValueError('The selected writing packet could not be read.') from None
-    if len(raw) > MAX_BYTES:
-        raise ValueError('Select one writing packet ZIP up to 8 MiB.')
+    if len(raw) > MAX_ARCHIVE_BYTES:
+        raise ValueError('Select one writing packet ZIP up to 24 MiB.')
     try:
         with zipfile.ZipFile(io.BytesIO(raw)) as archive:
             names = archive.namelist()

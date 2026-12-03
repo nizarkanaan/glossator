@@ -5,6 +5,8 @@ const decisions={advance:'Advance',narrow:'Narrow',repeat:'Repeat',stop:'Stop'};
 const fields=['assessment','decision','reason','uncertainty','deviations'];
 const values=review=>Object.fromEntries(fields.map(key=>[key,review?.[key]??'']));
 const equal=(left,right)=>fields.every(key=>left[key]===right[key]);
+const formatSize=bytes=>bytes>=1024*1024?(bytes/(1024*1024)).toFixed(1)+' MiB':bytes>=1024?(bytes/1024).toFixed(1)+' KiB':bytes+' B';
+const metricLabel=(metric,index)=>'M'+(index+1)+' · '+metric.name+' · '+metric.value+(metric.unit?' '+metric.unit:'')+' · '+metric.output;
 
 function create({add,button,request,work,changed,measurements}){
  const editors=new Map();
@@ -21,7 +23,15 @@ function create({add,button,request,work,changed,measurements}){
  function send(state,method,params){
   state.error='';state.notice='';
   work(method,async()=>{
-   try{return {view:await request(method,params)};}
+   try{
+    const view=await request(method,params);
+    let exhibits=state.exhibits||[];
+    if(method==='experiment_result_get'){
+     try{exhibits=(await request('experiment_exhibit_list',params)).exhibits||[];}
+     catch{exhibits=state.exhibits||[];}
+    }
+    return {view,exhibits};
+   }
    catch(error){return {error:error.message||'Could not load or save the review.'};}
   },reply=>{
    if(reply.error){
@@ -30,8 +40,21 @@ function create({add,button,request,work,changed,measurements}){
     return;
    }
    const saved=method==='experiment_result_save';
+   state.exhibits=reply.exhibits;
    receive(state,reply.view,saved);
    if(saved)state.notice='Review saved.';
+  });
+ }
+ function exhibitAction(state,method,params,onSuccess){
+  state.error='';state.notice='';
+  work(method,async()=>{
+   try{return await request(method,params);}
+   catch(error){return {error:error.message||'Could not update figures and tables.'};}
+  },reply=>{
+   if(reply.error){state.error=reply.error;return;}
+   if(reply.cancelled){state.notice='File selection cancelled.';return;}
+   state.exhibits=reply.exhibits||[];
+   onSuccess(reply);
   });
  }
  function exportPacket(state,target){
@@ -97,6 +120,103 @@ function create({add,button,request,work,changed,measurements}){
    }
   }
  }
+ function exhibitForm(parent,items,draft,idPrefix,busy,submitLabel,onSubmit,onCancel){
+  const form=add(parent,'div',null,'idea-form exhibit-form');
+  const group=add(form,'fieldset',null,'exhibit-measurements');
+  add(group,'legend','Link to measurements');
+  let submit=null;
+  function update(){
+   if(submit)submit.disabled=busy||!draft.caption.trim()||!draft.measurements.length;
+  }
+  items.forEach((metric,index)=>{
+   const ref='M'+(index+1);
+   const row=add(group,'label',null,'exhibit-check');
+   const box=add(row,'input');box.type='checkbox';box.value=ref;box.id=idPrefix+'-'+ref;
+   box.checked=draft.measurements.includes(ref);box.disabled=busy;
+   box.onchange=()=>{
+    if(box.checked){if(!draft.measurements.includes(ref))draft.measurements.push(ref);}
+    else draft.measurements=draft.measurements.filter(x=>x!==ref);
+    draft.measurements.sort((a,b)=>Number(a.slice(1))-Number(b.slice(1)));
+    update();
+   };
+   add(row,'span',metricLabel(metric,index));
+  });
+  const field=add(form,'div',null,'plan-field');
+  const label=add(field,'label','Caption');
+  const input=add(field,'textarea');
+  input.id=idPrefix+'-caption';label.htmlFor=input.id;input.maxLength=4000;input.rows=3;
+  input.placeholder='Describe what the figure or table shows, the methods compared, and the evaluation setting.';
+  input.value=draft.caption;input.disabled=busy;input.required=true;
+  input.oninput=()=>{draft.caption=input.value;update();};
+  const actions=add(form,'div',null,'actions');
+  submit=button(actions,idPrefix+'-submit',submitLabel,onSubmit,'primary');
+  button(actions,idPrefix+'-cancel','Cancel',onCancel,'quiet').disabled=busy;
+  update();
+ }
+ function exhibitsSection(parent,state,target,key,busy){
+  const section=add(parent,'section',null,'result-exhibits');
+  add(section,'h6','Figures and tables');
+  const items=state.view.run.measurements||[];
+  if(!items.length){
+   add(section,'p','Figures and tables can be attached to runs that report measurements.','footnote');
+   return;
+  }
+  add(section,'p','Attach a figure (PNG, PDF, SVG, JPEG) or table (CSV, TSV, TeX, Markdown) and link its caption to the measurements behind it. Attached files travel inside the exported writing packet.','footnote');
+  const exhibits=state.exhibits||[];
+  if(exhibits.length){
+   const list=add(section,'ul',null,'exhibit-list');
+   for(const exhibit of exhibits){
+    const row=add(list,'li',null,'exhibit-item');
+    const head=add(row,'div',null,'exhibit-head');
+    add(head,'strong',exhibit.ref+' · '+exhibit.filename);
+    add(head,'span',(exhibit.kind==='figure'?'Figure':'Table')+' · '+formatSize(exhibit.bytes),'footnote');
+    if(state.editingExhibit?.id===exhibit.id){
+     exhibitForm(row,items,state.editingExhibit,'exhibit-edit-'+key+'-'+exhibit.id,busy,'Save changes',()=>{
+      const draft=state.editingExhibit;
+      exhibitAction(state,'experiment_exhibit_update',
+       {...target,exhibit_id:exhibit.id,caption:draft.caption,measurements:draft.measurements},
+       ()=>{state.editingExhibit=null;state.notice='Figure or table updated.';});
+     },()=>{state.editingExhibit=null;changed();});
+    }else{
+     add(row,'p',exhibit.caption,'idea-text');
+     const links=add(row,'ul',null,'exhibit-links');
+     for(const ref of exhibit.measurements){
+      const idx=Number(ref.slice(1))-1;
+      const metric=items[idx];
+      add(links,'li',metric?metricLabel(metric,idx):ref,'footnote');
+     }
+     const actions=add(row,'div',null,'actions');
+     button(actions,'exhibit-edit-'+key+'-'+exhibit.id,'Edit',()=>{
+      state.editingExhibit={id:exhibit.id,caption:exhibit.caption,measurements:[...exhibit.measurements]};
+      changed();
+     },'quiet').disabled=busy;
+     button(actions,'exhibit-remove-'+key+'-'+exhibit.id,'Remove',()=>{
+      exhibitAction(state,'experiment_exhibit_remove',{...target,exhibit_id:exhibit.id},()=>{
+       if(state.editingExhibit?.id===exhibit.id)state.editingExhibit=null;
+       state.notice='Figure or table removed.';
+      });
+     },'quiet').disabled=busy;
+    }
+   }
+  }
+  if(state.exhibitOpen){
+   exhibitForm(section,items,state.exhibitDraft,'exhibit-add-'+key,busy,'Choose file and attach',()=>{
+    const draft=state.exhibitDraft;
+    exhibitAction(state,'experiment_exhibit_add',
+     {...target,caption:draft.caption,measurements:draft.measurements},
+     ()=>{
+      state.exhibitOpen=false;state.exhibitDraft=null;state.notice='Figure or table attached.';
+     });
+   },()=>{state.exhibitOpen=false;state.exhibitDraft=null;changed();});
+  }else{
+   const openBtn=button(section,'exhibit-open-'+key,'Add figure or table',()=>{
+    state.exhibitOpen=true;
+    state.exhibitDraft={caption:'',measurements:items.length===1?['M1']:[]};
+    changed();
+   });
+   openBtn.disabled=busy||exhibits.length>=12;
+  }
+ }
  function editor(parent,state,target,key,busy,packet){
   const form=add(parent,'section',null,'idea-form result-form');
   add(form,'h6',state.view.reviews.length?'Revise your review':'Your review');
@@ -160,10 +280,15 @@ function create({add,button,request,work,changed,measurements}){
    add(panel,'p','Loading comparison…','footnote').setAttribute('role','status');
   }else{
    if(state.view)history(panel,state.view.reviews);
+   if(state.view)exhibitsSection(panel,state,target,key,busy);
    let packet=null;
    if(state.view?.reviews.length){
     packet=button(panel,'writing-packet-'+key,'Export writing packet',()=>exportPacket(state,target));
-    const hint=add(panel,'p','Export a ZIP with the chosen idea and selected evidence, frozen plan, this run and your saved review. Output references point to files in your experiment workspace.','footnote');
+    const count=(state.exhibits||[]).length;
+    const hintText=count
+     ?'Export a ZIP with the chosen idea and selected evidence, frozen plan, this run, your saved review and '+count+' attached '+(count===1?'figure or table':'figures and tables')+'.'
+     :'Export a ZIP with the chosen idea and selected evidence, frozen plan, this run and your saved review. Output references point to files in your experiment workspace.';
+    const hint=add(panel,'p',hintText,'footnote');
     hint.id='packet-hint-'+key;packet.setAttribute('aria-describedby',hint.id);
    }
    button(panel,'review-reload-'+key,'Reload saved reviews',()=>send(state,'experiment_result_get',target),'quiet').disabled=busy;
