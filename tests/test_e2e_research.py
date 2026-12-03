@@ -227,6 +227,12 @@ class ResearchEndToEnd(unittest.TestCase):
         with self.app.lock:
             return {t['role']: t for t in self.app.store.agent_tasks() if t.get('parent_task_id') == task_id}
 
+    def use_core_sources(self, task_id, **overrides):
+        """Restrict a task's scope to the five sources backed by FixtureTransport, plus any overrides."""
+        scope = self.call('scope_get', {'task_id': task_id})['scope']
+        scope['research']['sources'].update(dblp='off', pubmed='off', europe_pmc='off', ieee_xplore='off', **overrides)
+        self.call('scope_update', {'task_id': task_id, 'base_version': scope['version'], 'scope': scope})
+
     def approve_scope(self, task_id):
         scope = self.call('scope_get', {'task_id': task_id})
         self.call('scope_approve', {'task_id': task_id, 'scope_version': scope['scope']['version'],
@@ -337,8 +343,10 @@ class ResearchEndToEnd(unittest.TestCase):
         self.research_scenarios()
         default = self.call('scope_default', {'project_id': None, 'kind': 'research'})['scope']
         self.assertEqual(default['projects'], [])
-        self.assertEqual(default['research']['sources'], dict({name: 'allow' for name in research.SOURCES}, fulltext='ask'))
+        self.assertEqual(default['research']['sources'],
+                         dict({name: 'allow' for name in research.SOURCES}, ieee_xplore='off', fulltext='ask'))
         task_id = self.call('agent_create', {'project_id': None, 'kind': 'research', 'title': 'Related work'})['task_id']
+        self.use_core_sources(task_id)
         self.approve_scope(task_id)
         self.call('agent_message', {'task_id': task_id, 'text': 'Related work on transformer attention.'})
 
@@ -355,7 +363,8 @@ class ResearchEndToEnd(unittest.TestCase):
         self.assertEqual(search[0]['input'], {'tool': 'research_search', 'query': QUERY})
         result = search[2]
         self.assertEqual(result['searched'], ['semantic_scholar', 'openalex', 'arxiv', 'crossref'])
-        self.assertEqual(result['skipped'], [])
+        self.assertEqual(result['skipped'], [{'source': s, 'reason': 'off'}
+                                             for s in ('dblp', 'pubmed', 'europe_pmc', 'ieee_xplore')])
         vaswani = [p for p in result['papers'] if p['arxiv_id'] == '1706.03762']
         self.assertEqual(len(vaswani), 1)  # De-duplicated across sources.
         self.assertGreaterEqual(len(vaswani[0]['sources']), 2)
@@ -504,9 +513,7 @@ class ResearchEndToEnd(unittest.TestCase):
         (self.root / 'claude.json').write_text(json.dumps({'by_prompt': [
             {'contains': 'You are the Orchestrator', 'turns': [orchestrator]}]}))
         task_id = self.call('agent_create', {'project_id': None, 'kind': 'research', 'title': 'Ask and off'})['task_id']
-        scope = self.call('scope_get', {'task_id': task_id})['scope']
-        scope['research']['sources'].update(openalex='ask', crossref='off')
-        self.call('scope_update', {'task_id': task_id, 'base_version': scope['version'], 'scope': scope})
+        self.use_core_sources(task_id, openalex='ask', crossref='off')
         self.approve_scope(task_id)
         self.call('agent_message', {'task_id': task_id, 'text': 'Search for transformers.'})
 
@@ -544,6 +551,7 @@ class ResearchEndToEnd(unittest.TestCase):
         (self.root / 'claude.json').write_text(json.dumps({'by_prompt': [
             {'contains': 'You are the Orchestrator', 'turns': [orchestrator]}]}))
         task_id = self.call('agent_create', {'project_id': None, 'kind': 'research', 'title': 'Restart'})['task_id']
+        self.use_core_sources(task_id)
         self.approve_scope(task_id)
         self.call('agent_message', {'task_id': task_id, 'text': 'Search, then wait.'})
         wait_for(lambda: self.research_results(task_id, 'research_search'), timeout=30, message='search result')

@@ -541,10 +541,11 @@ class ResearchTaskServiceTests(unittest.TestCase):
             self.assertEqual((task['kind'], task['agent']['project_id']), ('research', None))
             self.assertEqual(task['scope']['projects'], [])
             # Usable means configured or not required (research/tasks.md); with no Keychain handshake nothing is
-            # configured, so only Unpaywall, which needs an email, starts off.
+            # configured, so Unpaywall (email) and IEEE Xplore (API key) start off.
             self.assertEqual(task['scope']['research'], {'sources': {
                 'semantic_scholar': 'allow', 'openalex': 'allow', 'arxiv': 'allow', 'crossref': 'allow',
-                'unpaywall': 'off', 'fulltext': 'ask'}})
+                'unpaywall': 'off', 'dblp': 'allow', 'pubmed': 'allow', 'europe_pmc': 'allow',
+                'ieee_xplore': 'off', 'fulltext': 'ask'}})
             self.assertEqual(self.app.store.task(task_id)['id'], task_id)
         public = self.app.handle('state', {})
         self.assertEqual((public['task_id'], public['projects']), (task_id, []))
