@@ -266,9 +266,15 @@ class RunContext:
         self.primary_workspace = self.scratch
         self.scope = copy.deepcopy(task['scope'])  # For prompts and display only; decisions read the live scope.
         # A model id from the signed-in account's model list (0B-7), or None for the provider default.
-        self.model = task.get('model') if isinstance(task.get('model'), str) and task.get('model') else None
-        # An effort level for the provider, or None for its default.
-        self.effort = task.get('effort') if isinstance(task.get('effort'), str) and task.get('effort') else None
+        if run.idea_turn and getattr(run.idea_turn, 'provider', None):
+            m = getattr(run.idea_turn, 'model', None)
+            e = getattr(run.idea_turn, 'effort', None)
+            self.model = m if isinstance(m, str) and m else None
+            self.effort = e if isinstance(e, str) and e else None
+        else:
+            self.model = task.get('model') if isinstance(task.get('model'), str) and task.get('model') else None
+            # An effort level for the provider, or None for its default.
+            self.effort = task.get('effort') if isinstance(task.get('effort'), str) and task.get('effort') else None
         self.cancel = run.cancel
         self.role = run.role
         self.access = 'read'  # Every session reads only.
@@ -777,8 +783,13 @@ class Scheduler:
             self._error(run, 'workspace_failed', "Could not create the task's folder in the app data.", False)
             return 'failed', 'workspace_failed'
         try:
-            runtime = self.runtime_factory(run.task_id)
-            run.provider = getattr(runtime, 'name', 'codex')
+            override = getattr(run.idea_turn, 'provider', None) if run.idea_turn else None
+            by_provider = getattr(self.runtime_factory, 'for_provider', None)
+            if override and callable(by_provider):
+                runtime = by_provider(override)
+            else:
+                runtime = self.runtime_factory(run.task_id)
+            run.provider = getattr(runtime, 'name', override or 'codex')
         except Exception:
             self._error(run, 'runtime_unavailable', 'The agent runtime is not available.', False)
             return 'failed', 'runtime_unavailable'

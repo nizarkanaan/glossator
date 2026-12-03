@@ -18,6 +18,7 @@ check(["experiment_exhibit_list", "experiment_exhibit_add", "experiment_exhibit_
 check(["manuscript_packet_open", "manuscript_paragraph_audit", "manuscript_draft_audit"].allSatisfy(allowedMethods.contains), "Missing manuscript audit methods")
 check(["corpus_import_bibtex", "prisma_log_export"].allSatisfy(allowedMethods.contains), "Missing systematic-review library methods")
 check(["corpus_pdf_attach", "corpus_pdf_remove"].allSatisfy(allowedMethods.contains), "Missing local PDF methods")
+check(["manuscript_referee_start", "manuscript_rebuttal_save", "manuscript_rebuttal_delete", "manuscript_rebuttal_draft", "manuscript_rebuttal_export"].allSatisfy(allowedMethods.contains), "Missing peer-review and rebuttal methods")
 let pdfSelId = String(repeating: "a", count: 64)
 let pdfRequest: [String: Any] = ["id": "pdf", "method": "corpus_pdf_attach", "params": ["task_id": "task-1", "selection_id": pdfSelId]]
 for bad in [[String: Any](), ["task_id": "task-1"], ["task_id": "../bad", "selection_id": pdfSelId],

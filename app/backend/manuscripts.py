@@ -9,6 +9,7 @@ import experiment_plans
 import experiment_runs
 import idea_briefs
 import manuscript_drafting
+import manuscript_review
 import result_comparisons
 import run_exhibits
 import scheduler
@@ -225,11 +226,19 @@ def _public_view(app, task, folder, manuscript, files, ledger):
     has_bib = 'references.bib' in files
     audit = _audit_manuscript(manuscript, ledger, has_bibliography=has_bib)
     sug = manuscript_drafting.suggestion(app, task, folder, ledger)
+    referee = manuscript_review.referee_status(app, task, folder)
+    rebuttals = manuscript_review.load_rebuttals(folder)
+    rebuttal_draft = manuscript_review.rebuttal_draft_status(app, task, folder, ledger)
+    rival = manuscript_review.pick_rival_provider(app, task)
     return {
         'manuscript': manuscript,
         'audit': audit,
         'refs': _quick_refs(ledger, tpl['format']),
         'suggestion': sug,
+        'referee': referee,
+        'rival_provider': rival['provider'],
+        'rebuttals': rebuttals,
+        'rebuttal_draft': rebuttal_draft,
         'available': _available_sources(app, task),
         'templates': manuscript_templates.list_templates(),
     }
@@ -242,12 +251,19 @@ def manuscript_get(app, params):
         templates = manuscript_templates.list_templates()
         record = _load(folder)
         if record is None:
+            rival = manuscript_review.pick_rival_provider(app, task)
             return {
                 'manuscript': None,
                 'audit': None,
                 'refs': None,
                 'suggestion': {'status': 'idle', 'section_id': None, 'body': None, 'error': '',
                                'manuscript_revision': None, 'audit_summary': None},
+                'referee': {'status': 'idle', 'provider': None, 'model': None, 'manuscript_revision': None,
+                            'report': None, 'error': '', 'created_at': None},
+                'rival_provider': rival['provider'],
+                'rebuttals': {'v': 1, 'items': []},
+                'rebuttal_draft': {'status': 'idle', 'item_id': None, 'response': None, 'error': '',
+                                   'audit_summary': None},
                 'available': available,
                 'templates': templates,
             }
@@ -401,7 +417,103 @@ def manuscript_export_bundle(app, params):
     raise ValueError('Glossator could not save the submission bundle. Try exporting again.')
 
 
+def manuscript_referee_start(app, params):
+    """Run a rival-provider pre-submission Referee Report against the saved manuscript and Corpus."""
+    with app.lock:
+        task, folder = _folder(app, params.get('task_id'))
+        existing = _load(folder)
+        if existing is None:
+            raise ValueError('Bind a reviewed run before requesting a referee report.')
+        revision = params.get('revision')
+        if type(revision) is not int or revision != existing['revision']:
+            raise ValueError('Save your manuscript edits before requesting a referee report.')
+        files, ledger = _build_bound_packet(app, task['id'], existing['binding'])
+        has_bib = 'references.bib' in files
+        audit = _audit_manuscript(existing, ledger, has_bibliography=has_bib)
+        corpus = app.scheduler._corpus_load(task)
+        ref = manuscript_review.start_referee(
+            app, task, folder, existing, ledger, corpus, audit['summary'], iso_time(app.scheduler.clock()),
+        )
+        return {'referee': ref}
+
+
+def manuscript_rebuttal_save(app, params):
+    """Add or update one reviewer comment + audited author response in the Rebuttal Studio."""
+    with app.lock:
+        task, folder = _folder(app, params.get('task_id'))
+        existing = _load(folder)
+        if existing is None:
+            raise ValueError('Bind a reviewed run before adding rebuttal items.')
+        _, ledger = _build_bound_packet(app, task['id'], existing['binding'])
+        store, item = manuscript_review.save_rebuttal_item(
+            folder, ledger,
+            item_id=params.get('item_id'),
+            reviewer=params.get('reviewer') or '',
+            comment=params.get('comment') or '',
+            response=params.get('response') or '',
+            status=params.get('status'),
+            at=iso_time(app.scheduler.clock()),
+        )
+        return {'rebuttals': store, 'item': item}
+
+
+def manuscript_rebuttal_delete(app, params):
+    """Delete one rebuttal item from the Rebuttal Studio."""
+    with app.lock:
+        _, folder = _folder(app, params.get('task_id'))
+        if _load(folder) is None:
+            raise ValueError('No manuscript is bound for this task.')
+        store = manuscript_review.delete_rebuttal_item(folder, params.get('item_id'))
+        return {'rebuttals': store}
+
+
+def manuscript_rebuttal_draft(app, params):
+    """Run a protected read-only assistant turn to draft an audited rebuttal for one referee comment."""
+    with app.lock:
+        task, folder = _folder(app, params.get('task_id'))
+        existing = _load(folder)
+        if existing is None:
+            raise ValueError('Bind a reviewed run before drafting a rebuttal.')
+        item_id = params.get('item_id')
+        store = manuscript_review.load_rebuttals(folder)
+        item = next((x for x in store['items'] if x.get('id') == item_id), None)
+        if item is None:
+            raise ValueError('Select a saved referee comment before drafting a rebuttal.')
+        _, ledger = _build_bound_packet(app, task['id'], existing['binding'])
+        draft = manuscript_review.start_rebuttal_draft(app, task, folder, existing, ledger, item)
+        return {'rebuttal_draft': draft}
+
+
+def manuscript_rebuttal_export(app, params):
+    """Export the point-by-point Rebuttal Letter as Markdown through the macOS save panel."""
+    with app.lock:
+        _, folder = _folder(app, params.get('task_id'))
+        existing = _load(folder)
+        if existing is None:
+            raise ValueError('Bind a reviewed run before exporting a rebuttal.')
+        store = manuscript_review.load_rebuttals(folder)
+        markdown = manuscript_review.render_rebuttal_markdown(existing, store)
+        suggested = 'rebuttal-%s.md' % _slug(existing['title'])
+        count = len(store['items'])
+    save = getattr(getattr(app, 'bridge', None), 'save_panel', None)
+    if not callable(save):
+        raise ValueError('Exporting needs the Glossator app window.')
+    with tempfile.NamedTemporaryFile(dir=app.storage, prefix='.rebuttal-', suffix='.md', mode='w', encoding='utf-8') as staged:
+        staged.write(markdown)
+        staged.flush()
+        answer = save(str(Path(staged.name).absolute()), suggested)
+    if answer is True or isinstance(answer, dict) and answer.get('ok') is True:
+        return {'saved': True, 'items': count, 'filename': suggested}
+    if isinstance(answer, dict) and answer.get('error') == 'cancelled':
+        return {'saved': False}
+    raise ValueError('Glossator could not save the rebuttal letter. Try exporting again.')
+
+
 METHODS = {
     fn.__name__: fn
-    for fn in (manuscript_get, manuscript_bind, manuscript_save, manuscript_section_suggest, manuscript_export_bundle)
+    for fn in (
+        manuscript_get, manuscript_bind, manuscript_save, manuscript_section_suggest, manuscript_export_bundle,
+        manuscript_referee_start, manuscript_rebuttal_save, manuscript_rebuttal_delete,
+        manuscript_rebuttal_draft, manuscript_rebuttal_export,
+    )
 }

@@ -675,3 +675,20 @@ body:has(#agent-view.focus:not([hidden])) .shell>aside{display:none}
 .audit-claim[data-status=needs_review] h4{color:var(--warn)}
 .audit-sentence,.audit-source-text{white-space:pre-wrap}
 .audit-claim ul{margin:8px 0 0;padding-left:18px}
+.manuscript-subnav{display:flex;flex-wrap:wrap;gap:6px}
+.manuscript-subnav button{font-size:13px;padding:5px 12px}
+.manuscript-subnav button[aria-pressed=true]{background:var(--subtle);color:var(--accent);border-color:var(--accent)}
+.manuscript-review,.manuscript-rebuttal{display:grid;gap:12px;min-width:0}
+.manuscript-referee-summary{margin:0;line-height:1.5}
+.referee-scores{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px;min-width:0}
+.referee-score-card{background:var(--surface);border:1px solid var(--line);padding:10px;display:grid;gap:6px;min-width:0}
+.referee-score-card .footnote{margin:0}
+.referee-critiques{display:grid;gap:10px;min-width:0}
+.referee-critiques>h4{margin:4px 0 0;font-size:14px;color:var(--muted);text-transform:uppercase;letter-spacing:.04em}
+.referee-critique{background:var(--surface);border:1px solid var(--line);border-left:3px solid var(--line);padding:10px 12px;display:grid;gap:6px;min-width:0;overflow-wrap:anywhere}
+.referee-critique.is-major{border-left-color:var(--warn)}
+.referee-critique.is-minor{border-left-color:var(--accent)}
+.referee-critique p{margin:0}
+.rebuttal-card{background:var(--surface);border:1px solid var(--line);padding:12px;display:grid;gap:8px;min-width:0;overflow-wrap:anywhere}
+.rebuttal-quote{margin:0;padding:8px 12px;border-left:3px solid var(--line);background:var(--bg);white-space:pre-wrap;overflow-wrap:anywhere}
+.rebuttal-flags{margin:0;padding-left:18px;display:grid;gap:4px;color:var(--warn)}

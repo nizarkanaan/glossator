@@ -107,9 +107,14 @@ def make_factory(app):
     """The scheduler's runtime factory. One runtime object per provider is shared by every task."""
     made = {}
 
-    def factory(task_id):
-        provider = _task_provider(app, task_id)
+    def for_provider(provider):
+        if provider not in registry.names():
+            raise ValueError('This task names an unknown agent provider.')
         if provider not in made:
             made[provider] = registry.runtime_class(provider)(app)
         return made[provider]
+
+    def factory(task_id):
+        return for_provider(_task_provider(app, task_id))
+    factory.for_provider = for_provider
     return factory

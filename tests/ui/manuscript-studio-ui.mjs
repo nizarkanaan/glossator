@@ -25,13 +25,22 @@ export default async function check(page,url){
    exhibits:[{ref:'R1.F1',kind:'figure',path:'figures/latency.png',caption:'Latency plot.',insert:'\\includegraphics{figures/latency.png}'}],
   };
   let ms=null,sug={status:'idle',section_id:null,body:null,error:'',manuscript_revision:null,audit_summary:null};
+  let referee={status:'idle',provider:null,model:null,manuscript_revision:null,report:null,error:'',created_at:null};
+  let rebuttals={v:1,items:[]};
+  let rebuttalDraft={status:'idle',item_id:null,response:null,error:'',audit_summary:null};
+  let rebSeq=0;
   const makeAudit=()=>({
    format:'latex',
    sections:ms&&ms.sections.some(s=>s.body.trim())?[{title:'Experiments',claims:[{text:'Median change was 4.2 ms [R1.M1].',status:'traced',reason:'Traces to R1.M1.',sources:[{ref:'R1.M1',label:'Median change',detail:'4.2 ms',locator:'R1 · metrics.csv#row=1'}]}]}]:[],
    figures:[],
    summary:ms&&ms.sections.some(s=>s.body.trim())?{total_claims:1,traced:1,needs_review:0,figures_checked:0,missing_figures:0}:{total_claims:0,traced:0,needs_review:0,figures_checked:0,missing_figures:0},
   });
-  const view=()=>({manuscript:ms?JSON.parse(JSON.stringify(ms)):null,audit:ms?makeAudit():null,refs:ms?refs:null,suggestion:JSON.parse(JSON.stringify(sug)),available,templates});
+  const view=()=>({
+   manuscript:ms?JSON.parse(JSON.stringify(ms)):null,audit:ms?makeAudit():null,refs:ms?refs:null,
+   suggestion:JSON.parse(JSON.stringify(sug)),referee:JSON.parse(JSON.stringify(referee)),
+   rival_provider:'codex',rebuttals:JSON.parse(JSON.stringify(rebuttals)),
+   rebuttal_draft:JSON.parse(JSON.stringify(rebuttalDraft)),available,templates,
+  });
   window.webkit.messageHandlers.glossator.postMessage=function(r){
    if(!r.method.startsWith('manuscript_')||r.method==='manuscript_packet_open'||r.method==='manuscript_paragraph_audit'||r.method==='manuscript_draft_audit')return post(r);
    f.requests.push(JSON.parse(JSON.stringify(r)));const p=r.params||{};let result;
@@ -48,6 +57,38 @@ export default async function check(page,url){
     result={suggestion:JSON.parse(JSON.stringify(sug))};
    }else if(r.method==='manuscript_export_bundle'){
     result={saved:true,entry_file:'main.tex',summary:makeAudit().summary};
+   }else if(r.method==='manuscript_referee_start'){
+    referee={
+     status:'completed',provider:'codex',model:null,manuscript_revision:ms.revision,error:'',created_at:'2026-12-03T16:00:00Z',
+     report:{
+      overall_recommendation:'weak_accept',
+      summary:'Clean paired cache-warming evaluation; add a cold-start baseline note.',
+      scores:{
+       soundness:{score:4,rationale:'Paired replay is solid.'},
+       novelty_vs_corpus:{score:3,rationale:'Builds cleanly on Lovelace (2021).'},
+       protocol_fidelity:{score:5,rationale:'Matches frozen protocol.'},
+       baselines_and_ablation:{score:3,rationale:'Could discuss cold-start bursts.'},
+      },
+      critiques:[{id:'C1',severity:'major',target_section:'Experiments',reference:'R1.M1',comment:'Clarify p99 tail latency scope.',suggestion:'Note median-only scope in Experiments.'}],
+     },
+    };
+    result={referee:JSON.parse(JSON.stringify(referee))};
+   }else if(r.method==='manuscript_rebuttal_save'){
+    const hasResp=!!(p.response&&p.response.trim());
+    const audit=hasResp?{summary:{total_claims:1,traced:1,needs_review:0,figures_checked:0,missing_figures:0},sections:[]}:null;
+    const id=p.item_id||('reb-'+(++rebSeq));
+    const item={id,reviewer:p.reviewer,comment:p.comment,response:p.response||'',status:p.status||(hasResp?'drafted':'open'),audit,updated_at:'2026-12-03T16:01:00Z'};
+    const idx=rebuttals.items.findIndex(x=>x.id===id);
+    if(idx>=0)rebuttals.items[idx]=item;else rebuttals.items.push(item);
+    result={rebuttals:JSON.parse(JSON.stringify(rebuttals)),item};
+   }else if(r.method==='manuscript_rebuttal_delete'){
+    rebuttals.items=rebuttals.items.filter(x=>x.id!==p.item_id);
+    result={rebuttals:JSON.parse(JSON.stringify(rebuttals))};
+   }else if(r.method==='manuscript_rebuttal_draft'){
+    rebuttalDraft={status:'completed',item_id:p.item_id,response:'Median change was 4.2 ms [R1.M1].',error:'',audit_summary:{total_claims:1,traced:1,needs_review:0,figures_checked:0,missing_figures:0}};
+    result={rebuttal_draft:JSON.parse(JSON.stringify(rebuttalDraft))};
+   }else if(r.method==='manuscript_rebuttal_export'){
+    result={saved:true,items:rebuttals.items.length,filename:'rebuttal-cache-warming-study.md'};
    }
    queueMicrotask(()=>f.respond(r,result));
   };
@@ -76,8 +117,28 @@ export default async function check(page,url){
  await page.locator('#manuscript-export').click();
  await box.locator('.manuscript-note').filter({hasText:'Saved submission bundle (main.tex).'}).waitFor();
 
+ // Rival-provider Referee Report subview (requires approved scope).
+ await page.locator('#manuscript-view-referee').click();
+ assert(await page.locator('#manuscript-referee-run').isDisabled(),'Referee run gated until scope approved');
+ await page.locator('[data-agent-tab=details]').click();
+ await page.locator('#agent-scope').getByRole('button',{name:'Approve scope',exact:true}).click();
+ await page.locator('[data-agent-tab=manuscript]').click();
+ await page.locator('#manuscript-referee-run').click();
+ await box.locator('.referee-critique').first().waitFor();
+ assert((await text(box)).includes('Recommendation: Weak accept')&&(await box.locator('.referee-score-card').count())===4,'Referee report recommendation and 4 score cards rendered');
+
+ // Copy critique to Rebuttal Studio, save audited response, and export rebuttal Markdown.
+ await box.locator('.referee-critique').first().getByRole('button',{name:'Copy to Rebuttal',exact:true}).click();
+ await box.locator('.rebuttal-card').first().waitFor();
+ await page.locator('#rebuttal-resp-reb-1').fill('Median change was 4.2 ms [R1.M1].');
+ await page.locator('#rebuttal-save-reb-1').click();
+ await box.locator('.manuscript-note').filter({hasText:'Saved and audited rebuttal response.'}).waitFor();
+ assert((await text(box.locator('.rebuttal-card').first())).includes('1 traced'),'Rebuttal item audited inline');
+ await page.locator('#rebuttal-export').click();
+ await box.locator('.manuscript-note').filter({hasText:'Saved rebuttal letter (1 item).'}).waitFor();
+
  // Responsive fit check down to 320px.
  const fits=await fit(page,'manuscript',null,false);
  assert(!errors.length,'Page errors: '+errors.join('; '));
- return {checks:'manuscript studio tab, multi-run evidence binding, verified quick-insert chips, save & live audit summary, submission bundle ZIP export, responsive 320-1280 fit',fits:fits.length};
+ return {checks:'manuscript studio tab, multi-run evidence binding, verified quick-insert chips, save & live audit summary, submission bundle ZIP export, rival-provider referee report, rebuttal studio & export, responsive 320-1280 fit',fits:fits.length};
 }

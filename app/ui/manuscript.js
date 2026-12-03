@@ -8,9 +8,10 @@ const clone=v=>JSON.parse(JSON.stringify(v));
 function create({request,changed}){
  const state={
   data:null,loading:false,busy:false,error:'',note:'',
-  draft:null,activeSectionId:'',
+  draft:null,activeSectionId:'',subview:'draft',
   bindSelection:'',bindTemplate:'neurips_latex',bindExtras:[],
   setupOpen:true,needsReviewOnly:false,dismissedSuggestionKey:'',
+  newReviewer:'Reviewer 1',newComment:'',rebuttalEdits:{},dismissedRebuttalKey:'',
  };
 
  function adoptServer(reply){
@@ -257,6 +258,225 @@ function create({request,changed}){
   }
  }
 
+ const REC_LABELS={accept:'Accept',weak_accept:'Weak accept',borderline:'Borderline',weak_reject:'Weak reject',reject:'Reject'};
+ const SCORE_LABELS={
+  soundness:'Soundness',
+  novelty_vs_corpus:'Novelty vs. Corpus',
+  protocol_fidelity:'Protocol fidelity',
+  baselines_and_ablation:'Baselines & ablations',
+ };
+ const providerLabel=p=>p==='claude'?'Claude':p==='codex'?'Codex':(p||'Rival provider');
+
+ function renderReferee(parent,data,ms,dirty,draftBlocked){
+  const ref=data.referee||{status:'idle'};
+  const running=ref.status==='running';
+  const sec=el('section','manuscript-review',null,parent);
+  const head=el('div','manuscript-section-head',null,sec);
+  el('h3','','Rival-Provider Referee Report',head);
+  el('span','footnote','Reviewer provider: '+providerLabel(ref.provider||data.rival_provider),head);
+  const acts=el('div','actions',null,sec);
+  const runBtn=el('button','primary','Run rival referee report',acts);
+  runBtn.type='button';runBtn.id='manuscript-referee-run';
+  runBtn.disabled=state.busy||dirty||running||!!draftBlocked;
+  if(dirty)runBtn.title='Save your manuscript edits before running peer review.';
+  else if(draftBlocked)runBtn.title=draftBlocked;
+  runBtn.onclick=()=>{
+   run('manuscript_referee_start',{revision:ms.revision},reply=>{
+    state.data.referee=reply.referee;
+    state.note='Started rival referee review with '+providerLabel(reply.referee?.provider||data.rival_provider)+'.';
+   });
+  };
+  const reloadBtn=el('button','quiet','Reload',acts);
+  reloadBtn.type='button';reloadBtn.disabled=state.busy||state.loading;reloadBtn.onclick=load;
+
+  if(running){
+   el('p','notice','Rival reviewer ('+providerLabel(ref.provider)+') is evaluating your manuscript against the evidence packet and Corpus. Reload when the turn finishes.',sec).setAttribute('role','status');
+   return;
+  }
+  if(ref.status==='failed'&&ref.error){
+   el('p','error-text','Referee review failed: '+ref.error,sec).setAttribute('role','alert');
+  }
+  if(ref.status!=='completed'||!ref.report){
+   el('p','muted','Run a pre-submission referee report with a rival model to stress-test soundness, novelty against your Corpus, protocol fidelity, and missing baselines.',sec);
+   return;
+  }
+  const rep=ref.report;
+  const banner=el('div','manuscript-audit-bar',null,sec);
+  const recText=REC_LABELS[rep.overall_recommendation]||rep.overall_recommendation;
+  el('strong','','Recommendation: '+recText,banner);
+  const metaText='Reviewed by '+providerLabel(ref.provider)+(ref.manuscript_revision!=null?' on revision '+ref.manuscript_revision:'')
+   +(ref.manuscript_revision!=null&&ref.manuscript_revision!==ms.revision?' (draft has newer edits)':'');
+  el('span','footnote',metaText,banner);
+  el('p','manuscript-referee-summary',rep.summary,sec);
+
+  const grid=el('div','referee-scores',null,sec);
+  for(const axis of Object.keys(SCORE_LABELS)){
+   const entry=(rep.scores||{})[axis];
+   if(!entry)continue;
+   const card=el('div','referee-score-card',null,grid);
+   const top=el('div','manuscript-section-head',null,card);
+   el('strong','',SCORE_LABELS[axis],top);
+   el('span','badge',entry.score+' / 5',top);
+   el('p','footnote',entry.rationale,card);
+  }
+
+  const list=el('div','referee-critiques',null,sec);
+  el('h4','','Critiques ('+(rep.critiques||[]).length+')',list);
+  for(const c of rep.critiques||[]){
+   const item=el('article','referee-critique is-'+c.severity,null,list);
+   const top=el('div','manuscript-section-head',null,item);
+   el('strong','',c.id+' · '+c.target_section,top);
+   el('span','badge',c.severity,top);
+   if(c.reference)el('p','footnote','Ref: '+c.reference,item);
+   el('p','',c.comment,item);
+   if(c.suggestion)el('p','footnote','Suggestion: '+c.suggestion,item);
+   const cActs=el('div','actions',null,item);
+   const targetSec=(state.draft?.sections||[]).find(s=>s.heading.toLowerCase()===String(c.target_section||'').toLowerCase());
+   if(targetSec){
+    const jump=el('button','quiet','Go to '+targetSec.heading,cActs);jump.type='button';
+    jump.onclick=()=>{state.subview='draft';state.activeSectionId=targetSec.id;changed();requestAnimationFrame(()=>document.getElementById('manuscript-sec-'+targetSec.id)?.focus());};
+   }
+   const toReb=el('button','quiet','Copy to Rebuttal',cActs);toReb.type='button';toReb.disabled=state.busy;
+   toReb.onclick=()=>{
+    const reviewer='Rival Referee ('+providerLabel(ref.provider)+')';
+    const comment='['+c.id+' · '+c.target_section+'] '+c.comment+(c.suggestion?'\nSuggestion: '+c.suggestion:'');
+    run('manuscript_rebuttal_save',{reviewer,comment,response:''},reply=>{
+     state.data.rebuttals=reply.rebuttals;state.subview='rebuttal';state.note='Copied '+c.id+' into the Rebuttal Studio.';
+    });
+   };
+  }
+ }
+
+ function renderRebuttal(parent,data,ms,draftBlocked){
+  const items=(data.rebuttals?.items)||[];
+  const rd=data.rebuttal_draft||{status:'idle'};
+  const rdRunning=rd.status==='running';
+  const rdKey=rd.item_id+':'+(rd.response?.length||0);
+
+  const sec=el('section','manuscript-rebuttal',null,parent);
+  const head=el('div','manuscript-section-head',null,sec);
+  el('h3','','Rebuttal Studio',head);
+  const topActs=el('div','actions',null,head);
+  const expBtn=el('button','','Export rebuttal (.md)',topActs);
+  expBtn.type='button';expBtn.id='rebuttal-export';expBtn.disabled=state.busy||!items.length;
+  expBtn.onclick=()=>{
+   run('manuscript_rebuttal_export',{},reply=>{
+    if(reply.saved)state.note='Saved rebuttal letter ('+reply.items+' item'+(reply.items===1?'':'s')+').';
+    else state.note='Rebuttal export cancelled.';
+   });
+  };
+
+  const form=el('div','idea-form rebuttal-add-form',null,sec);
+  const rf=el('div','plan-field',null,form);
+  const rl=el('label','','Reviewer label',rf);
+  const ri=el('input',null,null,rf);ri.id='rebuttal-new-reviewer';rl.htmlFor=ri.id;ri.value=state.newReviewer;ri.maxLength=120;ri.disabled=state.busy;
+  ri.oninput=()=>{state.newReviewer=ri.value;};
+  const cf=el('div','plan-field',null,form);
+  const cl=el('label','','Referee comment',cf);
+  const ci=el('textarea',null,null,cf);ci.id='rebuttal-new-comment';cl.htmlFor=ci.id;ci.rows=3;ci.value=state.newComment;ci.disabled=state.busy;
+  ci.placeholder='Paste a referee comment or question here…';
+  ci.oninput=()=>{state.newComment=ci.value;};
+  const addActs=el('div','actions',null,form);
+  const addBtn=el('button','primary','Add referee comment',addActs);addBtn.type='button';addBtn.id='rebuttal-add';
+  addBtn.disabled=state.busy;
+  addBtn.onclick=()=>{
+   run('manuscript_rebuttal_save',{reviewer:state.newReviewer,comment:state.newComment,response:''},reply=>{
+    state.data.rebuttals=reply.rebuttals;state.newComment='';state.note='Added referee comment.';
+   });
+  };
+
+  if(rdRunning){
+   el('p','notice','Assistant is drafting an audited rebuttal response. Reload when the turn finishes.',sec).setAttribute('role','status');
+  }else if(rd.status==='failed'&&rd.error){
+   el('p','error-text','Rebuttal draft failed: '+rd.error,sec).setAttribute('role','alert');
+  }
+
+  if(!items.length){
+   el('p','muted','Paste referee comments above (or copy critiques from your Referee Report) to draft and deterministically audit point-by-point responses.',sec);
+   return;
+  }
+
+  for(const item of items){
+   const card=el('article','rebuttal-card',null,sec);
+   const cHead=el('div','manuscript-section-head',null,card);
+   el('strong','',item.reviewer,cHead);
+   const metaRow=el('div','actions',null,cHead);
+   const sum=item.audit?.summary;
+   if(sum&&sum.total_claims){
+    el('span','footnote',sum.traced+' traced · '+sum.needs_review+' needs review',metaRow);
+   }
+   const st=el('select',null,null,metaRow);st.setAttribute('aria-label','Status for '+item.reviewer);st.disabled=state.busy;
+   for(const s of ['open','drafted','resolved']){const o=el('option','',s,st);o.value=s;o.selected=item.status===s;}
+   st.onchange=()=>{
+    const text=state.rebuttalEdits[item.id]??item.response??'';
+    run('manuscript_rebuttal_save',{item_id:item.id,reviewer:item.reviewer,comment:item.comment,response:text,status:st.value},reply=>{
+     state.data.rebuttals=reply.rebuttals;delete state.rebuttalEdits[item.id];state.note='Updated rebuttal status.';
+    });
+   };
+   const del=el('button','link-button','Delete',metaRow);del.type='button';del.disabled=state.busy;
+   del.onclick=()=>{
+    run('manuscript_rebuttal_delete',{item_id:item.id},reply=>{
+     state.data.rebuttals=reply.rebuttals;delete state.rebuttalEdits[item.id];state.note='Removed rebuttal item.';
+    });
+   };
+
+   el('blockquote','rebuttal-quote',item.comment,card);
+   const curText=state.rebuttalEdits[item.id]??item.response??'';
+   const respArea=el('textarea','manuscript-body',null,card);
+   respArea.id='rebuttal-resp-'+item.id;respArea.rows=4;respArea.value=curText;respArea.disabled=state.busy;
+   respArea.placeholder='Write your evidence-backed response using [E#], [M#], [R1.M1] tags…';
+   respArea.oninput=()=>{state.rebuttalEdits[item.id]=respArea.value;};
+
+   const rActs=el('div','actions',null,card);
+   const saveR=el('button','primary','Save & audit response',rActs);saveR.type='button';saveR.id='rebuttal-save-'+item.id;
+   saveR.disabled=state.busy;
+   saveR.onclick=()=>{
+    const text=state.rebuttalEdits[item.id]??item.response??'';
+    run('manuscript_rebuttal_save',{item_id:item.id,reviewer:item.reviewer,comment:item.comment,response:text,status:text.trim()?'drafted':'open'},reply=>{
+     state.data.rebuttals=reply.rebuttals;delete state.rebuttalEdits[item.id];state.note='Saved and audited rebuttal response.';
+    });
+   };
+   const draftR=el('button','quiet','Draft with assistant',rActs);draftR.type='button';draftR.id='rebuttal-draft-'+item.id;
+   draftR.disabled=state.busy||rdRunning||!!draftBlocked;
+   if(draftBlocked)draftR.title=draftBlocked;
+   draftR.onclick=()=>{
+    run('manuscript_rebuttal_draft',{item_id:item.id},reply=>{
+     state.data.rebuttal_draft=reply.rebuttal_draft;state.note='Requested audited rebuttal draft.';
+    });
+   };
+
+   if(rd.status==='completed'&&rd.item_id===item.id&&rd.response&&state.dismissedRebuttalKey!==rdKey){
+    const prev=el('div','manuscript-suggestion',null,card);
+    const pSum=rd.audit_summary;
+    el('strong','',pSum?'Proposed rebuttal ('+pSum.traced+' traced · '+pSum.needs_review+' needs review)':'Proposed rebuttal',prev);
+    el('pre','history-text',rd.response,prev);
+    const pActs=el('div','actions',null,prev);
+    const adopt=el('button','primary','Adopt & audit',pActs);adopt.type='button';adopt.id='rebuttal-adopt-'+item.id;
+    adopt.onclick=()=>{
+     state.dismissedRebuttalKey=rdKey;
+     run('manuscript_rebuttal_save',{item_id:item.id,reviewer:item.reviewer,comment:item.comment,response:rd.response,status:'drafted'},reply=>{
+      state.data.rebuttals=reply.rebuttals;delete state.rebuttalEdits[item.id];state.note='Adopted and audited rebuttal response.';
+     });
+    };
+    const disc=el('button','quiet','Discard',pActs);disc.type='button';
+    disc.onclick=()=>{state.dismissedRebuttalKey=rdKey;changed();};
+   }
+
+   if(item.audit?.sections?.length){
+    const flagged=[];
+    for(const s of item.audit.sections)for(const cl of s.claims||[])if(cl.status!=='traced')flagged.push(cl);
+    if(flagged.length){
+     const ul=el('ul','rebuttal-flags',null,card);
+     for(const cl of flagged){
+      const li=el('li','footnote',null,ul);
+      el('strong','','Needs review: ',li);
+      li.append(document.createTextNode(cl.text+' — '+cl.reason));
+     }
+    }
+   }
+  }
+ }
+
  function render(container,{draftBlocked}){
   if(!state.data&&!state.loading&&!state.error)load();
   const keep=document.activeElement&&container.contains(document.activeElement)?{id:document.activeElement.id,start:document.activeElement.selectionStart,end:document.activeElement.selectionEnd}:null;
@@ -275,6 +495,22 @@ function create({request,changed}){
   if(!ms||!d)return;
 
   const dirty=isDirty();
+  const rebCount=(state.data.rebuttals?.items||[]).length;
+  const subnav=el('div','manuscript-subnav',null,container);subnav.setAttribute('role','group');subnav.setAttribute('aria-label','Manuscript Studio views');
+  for(const [k,label] of [['draft','Draft'],['referee','Referee Report'],['rebuttal',rebCount?'Rebuttal ('+rebCount+')':'Rebuttal']]){
+   const b=el('button','',label,subnav);b.type='button';b.id='manuscript-view-'+k;
+   b.setAttribute('aria-pressed',String(state.subview===k));
+   b.onclick=()=>{state.subview=k;changed();};
+  }
+
+  if(state.subview==='referee'){
+   renderReferee(container,state.data,ms,dirty,draftBlocked);
+   return;
+  }
+  if(state.subview==='rebuttal'){
+   renderRebuttal(container,state.data,ms,draftBlocked);
+   return;
+  }
   const sug=state.data.suggestion||{status:'idle'};
   const sugRunning=sug.status==='running';
   const sugKey=sug.section_id+':'+sug.manuscript_revision+':'+(sug.body?.length||0);
@@ -379,7 +615,11 @@ function create({request,changed}){
   }
  }
 
- return {render,load,isRunning:()=>state.data?.suggestion?.status==='running'};
+ return {
+  render,
+  load,
+  isRunning:()=>state.data?.suggestion?.status==='running'||state.data?.referee?.status==='running'||state.data?.rebuttal_draft?.status==='running',
+ };
 }
 
 window.glossatorManuscript={create};
