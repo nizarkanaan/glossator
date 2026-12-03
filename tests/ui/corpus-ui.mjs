@@ -160,6 +160,24 @@ export default async function check(page,url){
  await page.waitForFunction(()=>window.rFixture.requests.some(r=>r.method==='agent_message'));
  const [start]=await requests(page,'table_start');
  assert(start.task_id==='r1'&&start.rows==='selected'&&start.columns[0].id==='design'&&JSON.stringify(start.paper_ids)===JSON.stringify(['fixture-0','fixture-3']),'Only the selected papers may go to the table: '+JSON.stringify(start));
+ // Library workflows: Import BibTeX (.bib) and Export PRISMA-S log in the Corpus tab.
+ await page.locator('[data-agent-tab=corpus]').click();
+ await page.locator('#corpus-import-bibtex').click();
+ await box.locator('.corpus-note').filter({hasText:'BibTeX import cancelled.'}).waitFor();
+ await page.evaluate(()=>{
+  const c=JSON.parse(JSON.stringify(window.rFixture.corpora.r1));
+  c.papers.unshift({selection_id:'bib-1',paper:{v:1,title:'Zotero Imported Study',authors:['Clara Müller'],year:2024,venue:'Systems Journal',doi:'10.5555/zotero.1',arxiv_id:null,abstract:null,citation_count:null,url:'https://doi.org/10.5555/zotero.1',oa_url:null,retracted:false,sources:['bibtex_import']},found:[{tool:'bibtex_import',query:'zotero.bib',member:'Imported',at:'2026-12-03T11:00:00Z'}],check:null});
+  window.rFixture.bibtexImport={corpus:c,imported:1,merged:0,skipped:0,parsed:1,name:'zotero.bib'};
+ });
+ await page.locator('#corpus-import-bibtex').click();
+ await box.locator('.corpus-note').filter({hasText:'Imported 1 paper added from zotero.bib.'}).waitFor();
+ await page.locator('#corpus-search').fill('');
+ await page.locator('#corpus-filter-all').click();
+ assert((await text(box)).includes('Zotero Imported Study')&&(await text(box)).includes('BibTeX import “zotero.bib”'),'Imported BibTeX paper rendered with provenance');
+ await page.locator('#corpus-export-prisma').click();
+ await box.locator('.corpus-note').filter({hasText:'Saved PRISMA-S search log.'}).waitFor();
+ const [prismaReq]=await requests(page,'prisma_log_export');
+ assert(prismaReq.task_id==='r1','PRISMA-S export targets current task');
  assert(!errors.length,'Page errors: '+errors.join('; '));
  assert(!(await page.evaluate(()=>window.pwned)),'Script ran');
  return {checks:'corpus tab, unverified references, verdict words, provenance, literal text, https links, 50 then all, filters, search, sort, live refetch, task-local selection across filters, selection limit and clear, selected rows in Evidence after explicit replacement and scope approval, responsive fit',fits:fits.length};

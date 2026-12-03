@@ -11,6 +11,7 @@ import re
 import experiment_plans
 import experiment_runs
 import idea_briefs
+import library_api
 import manuscript_audits
 import result_comparisons
 import run_exhibits
@@ -117,3 +118,4 @@ METHODS.update(result_comparisons.METHODS)
 METHODS.update(run_exhibits.METHODS)
 METHODS.update(writing_packets.METHODS)
 METHODS.update(manuscript_audits.METHODS)
+METHODS.update(library_api.METHODS)

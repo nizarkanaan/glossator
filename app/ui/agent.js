@@ -363,7 +363,7 @@ function evidenceArea(id){
   onResolve:(row,column,value)=>{host.request('table_resolve',{task_id:id,row,column,value},{manual:true}).then(x=>{t.data=x;}).catch(e=>{t.error=e.message;}).finally(()=>{t.rev++;refresh();});},
   onExport:()=>{t.note='';host.request('table_export',{task_id:id},{manual:true}).then(()=>host.request('task_output_save',{task_id:id,name:'evidence.csv'},{manual:true})).then(r=>{t.note=r?.saved?'Saved evidence.csv.':'Not saved.';}).catch(e=>{t.error=e.message;}).finally(()=>{t.rev++;refresh();});}});
 }
-function corpusInfo(id){if(!corpora.has(id))corpora.set(id,{data:null,loading:false,error:'',loadedFor:undefined,timer:null,ui:{q:'',filter:'all',sort:'found',all:false,selected:new Set()},rev:0});return corpora.get(id);}
+function corpusInfo(id){if(!corpora.has(id))corpora.set(id,{data:null,loading:false,busy:false,error:'',note:'',loadedFor:undefined,timer:null,ui:{q:'',filter:'all',sort:'found',all:false,selected:new Set()},rev:0});return corpora.get(id);}
 function loadCorpus(id){
  const c=corpusInfo(id);if(c.loading)return;c.loading=true;c.rev++;c.loadedFor=S.corpus(id);
  host.request('task_corpus',{task_id:id},{manual:true}).then(r=>{c.data=r&&typeof r==='object'?r:null;c.error='';}).catch(e=>{c.error=e.message||'The corpus could not be loaded.';}).finally(()=>{c.loading=false;c.rev++;refresh();});
@@ -373,9 +373,27 @@ function corpusArea(id){
  if(!c.data&&!c.loading&&!c.error)loadCorpus(id);
  // Each event is a new object, even when a changed title or retraction leaves the counts identical.
  else if(!c.loading&&ev!==c.loadedFor&&!c.timer)c.timer=setTimeout(()=>{c.timer=null;if(current===id&&tabs.get(id)==='corpus')loadCorpus(id);},1000);
- const compareBlocked=c.loading||ev!==c.loadedFor||!!c.error||!!tables.get(id)?.busy;
- const box=$('agent-corpus'),key=id+':'+c.rev+':'+compareBlocked;if(box.dataset.key===key)return;box.dataset.key=key;
- window.glossatorCorpus.render(box,c.data,c.ui,{loading:c.loading,error:c.error,compareBlocked,retry:()=>{loadCorpus(id);refresh();},refresh:()=>{c.rev++;refresh();},
+ const compareBlocked=c.loading||c.busy||ev!==c.loadedFor||!!c.error||!!tables.get(id)?.busy;
+ const box=$('agent-corpus'),key=id+':'+c.rev+':'+compareBlocked+':'+c.busy;if(box.dataset.key===key)return;box.dataset.key=key;
+ window.glossatorCorpus.render(box,c.data,c.ui,{loading:c.loading,busy:c.busy,error:c.error,note:c.note,compareBlocked,retry:()=>{loadCorpus(id);refresh();},refresh:()=>{c.rev++;refresh();},
+  onImportBibtex:()=>{
+   if(c.busy)return;c.busy=true;c.error='';c.note='';c.rev++;refresh();
+   host.request('corpus_import_bibtex',{task_id:id},{manual:true}).then(r=>{
+    if(r?.cancelled){c.note='BibTeX import cancelled.';return;}
+    if(r?.corpus&&typeof r.corpus==='object')c.data=r.corpus;
+    const parts=[];
+    if(r?.imported)parts.push(r.imported+' '+(r.imported===1?'paper added':'papers added'));
+    if(r?.merged)parts.push(r.merged+' already in corpus');
+    if(r?.skipped)parts.push(r.skipped+' skipped');
+    c.note=(parts.length?'Imported '+parts.join(', '):'No new papers added')+(r?.name?' from '+r.name:'')+'.';
+   }).catch(e=>{c.error=e.message||'Could not import the BibTeX file.';}).finally(()=>{c.busy=false;c.rev++;refresh();});
+  },
+  onExportPrisma:()=>{
+   if(c.busy)return;c.busy=true;c.error='';c.note='';c.rev++;refresh();
+   host.request('prisma_log_export',{task_id:id},{manual:true}).then(r=>{
+    c.note=r?.saved?'Saved PRISMA-S search log.':'PRISMA-S log export cancelled.';
+   }).catch(e=>{c.error=e.message||'Could not export the PRISMA-S search log.';}).finally(()=>{c.busy=false;c.rev++;refresh();});
+  },
   onCompare:selection=>{
    const t=tableInfo(id);t.ideas?.close();t.ui.selection=selection;t.ui.confirmNew=false;t.ui.drawer=null;t.ui.typing=null;t.error='';t.note='';t.rev++;
    showResultTab('evidence');

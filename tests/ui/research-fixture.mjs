@@ -81,6 +81,12 @@ export async function install(page,url,opts={}){
    else if(r.method==='task_delete'){const gone=new Set([p.task_id]);for(let grew=true;grew;){grew=false;for(const x of research)if(gone.has(x.parent_task_id)&&!gone.has(x.id)){gone.add(x.id);grew=true;}}for(let i=research.length-1;i>=0;i--)if(gone.has(research[i].id))research.splice(i,1);result={deleted:[...gone]};queueMicrotask(()=>f.setState());}
    else if(r.method==='display_update'){f.display={v:1,thinking:'summary',searches:'summary',tools:true,citations:true,plans:true,notes:true,...p.display};result=f.display;}
    else if(r.method==='task_corpus'){const c=f.corpora[p.task_id];if(!c){queueMicrotask(()=>f.fail(r,'Only research tasks have a corpus.'));return;}result=JSON.parse(JSON.stringify(c));}
+   else if(r.method==='corpus_import_bibtex'){
+    const c=f.corpora[p.task_id];
+    if(f.bibtexImport){result=JSON.parse(JSON.stringify(f.bibtexImport));if(result.corpus)f.corpora[p.task_id]=JSON.parse(JSON.stringify(result.corpus));}
+    else result={cancelled:true,corpus:c};
+   }
+   else if(r.method==='prisma_log_export')result={saved:f.saved,searches:1,unique_papers:(f.corpora[p.task_id]?.papers||[]).length,imported_records:0};
    else if(r.method==='agent_answer'||r.method==='team_answer')result={accepted:true};
    queueMicrotask(()=>f.respond(r,result));
   }}}};

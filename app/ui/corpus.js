@@ -13,7 +13,7 @@ const MAX_SELECTED=50;
 const VERDICT={verified:'Verified',retracted:'Retracted: do not cite'};
 const OPEN={mismatch:'Not verified: differs from the published record',not_found:'Not verified: not found in the sources checked',unchecked:'Not checked'};
 const FIELD={title:'title',year:'year',authors:'authors',doi:'DOI',arxiv_id:'arXiv ID'};
-const TOOL={research_search:'search',research_citations:'citations of',research_paper:'lookup',verify_citations:'citation check'};
+const TOOL={research_search:'search',research_citations:'citations of',research_paper:'lookup',verify_citations:'citation check',bibtex_import:'BibTeX import'};
 const FILTERS=[['all','All'],['verified','Checked'],['unchecked','Not checked'],['open','Open access']];
 const SORTS=[['found','Order found'],['newest','Newest'],['cited','Most cited']];
 const secure=u=>typeof u==='string'&&/^https:\/\//i.test(u);
@@ -62,7 +62,7 @@ function unverifiedSection(parent,list){
  }
 }
 
-function render(container,data,ui,{refresh,loading,error,onCompare,compareBlocked,retry}){
+function render(container,data,ui,{refresh,loading,error,onCompare,compareBlocked,retry,onImportBibtex,onExportPrisma,busy,note}){
  const keep=document.activeElement&&container.contains(document.activeElement)?{id:document.activeElement.id,start:document.activeElement.selectionStart}:null;
  container.replaceChildren();
  el('h2','visually-hidden','Corpus',container);
@@ -71,6 +71,18 @@ function render(container,data,ui,{refresh,loading,error,onCompare,compareBlocke
  const papers=papersOf(data),unverified=unverifiedOf(data),verified=papers.filter(p=>checked(p)==='verified').length;
  const summary=el('p','corpus-summary',null,container);
  summary.textContent=plural(papers.length,'paper')+' · '+count(verified)+' verified'+(unverified.length?' · '+plural(unverified.length,'reference')+' not verified':'');
+ if(onImportBibtex||onExportPrisma){
+  const lib=el('div','corpus-tools corpus-library',null,container);
+  if(onImportBibtex){
+   const imp=el('button','','Import BibTeX (.bib)',lib);imp.type='button';imp.id='corpus-import-bibtex';
+   imp.disabled=!!(busy||loading);imp.onclick=onImportBibtex;
+  }
+  if(onExportPrisma){
+   const exp=el('button','','Export PRISMA-S log',lib);exp.type='button';exp.id='corpus-export-prisma';
+   exp.disabled=!!(busy||loading);exp.onclick=onExportPrisma;
+  }
+ }
+ if(note){const n=el('p','footnote corpus-note',note,container);n.setAttribute('role','status');}
  if(data.incomplete>0)el('p','notice','Some earlier results could not be read, so this list may be incomplete.',container);
  if(data.full)el('p','notice','This task found more papers than the corpus keeps. Later papers are not listed.',container);
  unverifiedSection(container,unverified);
@@ -81,7 +93,7 @@ function render(container,data,ui,{refresh,loading,error,onCompare,compareBlocke
   const remove=el('button','link-button','Remove unavailable papers',note);remove.type='button';
   remove.onclick=()=>{for(const id of missing)selection.delete(id);refresh();container.querySelector('#corpus-search')?.focus();};
  }
- if(!papers.length){el('p','empty muted','No papers yet. Papers appear here as agents search.',container);return;}
+ if(!papers.length){el('p','empty muted','No papers yet. Papers appear here as agents search, or import a Zotero / BibTeX reading list.',container);return;}
 
  const tools=el('div','corpus-tools',null,container);
  const sl=el('label','corpus-search',null,tools);el('span','visually-hidden','Search the corpus',sl);

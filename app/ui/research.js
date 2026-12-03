@@ -5,6 +5,7 @@
 (()=>{
 // Names of the first sources, for labels before research_sources answers. Everything else comes from the backend.
 const KNOWN={semantic_scholar:'Semantic Scholar',openalex:'OpenAlex',arxiv:'arXiv',crossref:'Crossref',unpaywall:'Unpaywall',dblp:'DBLP',pubmed:'PubMed',europe_pmc:'Europe PMC',ieee_xplore:'IEEE Xplore',fulltext:'Open-access full text'};
+const LABELS={bibtex_import:'BibTeX import'};
 const STATE={ready:'Ready',needs_key:'Needs your key or email',error:'Test failed',unchecked:'Not tested yet',credential_store_unavailable:'Keychain not available'};
 const KIND={api_key:'API key',email:'email address'};
 const KEY_RE=/^[\x21-\x7e]{8,256}$/,EMAIL_RE=/^[^\s@<>()",;:\\]+@[^\s@<>()",;:\\]+\.[^\s@<>()",;:\\]+$/;
@@ -14,7 +15,7 @@ let sources=[],loadError='',loading=null,loaded=false,rev=0,listSeq=0;
 const busy=new Set(),notes=new Map(),removing=new Set(),inputs=new Map();
 
 const get=name=>sources.find(s=>s.source===name)||null;
-const title=name=>get(name)?.title||KNOWN[name]||(name?String(name).replaceAll('_',' '):'Unknown source');
+const title=name=>get(name)?.title||KNOWN[name]||LABELS[name]||(name?String(name).replaceAll('_',' '):'Unknown source');
 // Source names for the scope editor: the backend's list, else the first five.
 const names=()=>sources.length?sources.map(s=>s.source):Object.keys(KNOWN);
 function touch(){rev++;changed();}

@@ -27,6 +27,8 @@ from research import corpus as research_corpus
 from research import claims as research_claims
 from research import fulltext as research_fulltext
 from research import evidence as research_evidence
+from research import prisma_log as research_prisma_log
+from research import records as research_records
 
 from timeutil import iso_time
 
@@ -1220,7 +1222,64 @@ class Scheduler:
             self._keep_bibtex(run, result)
         if result.get('ok') and not quiet:
             self._corpus_add(run, call_id, name, arguments, whole)
+        if not quiet and name in ('research_search', 'research_citations'):
+            self._search_log_add(run, call_id, name, arguments, whole, ok=bool(result.get('ok')))
         return result
+
+    def _search_log_path(self, root_id):
+        return Path(self.events.root) / root_id / 'search-log.jsonl'
+
+    def _search_log_add(self, run, call_id, name, arguments, whole, *, ok):
+        """Record search limits and counts per call for PRISMA-S logs without altering frozen events."""
+        args = arguments if isinstance(arguments, dict) else {}
+        try:
+            with self.lock:
+                task = self._task(run.task_id)
+                root = self._root(task)
+                if not task_rows.is_research(root):
+                    return
+                member = self._member(task)
+                path = self._search_log_path(root['id'])
+                if path.is_symlink():
+                    return
+                entry = {
+                    'call_id': call_id,
+                    'at': iso_time(self.clock()),
+                    'member': member,
+                    'tool': name,
+                    'status': 'ok' if ok else 'error',
+                }
+                if name == 'research_search':
+                    if isinstance(args.get('query'), str):
+                        entry['query'] = args['query'][:500]
+                    if isinstance(args.get('sources'), list):
+                        entry['requested_sources'] = [str(s)[:64] for s in args['sources'][:16]]
+                    for key in ('year_from', 'year_to', 'limit'):
+                        if type(args.get(key)) is int:
+                            entry[key] = args[key]
+                    if isinstance(whole, dict):
+                        entry['searched'] = [s for s in whole.get('searched') or [] if isinstance(s, str)]
+                        entry['skipped'] = [
+                            {'source': str(s.get('source', '')), 'reason': str(s.get('reason', ''))}
+                            for s in whole.get('skipped') or [] if isinstance(s, dict) and s.get('source')
+                        ]
+                        entry['returned'] = len(whole.get('papers') or [])
+                else:
+                    if isinstance(args.get('id'), str):
+                        entry['id'] = args['id'][:200]
+                    if isinstance(args.get('direction'), str):
+                        entry['direction'] = args['direction'][:32]
+                    if type(args.get('limit')) is int:
+                        entry['limit'] = args['limit']
+                    if isinstance(whole, dict):
+                        if isinstance(whole.get('source'), str):
+                            entry['source'] = whole['source']
+                        entry['returned'] = len(whole.get('papers') or [])
+                path.parent.mkdir(parents=True, exist_ok=True)
+                with open(path, 'a', encoding='utf-8') as handle:
+                    handle.write(json.dumps(entry, ensure_ascii=False, separators=(',', ':')) + '\n')
+        except Exception:
+            pass
 
     def _research_actions(self, run, call, result, failed):
         """One `action` record per source the call was allowed to use: failed when the source was skipped."""
@@ -1649,6 +1708,60 @@ class Scheduler:
             value = copy.deepcopy(self._corpus_load(task))
         value.setdefault('incomplete', 0)
         return value
+
+    def corpus_import(self, task_id, papers, source_name):
+        """Merge a parsed BibTeX reading list into a root research task's corpus."""
+        with self.lock:
+            task = self.store.task(task_id)
+            if not task_rows.is_research(task) or task.get('parent_task_id'):
+                raise ValueError('Only research tasks have a corpus.')
+            current = self._corpus_load(task)
+            existing = list(current['papers'])
+            before_count = len(existing)
+            matched_existing = 0
+            for paper in papers:
+                if any(research_records.same_paper(e['paper'], paper) for e in existing):
+                    matched_existing += 1
+            found = {'tool': 'bibtex_import', 'query': source_name, 'member': 'Imported',
+                     'at': iso_time(self.clock())}
+            changed = research_corpus.add_papers(current, papers, found)
+            added = len(current['papers']) - before_count
+            if changed:
+                self._corpus_save(task['id'], current)
+            snapshot = copy.deepcopy(current)
+            counts = research_corpus.counts(current)
+            project_id = task['agent'].get('project_id')
+            root_id = task['id']
+        if changed:
+            self.events.append(root_id, project_id, 'corpus', counts)
+        snapshot.setdefault('incomplete', 0)
+        return {'corpus': snapshot, 'imported': added, 'merged': matched_existing,
+                'full': bool(snapshot.get('full'))}
+
+    def prisma_log(self, task_id):
+        """Build a PRISMA-S search log from the root research task, its subagents, and its corpus."""
+        with self.lock:
+            task = self.store.task(task_id)
+            if not task_rows.is_research(task) or task.get('parent_task_id'):
+                raise ValueError('Only research tasks have a PRISMA-S search log.')
+            current = copy.deepcopy(self._corpus_load(task))
+            current.setdefault('incomplete', 0)
+            members = [t for t in self.store.agent_tasks() if t.get('parent_task_id') == task['id']]
+            lists = [('Orchestrator', self._all_events(task['id']))]
+            lists += [(self._member(t), self._all_events(t['id'])) for t in members]
+            search_log = []
+            log_path = self._search_log_path(task['id'])
+            if not log_path.is_symlink() and log_path.is_file():
+                try:
+                    for line in log_path.read_text(encoding='utf-8').splitlines():
+                        if line.strip():
+                            search_log.append(json.loads(line))
+                except (OSError, ValueError):
+                    search_log = []
+            return research_prisma_log.build_log(
+                task, task.get('scope'), lists, current,
+                search_log=search_log, exported_at=iso_time(self.clock()),
+            )
 
     # -- outputs (research/tasks.md "Outputs") ---------------------------------------------------------------
 

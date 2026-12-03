@@ -31,6 +31,7 @@ let allowedMethods: Set<String> = [
     "experiment_result_get", "experiment_result_save",
     "experiment_exhibit_list", "experiment_exhibit_add", "experiment_exhibit_update", "experiment_exhibit_remove",
     "writing_packet_export", "manuscript_packet_open", "manuscript_paragraph_audit", "manuscript_draft_audit",
+    "corpus_import_bibtex", "prisma_log_export",
 ]
 
 /// Lines only Swift and the backend exchange (research/credentials.md). They never reach or come from the WebView.
@@ -126,13 +127,14 @@ enum ResearchKeychain {
 }
 
 enum StudyFile {
-    case run, packet, exhibit, draft
+    case run, packet, exhibit, draft, bibtex
     var allowedExtensions: Set<String> {
         switch self {
         case .run: return ["json"]
         case .packet: return ["zip"]
         case .exhibit: return ["png", "pdf", "svg", "jpg", "jpeg", "csv", "tsv", "tex", "md"]
         case .draft: return ["tex", "md"]
+        case .bibtex: return ["bib"]
         }
     }
     var limit: Int {
@@ -141,6 +143,7 @@ enum StudyFile {
         case .packet: return 24 * 1024 * 1024
         case .exhibit: return 4 * 1024 * 1024
         case .draft: return 512 * 1024
+        case .bibtex: return 2 * 1024 * 1024
         }
     }
     var panelTitle: String {
@@ -149,6 +152,7 @@ enum StudyFile {
         case .packet: return "Choose a writing packet"
         case .exhibit: return "Choose a figure or table"
         case .draft: return "Choose a manuscript draft"
+        case .bibtex: return "Import BibTeX reading list"
         }
     }
     var panelPrompt: String {
@@ -157,6 +161,7 @@ enum StudyFile {
         case .packet: return "Open"
         case .exhibit: return "Attach"
         case .draft: return "Audit"
+        case .bibtex: return "Import"
         }
     }
     var contentTypes: [UTType] {
@@ -168,6 +173,8 @@ enum StudyFile {
                 + ["tex", "md"].compactMap { UTType(filenameExtension: $0) }
         case .draft:
             return [.plainText] + ["tex", "md"].compactMap { UTType(filenameExtension: $0) }
+        case .bibtex:
+            return [.plainText] + ["bib"].compactMap { UTType(filenameExtension: $0) }
         }
     }
 }
@@ -181,11 +188,14 @@ enum SelectedFileError: Error {
         case (.unreadable, .packet): return "Choose a readable writing packet ZIP."
         case (.unreadable, .exhibit): return "Choose a readable PNG, PDF, SVG, JPEG, CSV, TSV, TeX or Markdown file."
         case (.unreadable, .draft): return "Choose a readable .tex or .md manuscript draft."
+        case (.unreadable, .bibtex): return "Choose a readable BibTeX (.bib) file."
         case (.oversized, .run): return "Choose a run file no larger than 256 KiB."
         case (.oversized, .packet): return "Choose a writing packet no larger than 24 MiB."
         case (.oversized, .exhibit): return "Choose a figure or table file no larger than 4 MiB."
         case (.oversized, .draft): return "Choose a manuscript draft no larger than 512 KiB."
+        case (.oversized, .bibtex): return "Choose a BibTeX file no larger than 2 MiB."
         case (.encoding, .draft): return "The manuscript draft must use UTF-8 text."
+        case (.encoding, .bibtex): return "The BibTeX file must use UTF-8 text."
         case (.encoding, _): return "The run file must use UTF-8 text."
         }
     }
@@ -423,6 +433,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
 
     func chooseDraftFile(_ finish: @escaping (URL?) -> Void) { chooseStudyFile(.draft, finish: finish) }
 
+    func chooseBibtexFile(_ finish: @escaping (URL?) -> Void) { chooseStudyFile(.bibtex, finish: finish) }
+
     func sendSelectedFile(id: Any, method: String, kind: StudyFile, chooseFile: (@escaping (URL?) -> Void) -> Void,
                           parameters: @escaping (URL, Data) throws -> [String: Any]) {
         chooseFile { file in
@@ -500,6 +512,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
         }
     }
 
+    func importBibtexCorpus(_ request: [String: Any], chooseFile: (@escaping (URL?) -> Void) -> Void) {
+        let id = request["id"] ?? NSNull()
+        guard let target = request["params"] as? [String: Any],
+              Set(target.keys) == ["task_id"],
+              let task = target["task_id"] as? String, task.range(of: #"\A[A-Za-z0-9_-]{1,128}\z"#, options: .regularExpression) != nil else {
+            deliver(["id": id, "error": "Select a research task to import a BibTeX reading list."]); return
+        }
+        sendSelectedFile(id: id, method: "corpus_import_bibtex", kind: .bibtex, chooseFile: chooseFile) { file, bytes in
+            guard let text = String(data: bytes, encoding: .utf8) else { throw SelectedFileError.encoding }
+            return ["task_id": task, "name": file.lastPathComponent, "bibtex_text": text]
+        }
+    }
+
     func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
         guard message.frameInfo.isMainFrame, let url = message.frameInfo.request.url,
               url.isFileURL, url.standardizedFileURL == resourceRoot.appendingPathComponent("app/ui/index.html").standardizedFileURL,
@@ -523,6 +548,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
         }
         if method == "manuscript_draft_audit" {
             auditManuscriptDraft(request, chooseFile: chooseDraftFile)
+            return
+        }
+        if method == "corpus_import_bibtex" {
+            importBibtexCorpus(request, chooseFile: chooseBibtexFile)
             return
         }
         // Forward only id, method and params, so the WebView can never add other fields to a backend line.

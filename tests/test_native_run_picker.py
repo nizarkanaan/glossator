@@ -28,6 +28,7 @@ class NativeRunPickerTests(unittest.TestCase):
         self.assertIn('if method == "manuscript_packet_open"', handler.split('send(["id": request["id"]')[0])
         self.assertIn('if method == "experiment_exhibit_add"', handler.split('send(["id": request["id"]')[0])
         self.assertIn('if method == "manuscript_draft_audit"', handler.split('send(["id": request["id"]')[0])
+        self.assertIn('if method == "corpus_import_bibtex"', handler.split('send(["id": request["id"]')[0])
 
     def test_user_selection_is_bounded_and_only_record_contents_reach_the_backend(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -53,6 +54,11 @@ class NativeRunPickerTests(unittest.TestCase):
             (folder / 'bad.md').write_bytes(b'\xff\xfe')
             with (folder / 'large.tex').open('wb') as stream:
                 stream.truncate(512 * 1024 + 1)
+            (folder / 'reading.BIB').write_text('@article{a, title={Attention}, year={2017}}\n', encoding='utf-8')
+            (folder / 'linked.bib').symlink_to(folder / 'reading.BIB')
+            (folder / 'bad.bib').write_bytes(b'\xff\xfe')
+            with (folder / 'large.bib').open('wb') as stream:
+                stream.truncate(2 * 1024 * 1024 + 1)
             source = (ROOT / 'app/macos/main.swift').read_text()
             # Exercise the real AppDelegate with a fixture selection callback and no running application.
             before_app, bootstrap, _ = source.partition('\nlet app = NSApplication.shared\n')
