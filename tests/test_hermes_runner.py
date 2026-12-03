@@ -14,7 +14,7 @@ from test_experiment_plans import FIELDS
 
 
 ROOT = Path(__file__).resolve().parents[1]
-RUNNER_PATH = ROOT / 'scripts/hermes/glossator-experiment-runner/run_experiment.py'
+RUNNER_PATH = ROOT / 'scripts/hermes/glossator-experiment-runner/scripts/run_experiment.py'
 SKILL_PATH = ROOT / 'scripts/hermes/glossator-experiment-runner/SKILL.md'
 
 

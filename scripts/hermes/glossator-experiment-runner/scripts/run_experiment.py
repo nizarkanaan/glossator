@@ -41,7 +41,7 @@ def _file_provenance(path: Path, workspace: Path, label: str) -> str:
 
 
 def _skill_provenance(runner_label: str) -> str:
-    skill_md = Path(__file__).resolve().parent / 'SKILL.md'
+    skill_md = Path(__file__).resolve().parent.parent / 'SKILL.md'
     digest = _sha256(skill_md) if skill_md.is_file() else 'unknown'
     parts = ['Python %s' % platform.python_version(),
              'skill %s@%s (SHA-256 %s)' % (SKILL_NAME, SKILL_VERSION, digest)]

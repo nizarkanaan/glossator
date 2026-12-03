@@ -5,8 +5,8 @@ Glossator’s literature agents remain strictly read-only. Running an experiment
 ## Integration shape
 
 The optional Hermes runner lives outside `app/` as a portable Hermes Agent skill (`scripts/hermes/glossator-experiment-runner/`):
-- `SKILL.md` — skill instructions requiring separate researcher approval in Hermes before executing any command, forbidding edits to frozen protocol fields, and forbidding silent retries.
-- `run_experiment.py` — bounded, zero-dependency execution wrapper that runs one user-approved offline Python analysis script, hashes `data`, `code`, `settings`, and `SKILL.md` (with skill version), and writes a validated `glossator.experiment-run.v1` JSON (`completed` or `failed`) for import back into Glossator.
+- `SKILL.md` — Hermes-standard skill instructions (`description` ≤ 60 chars, `read_file`/`terminal` tool references, separate researcher approval required before executing any command, forbidding edits to frozen protocol fields and silent retries).
+- `scripts/run_experiment.py` — bounded, zero-dependency execution wrapper that runs one user-approved offline Python analysis script, hashes `data`, `code`, `settings`, and `SKILL.md` (with skill version), and writes a validated `glossator.experiment-run.v1` JSON (`completed` or `failed`) for import back into Glossator.
 
 ## Benchmark criteria (Hermes vs. notebook)
 
