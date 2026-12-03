@@ -125,10 +125,12 @@ def _claim_refs(claim):
 def format_report(ledger, result, *, packet_name, draft_name, needs_review_only=False):
     """Render a concise human-readable audit report."""
     summary = result['summary']
+    run_count = len(ledger['runs']) if ledger.get('runs') else 1
+    run_info = ('%d runs, primary %s' % (run_count, ledger['run']['id'])) if run_count > 1 else ('run %s' % ledger['run']['id'])
     lines = [
         'Glossator manuscript audit',
         'Draft: %s (%s)' % (draft_name, result['format']),
-        'Packet: %s (protocol v%s, run %s)' % (packet_name, ledger['protocol']['version'], ledger['run']['id']),
+        'Packet: %s (protocol v%s, %s)' % (packet_name, ledger['protocol']['version'], run_info),
         'Summary: %d traced, %d needs review (%d total) | Figures: %d/%d matched (%d missing)' % (
             summary['traced'],
             summary['needs_review'],
@@ -190,7 +192,8 @@ def main(argv=None):
     draft_name = Path(args.draft).name
     if args.as_json:
         payload = dict(result, packet=packet_name, draft=draft_name,
-                       version=ledger['protocol']['version'], run_id=ledger['run']['id'])
+                       version=ledger['protocol']['version'], run_id=ledger['run']['id'],
+                       run_count=len(ledger['runs']) if ledger.get('runs') else 1)
         sys.stdout.write(json.dumps(payload, indent=2, ensure_ascii=False) + '\n')
     else:
         sys.stdout.write(format_report(ledger, result, packet_name=packet_name, draft_name=draft_name,

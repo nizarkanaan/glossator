@@ -59,8 +59,10 @@ function create({add,button,request,work,changed,measurements}){
  }
  function exportPacket(state,target){
   state.error='';state.notice='';
+  const extra=state.extraRunIds&&state.extraRunIds.length?[...state.extraRunIds]:null;
+  const params=extra?{...target,revision:state.revision,extra_run_ids:extra}:{...target,revision:state.revision};
   work('writing_packet_export',async()=>{
-   try{return await request('writing_packet_export',{...target,revision:state.revision});}
+   try{return await request('writing_packet_export',params);}
    catch(error){
     const message=error.message||'Could not export the writing packet.';
     // A newer saved review may have invalidated the selected revision while this view was open.
@@ -257,7 +259,34 @@ function create({add,button,request,work,changed,measurements}){
   },'primary');
   update();
  }
- function render(parent,target,busy){
+ function extraRunsPicker(parent,state,siblings,key,busy){
+  if(!siblings.length)return;
+  const chosen=state.extraRunIds||[];
+  const details=add(parent,'details',null,'packet-runs');
+  details.id='packet-runs-'+key;
+  if(state.extraRunsOpen)details.open=true;
+  details.ontoggle=()=>{state.extraRunsOpen=details.open;};
+  add(details,'summary',chosen.length?'Include additional runs ('+chosen.length+' selected)':'Include additional runs (optional)');
+  const group=add(details,'fieldset',null,'exhibit-measurements');
+  add(group,'legend','Bundle extra runs from this protocol version (ablations, retries, or failed controls) under namespaced IDs (R1, R2, …)');
+  for(const sibling of siblings){
+   const row=add(group,'label',null,'exhibit-check');
+   const box=add(row,'input');box.type='checkbox';box.value=sibling.id;box.id='packet-extra-'+key+'-'+sibling.id.slice(0,8);
+   const checked=chosen.includes(sibling.id);
+   box.checked=checked;
+   box.disabled=busy||(!checked&&chosen.length>=8);
+   box.onchange=()=>{
+    const next=new Set(state.extraRunIds||[]);
+    if(box.checked)next.add(sibling.id);else next.delete(sibling.id);
+    state.extraRunIds=siblings.map(r=>r.id).filter(id=>next.has(id));
+    changed();
+   };
+   const excerpt=sibling.summary.length>90?sibling.summary.slice(0,89).trimEnd()+'…':sibling.summary;
+   const status=sibling.status==='completed'?'Completed':'Failed';
+   add(row,'span',status+' · '+sibling.id.slice(0,8)+' · '+excerpt);
+  }
+ }
+ function render(parent,target,busy,versionRuns=[]){
   const key=target.version+'-'+target.run_id;
   const open=openKey===key;
   const toggle=button(parent,'compare-'+key,open?'Hide comparison':'Compare prediction with results',()=>{
@@ -273,6 +302,11 @@ function create({add,button,request,work,changed,measurements}){
   const title=add(panel,'h5','Compare prediction with results');title.id='comparison-title-'+key;
   panel.setAttribute('aria-labelledby',title.id);
   const state=editors.get(key);
+  const siblings=(versionRuns||[]).filter(r=>r.id!==target.run_id);
+  if(state.extraRunIds){
+   const valid=new Set(siblings.map(r=>r.id));
+   state.extraRunIds=state.extraRunIds.filter(id=>valid.has(id));
+  }
   if(state.view)comparison(panel,state.view);
   if(state.notice)add(panel,'p',state.notice,'footnote').setAttribute('role','status');
   if(state.error)add(panel,'p',state.error,'error-text').setAttribute('role','alert');
@@ -283,13 +317,18 @@ function create({add,button,request,work,changed,measurements}){
    if(state.view)exhibitsSection(panel,state,target,key,busy);
    let packet=null;
    if(state.view?.reviews.length){
+    const extraCount=(state.extraRunIds||[]).length;
     packet=button(panel,'writing-packet-'+key,'Export writing packet',()=>exportPacket(state,target));
     const count=(state.exhibits||[]).length;
-    const hintText=count
+    let hintText=count
      ?'Export a ZIP with the chosen idea and selected evidence, frozen plan, this run, your saved review and '+count+' attached '+(count===1?'figure or table':'figures and tables')+'.'
      :'Export a ZIP with the chosen idea and selected evidence, frozen plan, this run and your saved review. Output references point to files in your experiment workspace.';
+    if(extraCount){
+     hintText='Export a multi-run ZIP with this primary run (R1) plus '+extraCount+' additional '+(extraCount===1?'run':'runs')+' (R2…) under namespaced IDs (R1.M1, R2.M1, R1.F1) and a side-by-side summary table.';
+    }
     const hint=add(panel,'p',hintText,'footnote');
     hint.id='packet-hint-'+key;packet.setAttribute('aria-describedby',hint.id);
+    extraRunsPicker(panel,state,siblings,key,busy);
    }
    button(panel,'review-reload-'+key,'Reload saved reviews',()=>send(state,'experiment_result_get',target),'quiet').disabled=busy;
    if(state.view)editor(panel,state,target,key,busy,packet);

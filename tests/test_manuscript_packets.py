@@ -132,3 +132,27 @@ class ManuscriptPacketTests(unittest.TestCase):
         ):
             with self.subTest(bad=bad['name']), self.assertRaises(ValueError):
                 self.app.handle('manuscript_draft_audit', bad)
+
+    def test_accepts_valid_multi_run_packets_and_rejects_malformed_runs(self):
+        base = json.loads(self.text)
+        r1 = dict(base['run'], measurements=[dict(base['run']['measurements'][0], ref='R1.M1')])
+        r2_id = '9' * 12 + '4abc8123' + 'a' * 12
+        r2 = dict(base['run'], id=r2_id, measurements=[dict(base['run']['measurements'][0], ref='R2.M1')])
+        valid_runs = [
+            {'ref': 'R1', 'run': r1, 'review': base['review'], 'exhibits': []},
+            {'ref': 'R2', 'run': r2, 'review': None, 'exhibits': []},
+        ]
+        opened = self.choose([('evidence-map.json', json.dumps(dict(base, runs=valid_runs)))])
+        self.assertEqual(opened['run_count'], 2)
+        dup_id = [
+            {'ref': 'R1', 'run': r1, 'review': base['review'], 'exhibits': []},
+            {'ref': 'R2', 'run': dict(r2, id=r1['id']), 'review': None, 'exhibits': []},
+        ]
+        bad_ref = [
+            {'ref': 'R1', 'run': r1, 'review': base['review'], 'exhibits': []},
+            {'ref': 'R2', 'run': dict(r2, measurements=[dict(base['run']['measurements'][0], ref='M1')]),
+             'review': None, 'exhibits': []},
+        ]
+        for bad_runs in ([valid_runs[0]], dup_id, bad_ref):
+            with self.subTest(bad_runs=len(bad_runs)), self.assertRaises(ValueError):
+                self.choose([('evidence-map.json', json.dumps(dict(base, runs=bad_runs)))])

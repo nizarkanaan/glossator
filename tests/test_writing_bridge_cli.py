@@ -200,6 +200,31 @@ class WritingBridgeCliTests(unittest.TestCase):
         self.assertEqual(proc.returncode, 2)
         self.assertIn('Error:', proc.stderr)
 
+    def test_cli_audits_multi_run_packet_zip(self):
+        base = json.loads(self.files['evidence-map.json'])
+        r1 = {k: v for k, v in base['run'].items() if k != 'measurements'}
+        r1['measurements'] = [{k: v for k, v in m.items() if k != 'ref'} for m in base['run']['measurements']]
+        r2 = dict(
+            r1, id='b' * 12 + '4abc8123' + 'c' * 12, summary='Ablation run.',
+            outputs=['ablation.csv#row=B'],
+            measurements=[dict(name='Ablation change', value='1.8', unit='ms', output='ablation.csv#row=B')],
+        )
+        multi_files = packet_files(
+            base['question'], [], base['protocol'], r1, base['review'], '',
+            extra_runs=[{'run': r2, 'review': None, 'exhibits': []}],
+        )
+        multi_zip = self.root / 'multi-run.zip'
+        _write_zip(multi_zip, multi_files)
+        draft = self.root / 'multi.md'
+        draft.write_text('# Results\n\nAblation change was 1.8 ms [R2.M1].\n', encoding='utf-8')
+        proc = self.run_cli(str(multi_zip), str(draft), '--json', '--strict')
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        payload = json.loads(proc.stdout)
+        self.assertEqual(payload['run_count'], 2)
+        self.assertEqual(payload['summary']['traced'], 1)
+        self.assertEqual(payload['summary']['needs_review'], 0)
+        self.assertEqual(payload['sections'][0]['claims'][0]['sources'][0]['ref'], 'R2.M1')
+
 
 if __name__ == '__main__':
     unittest.main()

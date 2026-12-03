@@ -24,10 +24,10 @@ function create({add,button,request,work,changed}){
   }
  }
 
- function runRecord(parent,run,briefId,version,busy){
+ function runRecord(parent,run,briefId,version,busy,runs){
   const article=add(parent,'article',null,'plan-run');
   add(article,'h5',run.status==='completed'?'Completed run':'Failed run');
-  const comparing=comparisons.render(article,{brief_id:briefId,version,run_id:run.id},busy);
+  const comparing=comparisons.render(article,{brief_id:briefId,version,run_id:run.id},busy,runs);
   const provenance=comparing?add(article,'details'):article;
   if(comparing)add(provenance,'summary','Run details');
   else add(article,'p',run.summary,'idea-text');
@@ -92,7 +92,7 @@ function create({add,button,request,work,changed}){
   const runs=history.get(version);
   if(!runs)return;
   if(!runs.length)add(records,'p','No imported runs for this version.','footnote');
-  for(const run of runs)runRecord(records,run,briefId,version,busy);
+  for(const run of runs)runRecord(records,run,briefId,version,busy,runs);
  }
  return {render};
 }

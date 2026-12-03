@@ -4,11 +4,15 @@ from pathlib import Path
 import tempfile
 import zipfile
 
+import experiment_runs
 import idea_briefs
 import result_comparisons
 import run_exhibits
 from research import corpus, evidence, ideas, writing_packet
 from scheduler import _record_bibtex
+
+
+MAX_EXTRA_RUNS = 8
 
 
 def _saved_corpus(folder, task_id):
@@ -65,6 +69,29 @@ def _sources(items, saved):
     return cells, '\n\n'.join(bib for _, bib in entries.values()), citation_meta
 
 
+def _extra_runs(run_dir, primary_id, raw_ids):
+    if raw_ids is None:
+        return []
+    if not isinstance(raw_ids, list) or len(raw_ids) > MAX_EXTRA_RUNS:
+        raise ValueError('Include up to %d additional runs from this protocol version.' % MAX_EXTRA_RUNS)
+    seen = {primary_id}
+    extras = []
+    for run_id in raw_ids:
+        if not isinstance(run_id, str) or not experiment_runs.RUN_ID.fullmatch(run_id):
+            raise ValueError('Select valid imported runs from this protocol version.')
+        if run_id in seen:
+            raise ValueError('Choose distinct additional runs (excluding the primary run).')
+        seen.add(run_id)
+        extra_run = experiment_runs._read_run(run_dir / (run_id + '.json'))
+        reviews = result_comparisons._history(run_dir / 'reviews' / (run_id + '.json'))
+        extras.append({
+            'run': extra_run,
+            'review': reviews[-1] if reviews else None,
+            'exhibits': run_exhibits.load_for_export(run_dir, extra_run),
+        })
+    return extras
+
+
 def writing_packet_export(app, params):
     with app.lock:
         history_path, comparison = result_comparisons._open(app, params)
@@ -78,14 +105,19 @@ def writing_packet_export(app, params):
         saved = _saved_corpus(path.parent.parent, task['id'])
         cells, bibliography, citation_meta = _sources(brief['evidence'], saved)
         protocol, run = comparison['protocol'], comparison['run']
-        exhibits = run_exhibits.load_for_export(history_path.parent.parent, run)
+        run_dir = history_path.parent.parent
+        exhibits = run_exhibits.load_for_export(run_dir, run)
+        extra_runs = _extra_runs(run_dir, run['id'], params.get('extra_run_ids'))
         question = brief['question']
     save = getattr(getattr(app, 'bridge', None), 'save_panel', None)
     if not callable(save):
         raise ValueError('Exporting needs the Glossator app window.')
     files = writing_packet.packet_files(question, cells, protocol, run, review, bibliography, exhibits,
-                                        citation_meta=citation_meta)
-    name = 'writing-packet-v%d-%s-r%d.zip' % (protocol['version'], run['id'][:8], revision)
+                                        citation_meta=citation_meta, extra_runs=extra_runs)
+    if extra_runs:
+        name = 'writing-packet-v%d-%s-plus%d-r%d.zip' % (protocol['version'], run['id'][:8], len(extra_runs), revision)
+    else:
+        name = 'writing-packet-v%d-%s-r%d.zip' % (protocol['version'], run['id'][:8], revision)
     with tempfile.NamedTemporaryFile(dir=app.storage, prefix='.writing-', suffix='.zip') as staged:
         with zipfile.ZipFile(staged, 'w', compression=zipfile.ZIP_DEFLATED) as archive:
             for member, content in files.items():

@@ -321,6 +321,17 @@ export default async function check(page,url){
  await comparison.getByRole('button',{name:'Remove',exact:true}).click();
  await comparison.getByRole('status').filter({hasText:'Figure or table removed.'}).waitFor();
  assert(!await comparison.locator('.exhibit-item').count(),'Removed figure disappears from the list');
+ // Optional multi-run picker bundles a sibling run under namespaced IDs, while keeping single-run export the default.
+ const extraDetails=comparison.locator('.packet-runs');
+ await extraDetails.locator('summary').click();
+ const extraBox=extraDetails.locator('input[type="checkbox"]').first();
+ await extraBox.check();
+ assert((await comparison.locator('[id^="packet-hint-"]').innerText()).includes('multi-run ZIP'),'Export hint reflects selected extra runs');
+ await packet.click();
+ await comparison.getByRole('status').filter({hasText:'Export cancelled.'}).waitFor();
+ const multiReq=(await requests(page,'writing_packet_export')).at(-1);
+ assert(JSON.stringify(multiReq.extra_run_ids)===JSON.stringify([failed.id]),'Multi-run export sends selected extra_run_ids');
+ await extraBox.uncheck();
  await page.evaluate(id=>{const reviews=window.rFixture.resultReviews[id];reviews.push({...reviews.at(-1),reason:'Corrected interpretation before export.',revision:4});},completed.id);
  await packet.click();await comparison.getByRole('alert').filter({hasText:'saved review changed'}).waitFor();
  await savedReviews.getByText('Corrected interpretation before export.',{exact:true}).waitFor();

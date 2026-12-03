@@ -77,20 +77,23 @@ def _archive_path(kind, filename, used):
     return candidate
 
 
-def _log(protocol, run, review, exhibits=()):
-    parts = ['# Experimental log']
-    _field(parts, 'Frozen protocol version', protocol['version'])
-    _field(parts, 'Protocol frozen on', protocol['created_at'])
-    for key, label in (('baseline', 'Baseline'), ('comparison', 'Comparison and controls'),
-                       ('prediction', 'Prediction'), ('measurement', 'Measurement and success criterion'),
-                       ('stopping_rule', 'Stopping rule'), ('resources', 'Resource budget')):
-        _field(parts, label, protocol['fields'][key])
-    parts.append('## Recorded attempt')
+def _table_cell(value, limit=120):
+    """Sanitize a value for a Markdown table cell so untrusted text stays inline plain text."""
+    text = ' '.join(str(value or '').split())
+    text = text.replace('|', '\\|').replace('<', '').replace('>', '').replace('`', "'").replace('[', '(').replace(']', ')')
+    if len(text) > limit:
+        text = text[:limit - 1].rstrip() + '…'
+    return text or '—'
+
+
+def _append_run_body(parts, run, review, exhibits, *, sublevel=False):
+    h_sec = '### ' if sublevel else '## '
+    h_item = '#### ' if sublevel else '### '
     for key, label in (('id', 'Run ID'), ('status', 'Status'), ('imported_at', 'Imported on'),
                        ('summary', 'Reported outcome'), ('data', 'Data'), ('code', 'Code'),
                        ('settings', 'Settings')):
         _field(parts, label, run[key])
-    parts += ['## Measurements',
+    parts += [h_sec + 'Measurements',
               'Match each M identifier to its measurement in `evidence-map.json`. '
               'Use the exact output reference to locate the observation in the experiment workspace.']
     if not run['measurements']:
@@ -98,7 +101,7 @@ def _log(protocol, run, review, exhibits=()):
     by_ref = {}
     for measurement in run['measurements']:
         by_ref[measurement['ref']] = measurement
-        parts.append('### ' + measurement['ref'])
+        parts.append(h_item + measurement['ref'])
         _field(parts, 'Measurement', measurement['name'])
         value = str(measurement['value'])
         if measurement['unit']:
@@ -106,14 +109,14 @@ def _log(protocol, run, review, exhibits=()):
         _field(parts, 'Reported value', value)
         _field(parts, 'Output reference', measurement['output'])
     if run['outputs']:
-        parts.append('## Recorded outputs')
+        parts.append(h_sec + 'Recorded outputs')
         parts.extend(_block(output) for output in run['outputs'])
     if exhibits:
-        parts += ['## Figures and tables',
+        parts += [h_sec + 'Figures and tables',
                   'Match each F or T identifier to its file in this packet and its entry in `evidence-map.json`. '
                   'Follow each linked M identifier to the measurement and output reference above.']
         for exhibit in exhibits:
-            parts.append('### ' + exhibit['ref'])
+            parts.append(h_item + exhibit['ref'])
             _field(parts, 'Kind', 'Figure' if exhibit['kind'] == 'figure' else 'Table')
             _field(parts, 'File', exhibit['path'])
             _field(parts, 'SHA-256', exhibit['sha256'])
@@ -124,13 +127,62 @@ def _log(protocol, run, review, exhibits=()):
                 amount = str(metric['value']) + (' ' + metric['unit'] if metric['unit'] else '')
                 linked.append('%s · %s · %s · %s' % (ref, metric['name'], amount, metric['output']))
             _field(parts, 'Linked measurements', '\n'.join(linked))
-    parts.append('## Researcher’s saved interpretation')
-    _field(parts, 'Review revision', review['revision'])
-    _field(parts, 'Saved on', review['created_at'])
-    _field(parts, 'Assessment', review['assessment'].replace('_', ' ').capitalize())
-    _field(parts, 'Decision', review['decision'].capitalize())
-    for key, label in (('reason', 'Reason'), ('uncertainty', 'Uncertainty'), ('deviations', 'Protocol deviations')):
-        _field(parts, label, review[key])
+    parts.append(h_sec + 'Researcher’s saved interpretation')
+    if review is None:
+        parts.append('No saved review was recorded for this run.')
+    else:
+        _field(parts, 'Review revision', review['revision'])
+        _field(parts, 'Saved on', review['created_at'])
+        _field(parts, 'Assessment', review['assessment'].replace('_', ' ').capitalize())
+        _field(parts, 'Decision', review['decision'].capitalize())
+        for key, label in (('reason', 'Reason'), ('uncertainty', 'Uncertainty'), ('deviations', 'Protocol deviations')):
+            _field(parts, label, review[key])
+
+
+def _log(protocol, run, review, exhibits=(), runs_ledger=None):
+    parts = ['# Experimental log']
+    _field(parts, 'Frozen protocol version', protocol['version'])
+    _field(parts, 'Protocol frozen on', protocol['created_at'])
+    for key, label in (('baseline', 'Baseline'), ('comparison', 'Comparison and controls'),
+                       ('prediction', 'Prediction'), ('measurement', 'Measurement and success criterion'),
+                       ('stopping_rule', 'Stopping rule'), ('resources', 'Resource budget')):
+        _field(parts, label, protocol['fields'][key])
+    if not runs_ledger:
+        parts.append('## Recorded attempt')
+        _append_run_body(parts, run, review, exhibits, sublevel=False)
+        return '\n\n'.join(parts) + '\n'
+    parts.append('## Side-by-side run summary')
+    parts.append('Use namespaced identifiers (`R1.M1`, `R2.M1`, `R1.F1`) to cite measurements and exhibits from a specific run.')
+    rows = [
+        '| Run | Run ID | Status | Measurements | Review | Summary |',
+        '| --- | --- | --- | --- | --- | --- |',
+    ]
+    for entry in runs_ledger:
+        r = entry['run']
+        rev = entry.get('review')
+        metrics = '; '.join(
+            '%s: %s%s' % (m['name'], m['value'], ' ' + m['unit'] if m['unit'] else '')
+            for m in r['measurements'][:4]
+        )
+        if len(r['measurements']) > 4:
+            metrics += ' (+%d more)' % (len(r['measurements']) - 4)
+        rev_text = (
+            '%s · %s (r%d)' % (rev['assessment'].replace('_', ' ').capitalize(), rev['decision'].capitalize(), rev['revision'])
+            if rev else 'Not reviewed'
+        )
+        rows.append('| %s | %s | %s | %s | %s | %s |' % (
+            entry['ref'],
+            _table_cell(r['id'][:12], 32),
+            _table_cell(r['status'], 24),
+            _table_cell(metrics, 140),
+            _table_cell(rev_text, 60),
+            _table_cell(r['summary'], 120),
+        ))
+    parts.append('\n'.join(rows))
+    for index, entry in enumerate(runs_ledger):
+        heading = '## Run %s (Primary)' % entry['ref'] if index == 0 else '## Run %s' % entry['ref']
+        parts.append(heading)
+        _append_run_body(parts, entry['run'], entry.get('review'), entry.get('exhibits') or (), sublevel=True)
     return '\n\n'.join(parts) + '\n'
 
 
@@ -169,7 +221,30 @@ def _citation_map(literature, citation_meta=None):
     return entries
 
 
-def packet_files(question, evidence, protocol, run, review, bibliography, exhibits=(), citation_meta=None):
+def _pack_exhibits(exhibits, by_ref, used_paths, attachments, prefix=''):
+    records = []
+    counts = {'figure': 0, 'table': 0}
+    for item in exhibits:
+        kind = item['kind']
+        counts[kind] += 1
+        local_ref = ('F%d' if kind == 'figure' else 'T%d') % counts[kind]
+        ref = '%s.%s' % (prefix, local_ref) if prefix else local_ref
+        path = _archive_path(kind, item['filename'], used_paths)
+        refs = [('%s.%s' % (prefix, mref) if prefix else mref) for mref in item['measurements']]
+        outputs = []
+        for mref in refs:
+            output = by_ref[mref]['output']
+            if output not in outputs:
+                outputs.append(output)
+        record = {'ref': ref, 'kind': kind, 'path': path, 'filename': item['filename'],
+                  'sha256': item['sha256'], 'bytes': item['bytes'], 'caption': item['caption'],
+                  'measurements': refs, 'outputs': outputs}
+        records.append(record)
+        attachments[path] = item['content']
+    return records
+
+
+def packet_files(question, evidence, protocol, run, review, bibliography, exhibits=(), citation_meta=None, extra_runs=()):
     """Render fixed archive members with distinct IDs for paper evidence, run measurements and exhibits."""
     literature = []
     for number, item in enumerate(evidence, 1):
@@ -183,43 +258,58 @@ def packet_files(question, evidence, protocol, run, review, bibliography, exhibi
     measured_run = dict(run, measurements=[dict(item, ref='M%d' % number)
                                            for number, item in enumerate(run['measurements'], 1)])
     by_ref = {item['ref']: item for item in measured_run['measurements']}
-    exhibit_records = []
     attachments = {}
     used_paths = {'idea_sparse.md', 'experimental_log.md', 'evidence-map.json', 'references.bib', 'citation_map.json'}
-    counts = {'figure': 0, 'table': 0}
-    for item in exhibits:
-        kind = item['kind']
-        counts[kind] += 1
-        ref = ('F%d' if kind == 'figure' else 'T%d') % counts[kind]
-        path = _archive_path(kind, item['filename'], used_paths)
-        refs = list(item['measurements'])
-        outputs = []
-        for mref in refs:
-            output = by_ref[mref]['output']
-            if output not in outputs:
-                outputs.append(output)
-        record = {'ref': ref, 'kind': kind, 'path': path, 'filename': item['filename'],
-                  'sha256': item['sha256'], 'bytes': item['bytes'], 'caption': item['caption'],
-                  'measurements': refs, 'outputs': outputs}
-        exhibit_records.append(record)
-        attachments[path] = item['content']
+    exhibit_records = _pack_exhibits(exhibits, by_ref, used_paths, attachments)
+
+    runs_ledger = None
+    if extra_runs:
+        seen_ids = {run['id']}
+        r1_run = dict(run, measurements=[dict(item, ref='R1.M%d' % number)
+                                         for number, item in enumerate(run['measurements'], 1)])
+        r1_exhibits = [
+            dict(rec, ref='R1.' + rec['ref'], measurements=['R1.' + m for m in rec['measurements']])
+            for rec in exhibit_records
+        ]
+        runs_ledger = [{'ref': 'R1', 'run': r1_run, 'review': review, 'exhibits': r1_exhibits}]
+        for index, extra in enumerate(extra_runs, 2):
+            er = extra['run']
+            if er['id'] in seen_ids:
+                raise ValueError('Each run in a multi-run writing packet must be distinct.')
+            seen_ids.add(er['id'])
+            run_ref = 'R%d' % index
+            ns_run = dict(er, measurements=[dict(item, ref='%s.M%d' % (run_ref, n))
+                                            for n, item in enumerate(er['measurements'], 1)])
+            ns_by_ref = {item['ref']: item for item in ns_run['measurements']}
+            ns_exhibits = _pack_exhibits(extra.get('exhibits') or (), ns_by_ref, used_paths, attachments, prefix=run_ref)
+            runs_ledger.append({'ref': run_ref, 'run': ns_run, 'review': extra.get('review'), 'exhibits': ns_exhibits})
+
     ledger = {'schema': 'glossator.writing-packet.v1', 'question': question, 'protocol': protocol,
               'literature': literature, 'run': measured_run, 'review': review}
     if exhibit_records:
         ledger['exhibits'] = exhibit_records
+    if runs_ledger:
+        ledger['runs'] = runs_ledger
     files = {'idea_sparse.md': _idea(question, literature, protocol),
-             'experimental_log.md': _log(protocol, measured_run, review, exhibit_records),
+             'experimental_log.md': _log(protocol, measured_run, review, exhibit_records, runs_ledger=runs_ledger),
              'evidence-map.json': json.dumps(ledger, indent=2, ensure_ascii=False, allow_nan=False) + '\n'}
     if bibliography:
         files['references.bib'] = bibliography
         cmap = _citation_map(literature, citation_meta)
         if cmap:
             files['citation_map.json'] = json.dumps(cmap, indent=2, ensure_ascii=False, allow_nan=False) + '\n'
-    figures_info = [
-        {'name': rec['path'].split('/', 1)[1], 'caption': rec['caption'], 'ref': rec['ref'],
-         'measurements': rec['measurements'], 'outputs': rec['outputs']}
-        for rec in exhibit_records if rec['kind'] == 'figure'
-    ]
+    if runs_ledger:
+        figures_info = [
+            {'name': rec['path'].split('/', 1)[1], 'caption': rec['caption'], 'ref': rec['ref'],
+             'run_ref': entry['ref'], 'measurements': rec['measurements'], 'outputs': rec['outputs']}
+            for entry in runs_ledger for rec in entry['exhibits'] if rec['kind'] == 'figure'
+        ]
+    else:
+        figures_info = [
+            {'name': rec['path'].split('/', 1)[1], 'caption': rec['caption'], 'ref': rec['ref'],
+             'measurements': rec['measurements'], 'outputs': rec['outputs']}
+            for rec in exhibit_records if rec['kind'] == 'figure'
+        ]
     if figures_info:
         files['figures/info.json'] = json.dumps(figures_info, indent=2, ensure_ascii=False, allow_nan=False) + '\n'
     files.update(attachments)

@@ -232,3 +232,53 @@ class WritingPacketTests(unittest.TestCase):
         })
         self.assertEqual(audited['claims'][0]['status'], 'traced')
         self.assertEqual(audited['claims'][0]['sources'][0]['locator'], 'summary.csv#joint')
+
+    def test_multi_run_export_bundles_sibling_runs_with_namespaced_ids_and_audits(self):
+        self.review(reason='Primary run supported the prediction.')
+        ablation = dict(
+            self.run, id='2' * 12 + '4abc8123' + '9' * 12,
+            summary='Ablation run measured a smaller gain.',
+            outputs=['ablation.csv#pair'],
+            measurements=[dict(name='Precision gain', value=1.2, unit='%', output='ablation.csv#pair')],
+        )
+        failed = dict(
+            self.run, id='3' * 12 + '4abc8123' + '9' * 12,
+            status='failed', summary='Negative control crashed on empty cache.',
+            outputs=['control.log'], measurements=[],
+        )
+        self.import_run(ablation)
+        self.import_run(failed)
+        self.review(run_id=ablation['id'], assessment='mixed', decision='narrow', reason='Ablation had smaller effect.')
+        png = b'\x89PNG\r\n\x1a\n' + b'multi-run-figure'
+        self.call('experiment_exhibit_add', run_id=ablation['id'], name='ablation.png',
+                  content_b64=base64.b64encode(png).decode('ascii'),
+                  caption='Ablation precision gain across matched queries.', measurements=['M1'])
+
+        for bad in ([self.run['id']], [ablation['id'], ablation['id']], ['not-a-run-id'], ['4' * 12 + '4abc8123' + '9' * 12]):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                self.call('writing_packet_export', revision=1, extra_run_ids=bad)
+
+        self.assertEqual(
+            self.call('writing_packet_export', revision=1, extra_run_ids=[ablation['id'], failed['id']]),
+            {'saved': True},
+        )
+        self.assertIn('figures/ablation.png', self.raw_files)
+        ledger = json.loads(self.files['evidence-map.json'])
+        self.assertEqual([r['ref'] for r in ledger['runs']], ['R1', 'R2', 'R3'])
+        self.assertEqual(ledger['runs'][1]['exhibits'][0]['ref'], 'R2.F1')
+        self.assertEqual(ledger['runs'][2]['review'], None)
+        self.assertIn('## Side-by-side run summary', self.files['experimental_log.md'])
+
+        opened = self.app.handle('manuscript_packet_open', {
+            'name': 'multi-run.zip',
+            'archive_b64': base64.b64encode(self.archive_bytes).decode('ascii'),
+        })
+        self.assertEqual(opened['run_count'], 3)
+        audited = self.app.handle('manuscript_paragraph_audit', {
+            'packet_json': opened['packet_json'],
+            'paragraph': 'Precision gain was 1.2 % [R2.M1].',
+        })
+        self.assertEqual(audited['claims'][0]['status'], 'traced')
+        self.assertEqual(audited['claims'][0]['sources'][0]['ref'], 'R2.M1')
+        self.assertIn('ablation.csv#pair', audited['claims'][0]['sources'][0]['locator'])
+        self.assertIn(ablation['id'][:8], audited['claims'][0]['sources'][0]['locator'])

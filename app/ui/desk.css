@@ -640,6 +640,8 @@ body:has(#agent-view.focus:not([hidden])) .shell>aside{display:none}
 .exhibit-measurements legend{font-weight:600;padding:0 4px}
 .exhibit-check{display:flex;gap:8px;align-items:flex-start;min-width:0;overflow-wrap:anywhere}
 .exhibit-check input{margin-top:3px;flex:0 0 auto}
+.packet-runs{margin:8px 0 12px;min-width:0}
+.packet-runs>summary{cursor:pointer;font-size:13px;color:var(--muted);margin-bottom:6px}
 .result-form{margin:10px 0}
 
 .manuscript-audit{border-bottom:1px solid var(--line);padding-bottom:12px;overflow-wrap:anywhere}

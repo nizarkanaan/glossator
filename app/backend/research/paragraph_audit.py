@@ -67,7 +67,7 @@ def _sentences(text):
     start = 0
     for separator in re.finditer(r'(?<=[.!?])\s+', text):
         segment = text[start:separator.start()]
-        if segment.endswith(ABBREVIATIONS) or re.match(r'\[(?:[EMFT]\d+|\d+)\]', text[separator.end():], re.I):
+        if segment.endswith(ABBREVIATIONS) or re.match(r'\[(?:(?:R\d+\.)?[EMFT]\d+|\d+)\]', text[separator.end():], re.I):
             continue
         yield segment
         start = separator.end()
@@ -75,8 +75,7 @@ def _sentences(text):
         yield text[start:]
 
 
-def _context(ledger):
-    run = ledger['run']
+def _run_context(run, review):
     summary = run.get('summary') or ''
     # A trailing "(reference: …)" is a comparison, never an observation. Keep a literal
     # slice of the original clause for display. Other qualifiers must survive matching.
@@ -84,7 +83,7 @@ def _context(ledger):
     clauses = [re.sub(r'\s*\(reference:[^()]*\)[.!?]?\s*$', '', c, flags=re.I).strip() for c in clauses]
     observed = [c for c in clauses if c and not NON_RESULT.search(c)]
     scope = list(observed)
-    uncertainty = ledger['review'].get('uncertainty') or ''
+    uncertainty = (review or {}).get('uncertainty') or ''
     for clause in _sentences(uncertainty):
         if re.search(r'\bonly\b.*\b(?:evaluated|tested|used|observed)\b', clause, re.I) and not NON_RESULT.search(clause):
             scope.append(clause)
@@ -110,6 +109,21 @@ def _context(ledger):
                 and not re.search(r'\b(?:and|or|but|was|were|is|are|instead|versus)\b', descriptor, re.I)):
             inputs.append(_form(descriptor, singularize=False))
     return observed, inputs, subjects, exclusions
+
+
+def _run_entries(ledger):
+    if ledger.get('runs'):
+        return [
+            (entry['ref'], entry['run'], entry.get('exhibits') or [],
+             _run_context(entry['run'], entry.get('review')))
+            for entry in ledger['runs']
+        ]
+    return [(None, ledger['run'], ledger.get('exhibits') or [],
+             _run_context(ledger['run'], ledger.get('review')))]
+
+
+def _context(ledger):
+    return _run_context(ledger['run'], ledger.get('review'))
 
 
 def _ratio_match(text, metric, observed, inputs, subjects):
@@ -193,7 +207,7 @@ def _literature(text, form, terms, cell):
     return max(options, key=lambda x: x[:2])
 
 
-def _measurement(text, form, terms, metric, run, context):
+def _measurement(text, form, terms, metric, run, context, run_ref=None):
     name = _form(metric['name'])
     amount = str(metric['value']) + (' ' + metric['unit'] if metric['unit'] else '')
     value = _form(amount)
@@ -211,15 +225,17 @@ def _measurement(text, form, terms, metric, run, context):
                 break
     fragment = metric['output'].partition('#')[2].split('=')[-1]
     score = len(terms & _words(name + ' ' + _form(fragment)))
-    source = dict(ref=metric['ref'], label=metric['name'], detail='\n'.join((amount,) + observation), locator=metric['output'])
+    locator = ('%s · %s · %s' % (run_ref, run['id'][:8], metric['output'])) if run_ref else metric['output']
+    source = dict(ref=metric['ref'], label=metric['name'], detail='\n'.join((amount,) + observation), locator=locator)
     return (simple or bool(observation)) and bool(_words(name)), score, warning, source
 
 
-def _exhibit(text, form, terms, exhibit, run, context):
+def _exhibit(text, form, terms, exhibit, run, context, run_ref=None):
     caption = exhibit.get('caption') or ''
     kind = exhibit.get('kind') or 'figure'
     ref = exhibit['ref']
-    number = ref[1:]
+    local_ref = ref.rsplit('.', 1)[-1]
+    number = local_ref[1:]
     mentions = EXHIBIT_MENTION.findall(text)
     mentioned = any(
         num == number and ((kind == 'figure' and word.lower().startswith('fig'))
@@ -254,7 +270,8 @@ def _exhibit(text, form, terms, exhibit, run, context):
                 break
     score = len(terms & _words(_form(caption))) + (2 if mentioned else 0)
     outputs = exhibit.get('outputs') or []
-    locator = exhibit['path'] + (' · ' + ', '.join(outputs) if outputs else '')
+    prefix = (run_ref + ' · ') if run_ref else ''
+    locator = prefix + exhibit['path'] + (' · ' + ', '.join(outputs) if outputs else '')
     label = exhibit['filename'] + (' (' + ', '.join(exhibit.get('measurements') or []) + ')' if exhibit.get('measurements') else '')
     source = dict(ref=ref, label=label, detail=caption, locator=locator)
     return exact, score, warning, source
@@ -304,7 +321,7 @@ def _extract_citations(text, literature):
     return cleaned, cited_groups, unknown
 
 
-def _claim(text, ledger, context):
+def _claim(text, ledger, entries):
     without_cites, cite_groups, cite_unknown = _extract_citations(text, ledger['literature'])
     groups = REF_GROUP.findall(without_cites)
     refs = [r.strip().upper() for group in groups for r in group.split(',')]
@@ -317,12 +334,12 @@ def _claim(text, ledger, context):
         allowed |= group
     has_filter = bool(refs or cite_groups)
     choices = [_literature(plain, form, terms, c) for c in ledger['literature'] if not has_filter or c['ref'] in allowed]
-    run = ledger['run']
     if not cite_groups or refs:
-        choices.extend(_measurement(plain, form, terms, m, run, context)
-                       for m in run['measurements'] if not has_filter or m['ref'] in allowed)
-        choices.extend(_exhibit(plain, form, terms, ex, run, context)
-                       for ex in (ledger.get('exhibits') or []) if not has_filter or ex['ref'] in allowed)
+        for run_ref, run, exhibits, context in entries:
+            choices.extend(_measurement(plain, form, terms, m, run, context, run_ref=run_ref)
+                           for m in run['measurements'] if not has_filter or m['ref'] in allowed)
+            choices.extend(_exhibit(plain, form, terms, ex, run, context, run_ref=run_ref)
+                           for ex in exhibits if not has_filter or ex['ref'] in allowed)
     choices.sort(key=lambda x: x[:2], reverse=True)
     unknown = (set(refs) - {candidate[3]['ref'] for candidate in choices}) | cite_unknown
     distinct_citations = len(set(refs)) + len(cite_groups)
@@ -337,9 +354,10 @@ def _claim(text, ledger, context):
     else:
         exact, _, warning, source = choices[0]
         if exact and not warning:
-            if source['ref'].startswith('E'):
+            local_ref = source['ref'].rsplit('.', 1)[-1]
+            if local_ref.startswith('E'):
                 reason = 'The wording traces to the recorded paper passage.'
-            elif source['ref'].startswith(('F', 'T')):
+            elif local_ref.startswith(('F', 'T')):
                 reason = 'The wording traces to this attached figure or table caption and its linked measurement.'
             else:
                 reason = 'The measured value and its stated context trace to this output row.'
@@ -401,9 +419,16 @@ def _clean_markdown_prose(block):
 
 
 def _check_figures(latex_body, ledger):
-    exhibits = ledger.get('exhibits') or []
+    if ledger.get('runs'):
+        exhibits = [ex for entry in ledger['runs'] for ex in (entry.get('exhibits') or [])]
+    else:
+        exhibits = ledger.get('exhibits') or []
     by_path = {e['path'].lower(): e for e in exhibits}
-    by_name = {e['filename'].lower(): e for e in exhibits}
+    name_counts = {}
+    for e in exhibits:
+        key = e['filename'].lower()
+        name_counts[key] = name_counts.get(key, 0) + 1
+    by_name = {e['filename'].lower(): e for e in exhibits if name_counts[e['filename'].lower()] == 1}
     checked = []
     seen = set()
     for match in _LATEX_INCLUDEGRAPHICS.finditer(latex_body):
@@ -421,7 +446,8 @@ def _check_figures(latex_body, ledger):
                     break
         if ex is not None:
             outputs = ex.get('outputs') or []
-            locator = ex['path'] + (' · ' + ', '.join(outputs) if outputs else '')
+            run_prefix = (ex['ref'].split('.', 1)[0] + ' · ') if '.' in ex['ref'] else ''
+            locator = run_prefix + ex['path'] + (' · ' + ', '.join(outputs) if outputs else '')
             checked.append({
                 'path': raw, 'status': 'matched', 'ref': ex['ref'],
                 'label': ex['filename'], 'locator': locator,
@@ -472,8 +498,8 @@ def audit(ledger, paragraph):
     sentences = [s.strip() for line in paragraph.splitlines() for s in _sentences(line) if s.strip()]
     if len(sentences) > 80:
         raise ValueError('Audit up to 80 sentences at a time.')
-    context = _context(ledger)
-    return {'claims': [_claim(sentence, ledger, context) for sentence in sentences]}
+    entries = _run_entries(ledger)
+    return {'claims': [_claim(sentence, ledger, entries) for sentence in sentences]}
 
 
 def audit_draft(ledger, text, *, kind='auto'):
@@ -491,11 +517,11 @@ def audit_draft(ledger, text, *, kind='auto'):
     total = sum(len(sents) for _, sents in raw_sections)
     if total > MAX_DRAFT_SENTENCES:
         raise ValueError('Audit up to %d sentences per draft.' % MAX_DRAFT_SENTENCES)
-    context = _context(ledger)
+    entries = _run_entries(ledger)
     sections = []
     traced = needs_review = 0
     for title, sents in raw_sections:
-        claims = [_claim(sentence, ledger, context) for sentence in sents]
+        claims = [_claim(sentence, ledger, entries) for sentence in sents]
         for c in claims:
             if c['status'] == 'traced':
                 traced += 1

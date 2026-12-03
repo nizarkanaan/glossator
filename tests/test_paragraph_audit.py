@@ -1,11 +1,13 @@
 """A paragraph is traced to the exact writing-packet rows, without consulting external sources."""
 import copy
+import json
 from pathlib import Path
 import sys
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'app/backend'))
 from research.paragraph_audit import audit, audit_draft
+from research.writing_packet import packet_files
 
 
 class ParagraphAuditTests(unittest.TestCase):
@@ -233,3 +235,73 @@ The deterministic schedulers met the joint criterion on 7 of 9 synthetic traces.
 
         with self.assertRaisesRegex(ValueError, '500 sentences'):
             audit_draft(self.ledger, 'A simple sentence. ' * 501, kind='markdown')
+
+    def test_multi_run_packet_traces_to_exact_run_and_flags_ambiguous_or_failed_runs(self):
+        png = b'\x89PNG\r\n\x1a\nfake-bytes'
+        protocol = dict(
+            task_id='task', brief_id='brief', version=1, brief_revision=1,
+            created_at='2026-12-02T09:00:00Z', idea='Compare warming strategies.',
+            fields=dict(baseline='Cold', comparison='Matched', prediction='Faster',
+                        measurement='Latency', stopping_rule='20 queries', resources='1 CPU-hr'),
+        )
+        review = dict(revision=1, assessment='supported', decision='advance', reason='Observed gain.',
+                      uncertainty='', deviations='', created_at='2026-12-02T13:00:00Z')
+        r1 = dict(
+            id='1' * 12 + '4abc8123' + 'a' * 12, status='completed',
+            summary='Main experiment completed.', data='Queries v2', code='run.py', settings='Main',
+            imported_at='2026-12-02T10:00:00Z', outputs=['main.csv#r1'],
+            measurements=[dict(name='Median latency', value='10', unit='ms', output='main.csv#r1')],
+        )
+        r2 = dict(
+            id='2' * 12 + '4abc8123' + 'b' * 12, status='completed',
+            summary='Ablation completed.', data='Queries v2', code='run.py', settings='Ablation',
+            imported_at='2026-12-02T11:00:00Z', outputs=['ablation.csv#r1'],
+            measurements=[dict(name='Median latency', value='10', unit='ms', output='ablation.csv#r1'),
+                          dict(name='Tail latency', value='24', unit='ms', output='ablation.csv#r1')],
+        )
+        r3 = dict(
+            id='3' * 12 + '4abc8123' + 'c' * 12, status='failed',
+            summary='Failed control run.', data='Queries v2', code='run.py', settings='Failed',
+            imported_at='2026-12-02T12:00:00Z', outputs=['failed.csv#r1'],
+            measurements=[dict(name='Error rate', value='5', unit='%', output='failed.csv#r1')],
+        )
+        r1_ex = [dict(kind='figure', filename='main.png', sha256='a' * 64, bytes=len(png), content=png,
+                      caption='Main latency distribution across matched queries.', measurements=['M1'])]
+        r2_ex = [dict(kind='figure', filename='ablation.png', sha256='b' * 64, bytes=len(png), content=png,
+                      caption='Ablation latency distribution across matched queries.', measurements=['M1'])]
+        files = packet_files(
+            'When does warming help?', [], protocol, r1, review, '',
+            r1_ex, extra_runs=[
+                {'run': r2, 'review': None, 'exhibits': r2_ex},
+                {'run': r3, 'review': None, 'exhibits': []},
+            ],
+        )
+        multi = json.loads(files['evidence-map.json'])
+        ambiguous = audit(multi, 'Median latency was 10 ms.')['claims'][0]
+        self.assertEqual(ambiguous['status'], 'needs_review')
+        self.assertIn('More than one packet entry', ambiguous['reason'])
+
+        exact_r2 = audit(multi, 'Median latency was 10 ms [R2.M1].')['claims'][0]
+        self.assertEqual(exact_r2['status'], 'traced')
+        self.assertEqual(exact_r2['sources'][0]['ref'], 'R2.M1')
+        self.assertIn('ablation.csv#r1', exact_r2['sources'][0]['locator'])
+        self.assertIn('R2', exact_r2['sources'][0]['locator'])
+
+        failed_claim = audit(multi, 'Error rate was 5 % [R3.M1].')['claims'][0]
+        self.assertEqual(failed_claim['status'], 'needs_review')
+        self.assertIn('attempt failed', failed_claim['reason'].lower())
+
+        tex = (
+            '\\section{Experiments}\n'
+            'Median latency was 10 ms [R1.M1].\n'
+            'Tail latency was 24 ms [R2.M2].\n'
+            '\\includegraphics{figures/main.png}\n'
+            '\\includegraphics{figures/ablation.png}\n'
+            '\\caption{Ablation latency distribution across matched queries.}\n'
+        )
+        draft = audit_draft(multi, tex, kind='latex')
+        self.assertEqual(draft['summary']['missing_figures'], 0)
+        self.assertEqual([(f['ref'], f['status']) for f in draft['figures']],
+                         [('R1.F1', 'matched'), ('R2.F1', 'matched')])
+        self.assertEqual(draft['summary']['needs_review'], 0)
+        self.assertEqual(draft['summary']['traced'], 3)

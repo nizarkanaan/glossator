@@ -83,7 +83,7 @@ function create(request){
    const picked=await request('manuscript_packet_open',{});
    if(picked.cancelled){notice.textContent='Selection cancelled.';return;}
    packet=picked.packet_json;filename.textContent=picked.name;
-   identity.textContent='Version '+picked.version+' · Run '+picked.run_id;
+   identity.textContent='Version '+picked.version+' · Run '+picked.run_id+(picked.run_count>1?' · '+picked.run_count+' runs':'');
    lastDraft=null;filterRow.hidden=true;results.replaceChildren();notice.textContent='Writing packet selected.';
   }catch(e){error.textContent=e.message||'Could not open the writing packet.';}
   finally{busy=false;update();}

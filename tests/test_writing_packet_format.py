@@ -138,3 +138,59 @@ class WritingPacketFormatTests(unittest.TestCase):
         self.assertIn('tables/summary.csv', log)
         self.assertIn('\n    # Not a heading\n', log)
         self.assertNotIn('\n# Not a heading\n', log)
+
+    def test_multi_run_packet_namespaces_ids_renders_summary_table_and_stays_v1_compatible(self):
+        png = b'\x89PNG\r\n\x1a\nfake-png-bytes'
+        ablation = dict(
+            id='run-ablation-2', status='completed', summary='Ablation without prefetching | <raw>.',
+            data='Queries v2', code='Notebook v1', settings='Prefetch off',
+            imported_at='2026-12-01T15:30:00Z', outputs=['ablation.csv#row=1'],
+            measurements=[dict(name='Median change', value='1.5', unit='ms', output='ablation.csv#row=1')],
+        )
+        failed = dict(
+            id='run-failed-3', status='failed', summary='Negative control timed out.',
+            data='Queries v2', code='Notebook v1', settings='Cold timeout',
+            imported_at='2026-12-01T15:45:00Z', outputs=['timeout.log'], measurements=[],
+        )
+        r1_exhibit = [dict(kind='figure', filename='plot.png', sha256='a' * 64, bytes=len(png), content=png,
+                           caption='Main run latency plot.', measurements=['M1'])]
+        r2_exhibit = [dict(kind='figure', filename='plot.png', sha256='b' * 64, bytes=len(png), content=png,
+                           caption='Ablation latency plot.', measurements=['M1'])]
+        r2_review = dict(revision=1, assessment='mixed', decision='narrow', reason='Smaller effect without prefetch.',
+                         uncertainty='', deviations='', created_at='2026-12-01T16:15:00Z')
+        packet = packet_files(
+            'When does warming help?', self.cells, self.protocol, self.run, self.review, self.bib,
+            r1_exhibit, extra_runs=[
+                {'run': ablation, 'review': r2_review, 'exhibits': r2_exhibit},
+                {'run': failed, 'review': None, 'exhibits': []},
+            ],
+        )
+        ledger = json.loads(packet['evidence-map.json'])
+        self.assertEqual(ledger['schema'], 'glossator.writing-packet.v1')
+        # Backwards-compatible v1 top-level primary run & exhibit refs.
+        self.assertEqual(ledger['run']['measurements'][0]['ref'], 'M1')
+        self.assertEqual(ledger['exhibits'][0]['ref'], 'F1')
+        # Namespaced multi-run records.
+        self.assertEqual([r['ref'] for r in ledger['runs']], ['R1', 'R2', 'R3'])
+        self.assertEqual([m['ref'] for m in ledger['runs'][0]['run']['measurements']], ['R1.M1', 'R1.M2'])
+        self.assertEqual([m['ref'] for m in ledger['runs'][1]['run']['measurements']], ['R2.M1'])
+        self.assertEqual(ledger['runs'][0]['exhibits'][0]['ref'], 'R1.F1')
+        self.assertEqual(ledger['runs'][0]['exhibits'][0]['measurements'], ['R1.M1'])
+        self.assertEqual(ledger['runs'][1]['exhibits'][0]['ref'], 'R2.F1')
+        self.assertEqual(ledger['runs'][1]['exhibits'][0]['path'], 'figures/plot-2.png')
+        self.assertEqual(ledger['runs'][2]['review'], None)
+        info = json.loads(packet['figures/info.json'])
+        self.assertEqual([(f['run_ref'], f['ref'], f['name']) for f in info],
+                         [('R1', 'R1.F1', 'plot.png'), ('R2', 'R2.F1', 'plot-2.png')])
+        log = packet['experimental_log.md']
+        self.assertIn('## Side-by-side run summary', log)
+        self.assertIn('| R1 |', log)
+        self.assertIn('| R2 |', log)
+        self.assertIn('| R3 |', log)
+        self.assertIn('Not reviewed', log)
+        self.assertIn('## Run R1 (Primary)', log)
+        self.assertIn('## Run R2', log)
+        self.assertIn('#### R1.M1', log)
+        self.assertIn('#### R2.M1', log)
+        self.assertIn('#### R2.F1', log)
+        self.assertNotIn('<raw>', log.split('## Run R1', 1)[0])

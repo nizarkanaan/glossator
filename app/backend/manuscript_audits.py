@@ -13,6 +13,7 @@ from research import experiment_plan, ideas, paragraph_audit
 
 MAX_BYTES = 8 * 1024 * 1024
 MAX_ARCHIVE_BYTES = 24 * 1024 * 1024
+MAX_PACKET_RUNS = 9
 MAP_NAME = 'evidence-map.json'
 SCHEMA = 'glossator.writing-packet.v1'
 
@@ -49,38 +50,41 @@ def _literature(cells):
                     _text(extraction[key])
 
 
-def _run(record):
+def _run(record, prefix=''):
     _require(isinstance(record, dict))
     _text(record.get('imported_at'))
     items = record.get('measurements')
     _require(isinstance(items, list) and len(items) <= experiment_runs.MAX_ITEMS)
     measurements = []
     for index, item in enumerate(items, 1):
-        _require(isinstance(item, dict) and item.get('ref') == 'M%d' % index)
+        expected = '%s.M%d' % (prefix, index) if prefix else 'M%d' % index
+        _require(isinstance(item, dict) and item.get('ref') == expected)
         measurements.append({key: value for key, value in item.items() if key != 'ref'})
     run = {key: value for key, value in record.items() if key != 'imported_at'}
     run['measurements'] = measurements
     experiment_runs._validate_run(run)
 
 
-def _exhibits(items, run):
+def _exhibits(items, run, prefix='', seen_paths=None):
     if items is None:
         return
     _require(isinstance(items, list) and len(items) <= run_exhibits.MAX_EXHIBITS)
     by_ref = {item['ref']: item['output'] for item in run.get('measurements') or []}
     counts = {'figure': 0, 'table': 0}
-    seen_paths = set()
+    if seen_paths is None:
+        seen_paths = set()
     for item in items:
         _require(isinstance(item, dict))
         kind = item.get('kind')
         _require(kind in ('figure', 'table'))
         counts[kind] += 1
-        expected_ref = ('F%d' if kind == 'figure' else 'T%d') % counts[kind]
+        local_ref = ('F%d' if kind == 'figure' else 'T%d') % counts[kind]
+        expected_ref = '%s.%s' % (prefix, local_ref) if prefix else local_ref
         _require(item.get('ref') == expected_ref)
-        prefix = 'figures/' if kind == 'figure' else 'tables/'
+        prefix_dir = 'figures/' if kind == 'figure' else 'tables/'
         path = item.get('path')
         _text(path, 255)
-        _require(path.startswith(prefix) and '/' not in path[len(prefix):] and '..' not in path and '\x00' not in path)
+        _require(path.startswith(prefix_dir) and '/' not in path[len(prefix_dir):] and '..' not in path and '\x00' not in path)
         _require(path.lower() not in seen_paths)
         seen_paths.add(path.lower())
         _text(item.get('filename'), run_exhibits.FILENAME_LIMIT)
@@ -99,6 +103,29 @@ def _exhibits(items, run):
             if by_ref[ref] not in expected_outputs:
                 expected_outputs.append(by_ref[ref])
         _require(item.get('outputs') == expected_outputs)
+
+
+def _runs(entries, primary_run):
+    if entries is None:
+        return
+    _require(isinstance(entries, list) and 2 <= len(entries) <= MAX_PACKET_RUNS)
+    seen_ids = set()
+    seen_paths = set()
+    for index, entry in enumerate(entries, 1):
+        run_ref = 'R%d' % index
+        _require(isinstance(entry, dict) and entry.get('ref') == run_ref)
+        run = entry.get('run')
+        _run(run, prefix=run_ref)
+        _require(run['id'] not in seen_ids)
+        seen_ids.add(run['id'])
+        if index == 1:
+            _require(run['id'] == primary_run['id'])
+        review = entry.get('review')
+        if review is not None:
+            _require(isinstance(review, dict) and type(review.get('revision')) is int and review['revision'] > 0)
+            _text(review.get('created_at'))
+            result_comparisons._review_fields(review)
+        _exhibits(entry.get('exhibits'), run, prefix=run_ref, seen_paths=seen_paths)
 
 
 def _ledger(text):
@@ -123,6 +150,7 @@ def _ledger(text):
     _literature(data.get('literature'))
     _run(data.get('run'))
     _exhibits(data.get('exhibits'), data.get('run'))
+    _runs(data.get('runs'), data.get('run'))
     return data
 
 
@@ -154,7 +182,10 @@ def manuscript_packet_open(app, params):
     except (OSError, RuntimeError, zipfile.BadZipFile, UnicodeDecodeError, zlib.error, EOFError):
         raise ValueError('The selected ZIP must contain a readable UTF-8 evidence-map.json.') from None
     ledger = _ledger(text)
-    return {'packet_json': text, 'name': name, 'version': ledger['protocol']['version'], 'run_id': ledger['run']['id']}
+    reply = {'packet_json': text, 'name': name, 'version': ledger['protocol']['version'], 'run_id': ledger['run']['id']}
+    if ledger.get('runs'):
+        reply['run_count'] = len(ledger['runs'])
+    return reply
 
 
 def manuscript_paragraph_audit(app, params):
