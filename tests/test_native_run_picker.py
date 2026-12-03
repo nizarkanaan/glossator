@@ -27,6 +27,7 @@ class NativeRunPickerTests(unittest.TestCase):
         handler = source.split('    func userContentController(', 1)[1].split('    func webView(', 0)[0]
         self.assertIn('if method == "manuscript_packet_open"', handler.split('send(["id": request["id"]')[0])
         self.assertIn('if method == "experiment_exhibit_add"', handler.split('send(["id": request["id"]')[0])
+        self.assertIn('if method == "manuscript_draft_audit"', handler.split('send(["id": request["id"]')[0])
 
     def test_user_selection_is_bounded_and_only_record_contents_reach_the_backend(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -47,6 +48,11 @@ class NativeRunPickerTests(unittest.TestCase):
             (folder / 'linked.png').symlink_to(folder / 'figure.PNG')
             with (folder / 'large.png').open('wb') as stream:
                 stream.truncate(4 * 1024 * 1024 + 1)
+            (folder / 'paper.TEX').write_text('\\section{Results}\n20 of 20 met joint.\n', encoding='utf-8')
+            (folder / 'linked.tex').symlink_to(folder / 'paper.TEX')
+            (folder / 'bad.md').write_bytes(b'\xff\xfe')
+            with (folder / 'large.tex').open('wb') as stream:
+                stream.truncate(512 * 1024 + 1)
             source = (ROOT / 'app/macos/main.swift').read_text()
             # Exercise the real AppDelegate with a fixture selection callback and no running application.
             before_app, bootstrap, _ = source.partition('\nlet app = NSApplication.shared\n')

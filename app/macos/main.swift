@@ -30,7 +30,7 @@ let allowedMethods: Set<String> = [
     "experiment_run_export", "experiment_run_import", "experiment_run_list",
     "experiment_result_get", "experiment_result_save",
     "experiment_exhibit_list", "experiment_exhibit_add", "experiment_exhibit_update", "experiment_exhibit_remove",
-    "writing_packet_export", "manuscript_packet_open", "manuscript_paragraph_audit",
+    "writing_packet_export", "manuscript_packet_open", "manuscript_paragraph_audit", "manuscript_draft_audit",
 ]
 
 /// Lines only Swift and the backend exchange (research/credentials.md). They never reach or come from the WebView.
@@ -114,12 +114,13 @@ enum ResearchKeychain {
 }
 
 enum StudyFile {
-    case run, packet, exhibit
+    case run, packet, exhibit, draft
     var allowedExtensions: Set<String> {
         switch self {
         case .run: return ["json"]
         case .packet: return ["zip"]
         case .exhibit: return ["png", "pdf", "svg", "jpg", "jpeg", "csv", "tsv", "tex", "md"]
+        case .draft: return ["tex", "md"]
         }
     }
     var limit: Int {
@@ -127,6 +128,7 @@ enum StudyFile {
         case .run: return 256 * 1024
         case .packet: return 24 * 1024 * 1024
         case .exhibit: return 4 * 1024 * 1024
+        case .draft: return 512 * 1024
         }
     }
     var panelTitle: String {
@@ -134,6 +136,7 @@ enum StudyFile {
         case .run: return "Import run record"
         case .packet: return "Choose a writing packet"
         case .exhibit: return "Choose a figure or table"
+        case .draft: return "Choose a manuscript draft"
         }
     }
     var panelPrompt: String {
@@ -141,6 +144,7 @@ enum StudyFile {
         case .run: return "Import"
         case .packet: return "Open"
         case .exhibit: return "Attach"
+        case .draft: return "Audit"
         }
     }
     var contentTypes: [UTType] {
@@ -150,6 +154,8 @@ enum StudyFile {
         case .exhibit:
             return [.png, .pdf, .svg, .jpeg, .commaSeparatedText, .tabSeparatedText]
                 + ["tex", "md"].compactMap { UTType(filenameExtension: $0) }
+        case .draft:
+            return [.plainText] + ["tex", "md"].compactMap { UTType(filenameExtension: $0) }
         }
     }
 }
@@ -162,9 +168,12 @@ enum SelectedFileError: Error {
         case (.unreadable, .run): return "Choose a readable JSON run file."
         case (.unreadable, .packet): return "Choose a readable writing packet ZIP."
         case (.unreadable, .exhibit): return "Choose a readable PNG, PDF, SVG, JPEG, CSV, TSV, TeX or Markdown file."
+        case (.unreadable, .draft): return "Choose a readable .tex or .md manuscript draft."
         case (.oversized, .run): return "Choose a run file no larger than 256 KiB."
         case (.oversized, .packet): return "Choose a writing packet no larger than 24 MiB."
         case (.oversized, .exhibit): return "Choose a figure or table file no larger than 4 MiB."
+        case (.oversized, .draft): return "Choose a manuscript draft no larger than 512 KiB."
+        case (.encoding, .draft): return "The manuscript draft must use UTF-8 text."
         case (.encoding, _): return "The run file must use UTF-8 text."
         }
     }
@@ -400,6 +409,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
 
     func chooseExhibitFile(_ finish: @escaping (URL?) -> Void) { chooseStudyFile(.exhibit, finish: finish) }
 
+    func chooseDraftFile(_ finish: @escaping (URL?) -> Void) { chooseStudyFile(.draft, finish: finish) }
+
     func sendSelectedFile(id: Any, method: String, kind: StudyFile, chooseFile: (@escaping (URL?) -> Void) -> Void,
                           parameters: @escaping (URL, Data) throws -> [String: Any]) {
         chooseFile { file in
@@ -464,6 +475,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
         }
     }
 
+    func auditManuscriptDraft(_ request: [String: Any], chooseFile: (@escaping (URL?) -> Void) -> Void) {
+        let id = request["id"] ?? NSNull()
+        guard let target = request["params"] as? [String: Any],
+              Set(target.keys) == ["packet_json"],
+              let packetJson = target["packet_json"] as? String, !packetJson.isEmpty, packetJson.utf8.count <= 8 * 1024 * 1024 else {
+            deliver(["id": id, "error": "Select a writing packet before choosing a manuscript draft."]); return
+        }
+        sendSelectedFile(id: id, method: "manuscript_draft_audit", kind: .draft, chooseFile: chooseFile) { file, bytes in
+            guard let text = String(data: bytes, encoding: .utf8) else { throw SelectedFileError.encoding }
+            return ["packet_json": packetJson, "name": file.lastPathComponent, "draft_text": text]
+        }
+    }
+
     func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
         guard message.frameInfo.isMainFrame, let url = message.frameInfo.request.url,
               url.isFileURL, url.standardizedFileURL == resourceRoot.appendingPathComponent("app/ui/index.html").standardizedFileURL,
@@ -483,6 +507,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
         }
         if method == "experiment_exhibit_add" {
             addRunExhibit(request, chooseFile: chooseExhibitFile)
+            return
+        }
+        if method == "manuscript_draft_audit" {
+            auditManuscriptDraft(request, chooseFile: chooseDraftFile)
             return
         }
         // Forward only id, method and params, so the WebView can never add other fields to a backend line.

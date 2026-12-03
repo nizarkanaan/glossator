@@ -349,6 +349,123 @@ def _claim(text, ledger, context):
     return dict(text=text, status='needs_review', reason=reason, sources=sources)
 
 
+MAX_DRAFT_BYTES = 512 * 1024
+MAX_DRAFT_SENTENCES = 500
+_LATEX_SIGNALS = re.compile(r'\\(?:begin|section|subsection|cite|includegraphics|documentclass)\b')
+_LATEX_COMMENT = re.compile(r'(?<!\\)%.*')
+_LATEX_SECTION = re.compile(r'\\(?:sub)*section\*?(?:\[[^\]\n]*\])?\{([^{}\n]+)\}')
+_LATEX_INCLUDEGRAPHICS = re.compile(r'\\includegraphics(?:\[[^\]\n]*\])?\{([^{}\n]+)\}')
+_LATEX_CAPTION = re.compile(r'\\caption(?:\[[^\]\n]*\])?\{([^{}]+)\}')
+_LATEX_INLINE = re.compile(r'\\(?:textbf|emph|textit|texttt|textrm|underline|text|mathrm)\{([^{}]+)\}')
+_LATEX_DROP_CMD = re.compile(
+    r'\\(?:documentclass|usepackage|bibliographystyle|bibliography|label|ref|eqref|pageref|centering|maketitle|title|author|date|hspace|vspace|begin|end)'
+    r'\*?(?:\[[^\]\n]*\])*(?:\{[^{}\n]*\})*(?:\[[^\]\n]*\])*'
+)
+_MD_HEADING = re.compile(r'^#{1,6}\s+(.+?)\s*#*$')
+_MD_INLINE = re.compile(r'\*\*([^*\n]+)\*\*|\*([^*\n]+)\*|`([^`\n]+)`')
+
+
+def _strip_latex(text):
+    # Strip preamble if \begin{document} is present.
+    body = text.split(r'\begin{document}', 1)[1] if r'\begin{document}' in text else text
+    body = body.split(r'\end{document}', 1)[0]
+    lines = [_LATEX_COMMENT.sub('', line) for line in body.splitlines()]
+    return '\n'.join(lines)
+
+
+def _clean_latex_prose(block):
+    # Preserve \cite...{...} tokens while cleaning other LaTeX macros and braces.
+    cites = []
+    def hold_cite(match):
+        cites.append(match.group(0))
+        return ' GLOSSATORCITE%dEND ' % (len(cites) - 1)
+    text = LATEX_CITE.sub(hold_cite, block)
+    # Keep \caption{...} text so figure/table captions are audited alongside prose.
+    text = _LATEX_INCLUDEGRAPHICS.sub(' ', text)
+    text = _LATEX_CAPTION.sub(lambda m: '\n' + m.group(1) + '\n', text)
+    for _ in range(3):
+        text = _LATEX_INLINE.sub(r'\1', text)
+    text = _LATEX_DROP_CMD.sub(' ', text)
+    text = text.replace(r'\%', '%').replace(r'\&', '&').replace(r'\_', '_').replace('~', ' ')
+    text = re.sub(r'\\(?:[a-zA-Z]+)\*?(?:\[[^\]\n]*\])?', ' ', text)
+    text = re.sub(r'[{}]', ' ', text)
+    for idx, token in enumerate(cites):
+        text = text.replace('GLOSSATORCITE%dEND' % idx, token)
+    return re.sub(r'[ \t]+', ' ', text)
+
+
+def _clean_markdown_prose(block):
+    text = _MD_INLINE.sub(lambda m: m.group(1) or m.group(2) or m.group(3), block)
+    lines = [re.sub(r'^\s*(?:>|\*|-|\d+\.)\s+', '', line) for line in text.splitlines()]
+    return '\n'.join(lines)
+
+
+def _check_figures(latex_body, ledger):
+    exhibits = ledger.get('exhibits') or []
+    by_path = {e['path'].lower(): e for e in exhibits}
+    by_name = {e['filename'].lower(): e for e in exhibits}
+    checked = []
+    seen = set()
+    for match in _LATEX_INCLUDEGRAPHICS.finditer(latex_body):
+        raw = match.group(1).strip()
+        if not raw or raw.lower() in seen:
+            continue
+        seen.add(raw.lower())
+        norm = raw.lstrip('./')
+        stem = norm.rsplit('/', 1)[-1]
+        ex = by_path.get(norm.lower()) or by_name.get(stem.lower())
+        if ex is None and '.' not in stem:
+            for ext in ('.pdf', '.png', '.jpg', '.jpeg', '.svg'):
+                ex = by_path.get((norm + ext).lower()) or by_name.get((stem + ext).lower())
+                if ex is not None:
+                    break
+        if ex is not None:
+            outputs = ex.get('outputs') or []
+            locator = ex['path'] + (' · ' + ', '.join(outputs) if outputs else '')
+            checked.append({
+                'path': raw, 'status': 'matched', 'ref': ex['ref'],
+                'label': ex['filename'], 'locator': locator,
+                'reason': 'Matches attached %s %s in the writing packet.' % (ex['kind'], ex['ref']),
+            })
+        else:
+            checked.append({
+                'path': raw, 'status': 'missing', 'ref': None, 'label': raw, 'locator': '',
+                'reason': 'This figure is not attached in the selected writing packet.',
+            })
+    return checked
+
+
+def _split_sections(body, fmt):
+    sections = []
+    current_title = 'Manuscript'
+    buf = []
+
+    def flush():
+        prose = _clean_latex_prose('\n'.join(buf)) if fmt == 'latex' else _clean_markdown_prose('\n'.join(buf))
+        sents = [s.strip() for line in prose.splitlines() for s in _sentences(line) if s.strip() and _words(_form(s))]
+        if sents:
+            sections.append((current_title, sents))
+
+    for line in body.splitlines():
+        if fmt == 'latex':
+            sec = _LATEX_SECTION.search(line)
+            if sec:
+                flush()
+                buf = []
+                current_title = _clean_latex_prose(sec.group(1)).strip() or 'Section'
+                continue
+        else:
+            head = _MD_HEADING.match(line.strip())
+            if head:
+                flush()
+                buf = []
+                current_title = head.group(1).strip() or 'Section'
+                continue
+        buf.append(line)
+    flush()
+    return sections
+
+
 def audit(ledger, paragraph):
     if not isinstance(paragraph, str) or not paragraph.strip() or len(paragraph) > 6000:
         raise ValueError('Enter a paragraph of 1 to 6,000 characters.')
@@ -357,3 +474,44 @@ def audit(ledger, paragraph):
         raise ValueError('Audit up to 80 sentences at a time.')
     context = _context(ledger)
     return {'claims': [_claim(sentence, ledger, context) for sentence in sentences]}
+
+
+def audit_draft(ledger, text, *, kind='auto'):
+    if not isinstance(text, str) or not text.strip() or len(text.encode('utf-8')) > MAX_DRAFT_BYTES:
+        raise ValueError('Choose a nonempty UTF-8 draft up to 512 KiB.')
+    if kind == 'auto':
+        fmt = 'latex' if _LATEX_SIGNALS.search(text) else 'markdown'
+    elif kind in ('latex', 'markdown'):
+        fmt = kind
+    else:
+        raise ValueError('Unsupported draft format.')
+    body = _strip_latex(text) if fmt == 'latex' else text
+    figures = _check_figures(body, ledger) if fmt == 'latex' else []
+    raw_sections = _split_sections(body, fmt)
+    total = sum(len(sents) for _, sents in raw_sections)
+    if total > MAX_DRAFT_SENTENCES:
+        raise ValueError('Audit up to %d sentences per draft.' % MAX_DRAFT_SENTENCES)
+    context = _context(ledger)
+    sections = []
+    traced = needs_review = 0
+    for title, sents in raw_sections:
+        claims = [_claim(sentence, ledger, context) for sentence in sents]
+        for c in claims:
+            if c['status'] == 'traced':
+                traced += 1
+            else:
+                needs_review += 1
+        sections.append({'title': title, 'claims': claims})
+    missing_figs = sum(1 for f in figures if f['status'] != 'matched')
+    return {
+        'format': fmt,
+        'sections': sections,
+        'figures': figures,
+        'summary': {
+            'total_claims': traced + needs_review,
+            'traced': traced,
+            'needs_review': needs_review,
+            'figures_checked': len(figures),
+            'missing_figures': missing_figs,
+        },
+    }

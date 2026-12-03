@@ -5,7 +5,7 @@ import sys
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'app/backend'))
-from research.paragraph_audit import audit
+from research.paragraph_audit import audit, audit_draft
 
 
 class ParagraphAuditTests(unittest.TestCase):
@@ -184,3 +184,52 @@ class ParagraphAuditTests(unittest.TestCase):
             with self.subTest(bad=bad):
                 row = self.check(bad, 'needs_review')
                 self.assertIn('Reference outside the selected packet', row['reason'])
+
+    def test_full_latex_and_markdown_draft_audit_checks_sections_citations_and_figures(self):
+        self.cell['bibtex_key'] = 'glossator1'
+        self.ledger['exhibits'] = [
+            dict(ref='F1', kind='figure', path='figures/tradeoff.png', filename='tradeoff.png',
+                 caption='Only deterministic schedulers ran on synthetic traffic.',
+                 measurements=['M2'], outputs=['table.csv#id=joint']),
+        ]
+        tex = r"""
+\documentclass{article}
+\usepackage{graphicx}
+\begin{document}
+% This comment should not be audited: 99% fabricated gain.
+\section{Prior Context}
+\textbf{Study X} achieves 43.2\% usage reduction as compared to the rule-based solution \cite{glossator1}.
+\section{Results}
+The deterministic schedulers met the joint criterion on 7 of 9 synthetic traces.
+\begin{figure}[ht]
+  \includegraphics[width=0.9\linewidth]{figures/tradeoff.png}
+  \includegraphics{figures/missing_plot.pdf}
+  \caption{Only deterministic schedulers ran on synthetic traffic.}
+\end{figure}
+\end{document}
+"""
+        res = audit_draft(self.ledger, tex, kind='latex')
+        self.assertEqual(res['format'], 'latex')
+        self.assertEqual([s['title'] for s in res['sections']], ['Prior Context', 'Results'])
+        self.assertEqual(res['summary']['traced'], 3)
+        self.assertEqual(res['summary']['needs_review'], 0)
+        self.assertEqual(res['summary']['figures_checked'], 2)
+        self.assertEqual(res['summary']['missing_figures'], 1)
+        self.assertEqual([f['status'] for f in res['figures']], ['matched', 'missing'])
+        self.assertEqual(res['figures'][0]['ref'], 'F1')
+        self.assertNotIn('99%', str(res))
+
+        md = ('# Background\n'
+              '**Study X** achieves 43.2% usage reduction as compared to the rule-based solution '
+              '([Author, 2021](https://doi.org/10.example/x)).\n\n'
+              '## Findings\n'
+              'The trained policies met the joint criterion on 7 of 9 synthetic traces.\n')
+        md_res = audit_draft(self.ledger, md, kind='markdown')
+        self.assertEqual(md_res['format'], 'markdown')
+        self.assertEqual([s['title'] for s in md_res['sections']], ['Background', 'Findings'])
+        self.assertEqual(md_res['sections'][0]['claims'][0]['status'], 'traced')
+        self.assertEqual(md_res['sections'][1]['claims'][0]['status'], 'needs_review')
+        self.assertIn('trained', md_res['sections'][1]['claims'][0]['reason'].lower())
+
+        with self.assertRaisesRegex(ValueError, '500 sentences'):
+            audit_draft(self.ledger, 'A simple sentence. ' * 501, kind='markdown')

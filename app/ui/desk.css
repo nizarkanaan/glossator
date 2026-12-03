@@ -651,6 +651,10 @@ body:has(#agent-view.focus:not([hidden])) .shell>aside{display:none}
 .audit-form>button{justify-self:start}
 .audit-form .actions{justify-content:flex-start;align-items:center}
 .audit-results{display:grid;gap:12px}
+.audit-filter{display:flex;gap:8px;align-items:center;font-weight:500}
+.audit-section{display:grid;gap:8px;min-width:0}
+.audit-section>h4{margin:4px 0 0;font-size:14px;color:var(--muted);text-transform:uppercase;letter-spacing:.04em}
+.audit-figures ul{margin:0;padding-left:18px;display:grid;gap:6px}
 .audit-claim{border-top:1px solid var(--line);padding-top:10px;min-width:0}
 .audit-claim h4{color:var(--accent);margin:0 0 6px}
 .audit-claim[data-status=needs_review] h4{color:var(--warn)}

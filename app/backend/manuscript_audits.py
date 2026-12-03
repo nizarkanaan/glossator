@@ -167,4 +167,23 @@ def manuscript_paragraph_audit(app, params):
     return paragraph_audit.audit(ledger, paragraph)
 
 
-METHODS = {fn.__name__: fn for fn in (manuscript_packet_open, manuscript_paragraph_audit)}
+def manuscript_draft_audit(app, params):
+    name, draft_text = params.get('name'), params.get('draft_text')
+    if (set(params) != {'name', 'draft_text', 'packet_json'} or not isinstance(name, str)
+            or not name.lower().endswith(('.tex', '.md')) or '/' in name or '\\' in name or '\x00' in name
+            or not isinstance(draft_text, str) or not draft_text.strip()):
+        raise ValueError('Select one nonempty UTF-8 .tex or .md draft up to 512 KiB.')
+    _text(name, 255)
+    try:
+        encoded = draft_text.encode('utf-8')
+    except UnicodeEncodeError:
+        raise ValueError('Use a UTF-8 manuscript draft.') from None
+    if len(encoded) > paragraph_audit.MAX_DRAFT_BYTES:
+        raise ValueError('Select one nonempty UTF-8 .tex or .md draft up to 512 KiB.')
+    ledger = _ledger(params.get('packet_json'))
+    kind = 'latex' if name.lower().endswith('.tex') else 'markdown'
+    result = paragraph_audit.audit_draft(ledger, draft_text, kind=kind)
+    return dict(result, name=name)
+
+
+METHODS = {fn.__name__: fn for fn in (manuscript_packet_open, manuscript_paragraph_audit, manuscript_draft_audit)}

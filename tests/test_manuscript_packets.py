@@ -114,3 +114,21 @@ class ManuscriptPacketTests(unittest.TestCase):
         ):
             with self.subTest(bad=bad), self.assertRaises(ValueError):
                 self.choose([('evidence-map.json', json.dumps(dict(base, exhibits=[bad])))])
+
+    def test_manuscript_draft_audit_accepts_tex_and_md_and_rejects_invalid_inputs(self):
+        tex = r'\section{Results}' + '\nDistance was 0.00010000 km.\n'
+        res = self.app.handle('manuscript_draft_audit', {
+            'packet_json': self.text, 'name': 'paper.tex', 'draft_text': tex,
+        })
+        self.assertEqual(res['name'], 'paper.tex')
+        self.assertEqual(res['format'], 'latex')
+        self.assertEqual(res['summary']['traced'], 1)
+        for bad in (
+            {'packet_json': self.text, 'name': 'paper.txt', 'draft_text': 'Hello.'},
+            {'packet_json': self.text, 'name': '../paper.tex', 'draft_text': 'Hello.'},
+            {'packet_json': self.text, 'name': 'paper.md', 'draft_text': '   '},
+            {'packet_json': self.text, 'name': 'paper.md', 'draft_text': 'a' * (512 * 1024 + 1)},
+            {'packet_json': '{}', 'name': 'paper.md', 'draft_text': 'Hello.'},
+        ):
+            with self.subTest(bad=bad['name']), self.assertRaises(ValueError):
+                self.app.handle('manuscript_draft_audit', bad)
