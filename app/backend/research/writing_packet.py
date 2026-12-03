@@ -177,5 +177,12 @@ def packet_files(question, evidence, protocol, run, review, bibliography, exhibi
              'evidence-map.json': json.dumps(ledger, indent=2, ensure_ascii=False, allow_nan=False) + '\n'}
     if bibliography:
         files['references.bib'] = bibliography
+    figures_info = [
+        {'name': rec['path'].split('/', 1)[1], 'caption': rec['caption'], 'ref': rec['ref'],
+         'measurements': rec['measurements'], 'outputs': rec['outputs']}
+        for rec in exhibit_records if rec['kind'] == 'figure'
+    ]
+    if figures_info:
+        files['figures/info.json'] = json.dumps(figures_info, indent=2, ensure_ascii=False, allow_nan=False) + '\n'
     files.update(attachments)
     return files

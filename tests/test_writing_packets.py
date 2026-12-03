@@ -75,7 +75,7 @@ class WritingPacketTests(unittest.TestCase):
         with zipfile.ZipFile(path) as archive:
             self.raw_files = {n: archive.read(n) for n in archive.namelist()}
             self.files = {n: data.decode('utf-8') for n, data in self.raw_files.items()
-                          if not n.startswith(('figures/', 'tables/'))}
+                          if n == 'figures/info.json' or not n.startswith(('figures/', 'tables/'))}
         return self.reply
 
     def test_export_binds_frozen_idea_selected_run_latest_review_and_verified_paper(self):
@@ -192,6 +192,9 @@ class WritingPacketTests(unittest.TestCase):
         self.assertEqual(self.call('writing_packet_export', run_id=slicing_run['id'], revision=1), {'saved': True})
         self.assertIn('figures/slicing-joint.png', self.raw_files)
         self.assertEqual(self.raw_files['figures/slicing-joint.png'], png)
+        info = json.loads(self.files['figures/info.json'])
+        self.assertEqual(info[0]['name'], 'slicing-joint.png')
+        self.assertEqual(info[0]['caption'], caption)
 
         # A coauthor opening the packet outside Glossator can find the figure, reproduce the 20 of 20 count,
         # and read from the caption that the study evaluated two deterministic schedulers on synthetic traffic.

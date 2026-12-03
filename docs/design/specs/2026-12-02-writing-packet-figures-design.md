@@ -15,6 +15,7 @@ When at least one figure or table is attached, **Export writing packet** adds:
 | File / section | Contents |
 | --- | --- |
 | `figures/<name>` or `tables/<name>` | The user-selected figure or table bytes, with collision-safe filenames. |
+| `figures/info.json` | Included when at least one figure is attached: list of `{name, caption, ref, measurements, outputs}` entries so external tools like PaperOrchestra (`SectionWritingAgent`) can read each figure's filename and caption directly. |
 | `experimental_log.md` (`## Figures and tables`) | Each `F#` or `T#` entry with its archive path, SHA-256 digest, caption, and the linked `M#` measurement(s) with reported value, unit, and output reference. |
 | `evidence-map.json` (`exhibits`) | Structured records with `ref`, `kind`, `path`, `filename`, `sha256`, `bytes`, `caption`, `measurements`, and `outputs`. |
 
