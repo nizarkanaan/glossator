@@ -37,7 +37,8 @@ SECRETS = {'semantic_scholar': 'S2-FAKE-KEY-7f3a9c1e5b', 'openalex': 'OA-FAKE-KE
            'crossref_email': 'fake.crossref.contact@example.invalid',
            'unpaywall_email': 'fake.unpaywall.contact@example.invalid'}
 CREDENTIAL = {'semantic_scholar': 'semantic_scholar', 'openalex': 'openalex', 'crossref': 'crossref_email',
-              'unpaywall': 'unpaywall_email', 'arxiv': None}
+              'unpaywall': 'unpaywall_email', 'arxiv': None, 'dblp': None, 'pubmed': 'pubmed',
+              'europe_pmc': None, 'ieee_xplore': 'ieee_xplore'}
 LECUN = {'v': 1, 'title': 'Deep learning', 'authors': ['Yann LeCun'], 'year': 2015, 'venue': 'Nature',
          'doi': '10.1038/nature14539', 'arxiv_id': None, 's2_id': None, 'openalex_id': None, 'abstract': None,
          'citation_count': 1, 'url': 'https://doi.org/10.1038/nature14539', 'oa_url': None, 'retracted': False,
@@ -189,7 +190,8 @@ class ResearchKeySafetyTests(e2e.EndToEndTeamTests):
         self.assertEqual(default['projects'], [])
         self.assertEqual(default['research']['sources'], {'semantic_scholar': 'allow', 'openalex': 'allow',
                                                           'crossref': 'allow', 'unpaywall': 'allow', 'arxiv': 'allow',
-                                                          'fulltext': 'ask'})
+                                                          'dblp': 'allow', 'pubmed': 'allow', 'europe_pmc': 'allow',
+                                                          'ieee_xplore': 'allow', 'fulltext': 'ask'})
         created = self.call('agent_create', {'project_id': None, 'kind': 'research', 'title': 'Related work'})
         task_id = created['task_id']
         state = self.call('state', {})

@@ -11,8 +11,10 @@ MAX_AUTHORS = 100
 MAX_ID_TEXT = 512
 
 # Merge priority for every field (tools.md). Open-access links follow spike-0b gotcha 6 instead.
-PRIORITY = ('crossref', 'openalex', 'semantic_scholar', 'arxiv', 'unpaywall')
-OA_PRIORITY = ('unpaywall', 'arxiv', 'openalex', 'semantic_scholar', 'crossref')
+PRIORITY = ('crossref', 'openalex', 'semantic_scholar', 'ieee_xplore', 'pubmed', 'europe_pmc', 'dblp',
+            'arxiv', 'unpaywall')
+OA_PRIORITY = ('unpaywall', 'europe_pmc', 'arxiv', 'openalex', 'pubmed', 'ieee_xplore', 'semantic_scholar',
+               'crossref', 'dblp')
 
 _CONTROL = re.compile(r'[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]')
 _SPACE = re.compile(r'\s+')

@@ -88,7 +88,8 @@ class RegistrationTests(ApiTestCase):
 class SourcesTests(ApiTestCase):
     def test_every_source_with_the_contract_fields(self):
         rows = self.rows()
-        self.assertEqual(list(rows), ['semantic_scholar', 'openalex', 'arxiv', 'crossref', 'unpaywall'])
+        self.assertEqual(list(rows), ['semantic_scholar', 'openalex', 'arxiv', 'crossref', 'unpaywall',
+                                      'dblp', 'pubmed', 'europe_pmc', 'ieee_xplore'])
         for row in rows.values():
             self.assertEqual(set(row), ROW_FIELDS)
             self.assertTrue(row['help_url'].startswith('https://'))
@@ -98,7 +99,9 @@ class SourcesTests(ApiTestCase):
         rows = self.rows()
         facts = {name: (row['credential_kind'], row['required']) for name, row in rows.items()}
         self.assertEqual(facts, {'semantic_scholar': ('api_key', False), 'openalex': ('api_key', False),
-                                 'arxiv': (None, False), 'crossref': ('email', False), 'unpaywall': ('email', True)})
+                                 'arxiv': (None, False), 'crossref': ('email', False), 'unpaywall': ('email', True),
+                                 'dblp': (None, False), 'pubmed': ('api_key', False),
+                                 'europe_pmc': (None, False), 'ieee_xplore': ('api_key', True)})
         self.assertEqual(rows['unpaywall']['state'], 'needs_key')
         self.assertEqual(rows['openalex']['state'], 'unchecked')  # Usable without a key; only research_test checks.
         self.assertFalse(rows['openalex']['configured'])

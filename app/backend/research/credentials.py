@@ -10,7 +10,8 @@ import time
 
 # Keychain account -> credential kind. Swift keeps the same allowlist and refuses any other account.
 ACCOUNTS = {'semantic_scholar': 'api_key', 'openalex': 'api_key',
-            'crossref_email': 'email', 'unpaywall_email': 'email'}
+            'crossref_email': 'email', 'unpaywall_email': 'email',
+            'pubmed': 'api_key', 'ieee_xplore': 'api_key'}
 CACHE_TTL_S = 600
 KEYCHAIN_TIMEOUT_S = 10
 API_KEY_RE = re.compile(r'[\x21-\x7e]{8,256}\Z')  # printable ASCII, no spaces

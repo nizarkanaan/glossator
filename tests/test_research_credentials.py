@@ -56,7 +56,8 @@ def store(channel=None, clock=None):
 class ValidationTests(unittest.TestCase):
     def test_only_the_four_accounts_are_allowed(self):
         self.assertEqual(set(credentials.ACCOUNTS),
-                         {'semantic_scholar', 'openalex', 'crossref_email', 'unpaywall_email'})
+                         {'semantic_scholar', 'openalex', 'crossref_email', 'unpaywall_email',
+                          'pubmed', 'ieee_xplore'})
         creds = store()
         for method, args in (('get', ()), ('delete', ()), ('configured', ()), ('set', (KEY,))):
             with self.assertRaises(ValueError):

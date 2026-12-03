@@ -40,10 +40,11 @@ Inside the scope an agent acts without asking. Outside it, that task alone pause
 
 A **research question** is the only kind of task: agents search scholarly sources, follow citations, and write a report. The app keeps track of every paper they found, lets you check every cited claim, and fills an evidence table with two independent models.
 
-**Sources.** Semantic Scholar, OpenAlex, arXiv, Crossref and Unpaywall. **Settings → Research sources** lists each one with what it needs, its status, **Test**, **Remove** and a link to get a free key:
-- Semantic Scholar and OpenAlex: an optional API key, which raises your allowance.
+**Sources.** Semantic Scholar, OpenAlex, arXiv, Crossref, Unpaywall, DBLP, PubMed, Europe PMC and IEEE Xplore. **Settings → Research sources** lists each one with what it needs, its status, **Test**, **Remove** and a link to get a free key:
+- Semantic Scholar, OpenAlex and PubMed: an optional API key, which raises your allowance.
+- IEEE Xplore: a required API key.
 - Crossref: an optional email; Unpaywall: a required email. The email goes to that service with each request, as the contact address it asks API users for.
-- arXiv: nothing to enter.
+- arXiv, DBLP and Europe PMC: nothing to enter.
 
 Keys and emails are your own. They are kept in this Mac's Keychain, are never shown again after you save them, and never reach agents, logs, events or git. Research calls use no tokens; each task shows, per source, the requests it sent and the answers that came from the cache, never money.
 

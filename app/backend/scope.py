@@ -41,7 +41,8 @@ RESEARCH_SETTINGS = ('allow', 'ask', 'off')
 RESEARCH_SOURCE = re.compile(r'^[a-z][a-z0-9_]{0,63}$')
 MAX_RESEARCH_SOURCES = 32
 RESEARCH_TITLES = {'semantic_scholar': 'Semantic Scholar', 'openalex': 'OpenAlex', 'arxiv': 'arXiv',
-                   'crossref': 'Crossref', 'unpaywall': 'Unpaywall'}
+                   'crossref': 'Crossref', 'unpaywall': 'Unpaywall', 'dblp': 'DBLP',
+                   'pubmed': 'PubMed', 'europe_pmc': 'Europe PMC', 'ieee_xplore': 'IEEE Xplore'}
 
 # Always-deny rule IDs (scope.md). Additions need the coordinator; removals need the user.
 DENY_CREDENTIALS = 'always_deny.credentials'

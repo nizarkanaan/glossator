@@ -12,7 +12,8 @@ import threading
 from . import citations, credentials, records
 from .records import parse_id  # noqa: F401  (contract: research.parse_id)
 
-SOURCES = ('semantic_scholar', 'openalex', 'arxiv', 'crossref', 'unpaywall')
+SOURCES = ('semantic_scholar', 'openalex', 'arxiv', 'crossref', 'unpaywall',
+           'dblp', 'pubmed', 'europe_pmc', 'ieee_xplore')
 TOOLS = ('research_search', 'research_paper', 'research_citations', 'research_fulltext', 'research_bibtex',
          'verify_citations')
 RESULT_LIMIT = 64 * 1024
@@ -30,7 +31,7 @@ def sources(app):
         built = getattr(app, '_research_sources', None)
         if built is not None:
             return list(built)
-        from . import arxiv, cache, crossref, http, openalex, semantic_scholar, unpaywall
+        from . import arxiv, cache, crossref, dblp, europe_pmc, http, ieee_xplore, openalex, pubmed, semantic_scholar, unpaywall
         web = getattr(app, 'http', None)
         if not isinstance(web, http.Http):
             web = http.Http()
@@ -38,7 +39,8 @@ def sources(app):
         store = cache.Cache(app.storage / 'research-cache')
         store_of_keys = credentials.for_app(app)   # the one store Settings also uses, so changes drop its cache
         modules = {'semantic_scholar': semantic_scholar, 'openalex': openalex, 'arxiv': arxiv,
-                   'crossref': crossref, 'unpaywall': unpaywall}
+                   'crossref': crossref, 'unpaywall': unpaywall, 'dblp': dblp, 'pubmed': pubmed,
+                   'europe_pmc': europe_pmc, 'ieee_xplore': ieee_xplore}
         built = tuple(modules[name].Source(http=web, credentials=store_of_keys, cache=store) for name in SOURCES)
         app._research_sources = built
         return list(built)
@@ -324,8 +326,8 @@ def _citations(registry, gate, arguments):
     return {'papers': [], 'source': None, 'skipped': skipped}
 
 
-FULLTEXT_ORDER = {'doi': ('unpaywall', 'openalex'), 'arxiv': ('arxiv', 'openalex'), 'openalex': ('openalex',),
-                  's2': ()}
+FULLTEXT_ORDER = {'doi': ('unpaywall', 'europe_pmc', 'openalex'), 'arxiv': ('arxiv', 'openalex'),
+                  'openalex': ('openalex',), 's2': ()}
 
 
 def _fulltext(registry, gate, arguments):

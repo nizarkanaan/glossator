@@ -42,7 +42,8 @@ let bridgeTypes: Set<String> = ["bridge_hello", "keychain", "keychain_reply", "s
 enum ResearchKeychain {
     static let service = "app.glossator.research"
     static let accounts: [String: String] = ["semantic_scholar": "Semantic Scholar", "openalex": "OpenAlex",
-                                             "crossref_email": "Crossref email", "unpaywall_email": "Unpaywall email"]
+                                             "crossref_email": "Crossref email", "unpaywall_email": "Unpaywall email",
+                                             "pubmed": "PubMed", "ieee_xplore": "IEEE Xplore"]
     static let maxSecretBytes = 64 * 1024
 
     static func query(_ account: String, service: String = service) -> [String: Any] {

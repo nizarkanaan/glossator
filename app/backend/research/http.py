@@ -30,6 +30,10 @@ TITLES = {
     'arxiv': 'arXiv',
     'crossref': 'Crossref',
     'unpaywall': 'Unpaywall',
+    'dblp': 'DBLP',
+    'pubmed': 'PubMed',
+    'europe_pmc': 'Europe PMC',
+    'ieee_xplore': 'IEEE Xplore',
 }
 
 # The fixed host allowlist per source. Source modules expose the same tuple as `Source.hosts`.
@@ -39,6 +43,10 @@ HOSTS = {
     'arxiv': ('export.arxiv.org', 'arxiv.org'),
     'crossref': ('api.crossref.org',),
     'unpaywall': ('api.unpaywall.org',),
+    'dblp': ('dblp.org',),
+    'pubmed': ('eutils.ncbi.nlm.nih.gov',),
+    'europe_pmc': ('www.ebi.ac.uk',),
+    'ieee_xplore': ('ieeexploreapi.ieee.org',),
 }
 
 # Requests per second per bucket (spike-0b.md). Crossref list queries use their own, slower pool.
@@ -49,6 +57,10 @@ RATES = {
     'crossref': 5.0,
     'crossref.list': 1.0,
     'unpaywall': 5.0,
+    'dblp': 2.0,
+    'pubmed': 3.0,
+    'europe_pmc': 5.0,
+    'ieee_xplore': 2.0,
 }
 
 # Requests in flight at once per source. arXiv and Crossref (public pool) allow one connection.
@@ -58,6 +70,10 @@ CONCURRENCY = {
     'arxiv': 1,
     'crossref': 1,
     'unpaywall': 2,
+    'dblp': 1,
+    'pubmed': 2,
+    'europe_pmc': 2,
+    'ieee_xplore': 1,
 }
 
 

@@ -13,7 +13,8 @@ from . import fakes  # noqa: E402
 
 S2_HOST, OA_HOST, AX_HOST, CR_HOST, UP_HOST = ('api.semanticscholar.org', 'api.openalex.org', 'export.arxiv.org',
                                                'api.crossref.org', 'api.unpaywall.org')
-ALL_ALLOW = {'research': {'sources': {name: 'allow' for name in research.SOURCES}}}
+CORE_SOURCES = ('semantic_scholar', 'openalex', 'arxiv', 'crossref', 'unpaywall')
+ALL_ALLOW = {'research': {'sources': {name: 'allow' for name in CORE_SOURCES}}}
 
 
 class FakeContext:
@@ -92,7 +93,8 @@ class SearchTests(DispatchCase):
         self.add_search_routes()
         result = self.call('research_search', {'query': 'attention is all you need', 'limit': 10})
         self.assertEqual(result['searched'], ['semantic_scholar', 'openalex', 'arxiv', 'crossref'])
-        self.assertEqual(result['skipped'], [])
+        self.assertEqual(result['skipped'], [{'source': s, 'reason': 'off'}
+                                             for s in ('dblp', 'pubmed', 'europe_pmc', 'ieee_xplore')])
         vaswani = [p for p in result['papers'] if p['arxiv_id'] == '1706.03762']
         self.assertEqual(len(vaswani), 1)
         self.assertEqual(vaswani[0]['sources'], ['openalex', 'semantic_scholar', 'arxiv'])
@@ -137,8 +139,8 @@ class SearchTests(DispatchCase):
         ctx = FakeContext(scope)
         result = self.call('research_search', {'query': 'attention'}, ctx)
         self.assertEqual(result['searched'], ['semantic_scholar', 'arxiv'])
-        self.assertEqual(result['skipped'], [{'source': 'openalex', 'reason': 'off'},
-                                             {'source': 'crossref', 'reason': 'off'}])
+        self.assertEqual(result['skipped'], [{'source': s, 'reason': 'off'}
+                                             for s in ('openalex', 'crossref', 'dblp', 'pubmed', 'europe_pmc', 'ieee_xplore')])
         self.assertEqual({u.split('/')[2] for u in self.transport.urls()}, {S2_HOST, AX_HOST})
         self.assertEqual([r['source'] for r in ctx.requests], ['semantic_scholar', 'arxiv'])
 
@@ -233,7 +235,8 @@ class FulltextTests(DispatchCase):
         self.transport.add(OA_HOST, '/works/doi:10.1016/s0140-6736(97)11096-0', ('openalex', 'lookup_doi_wakefield'))
         result = self.call('research_fulltext', {'id': '10.1016/S0140-6736(97)11096-0'})
         self.assertEqual(result['oa_url'], None)
-        self.assertEqual(result['skipped'], [{'source': 'unpaywall', 'reason': 'not_configured'}])
+        self.assertEqual(result['skipped'], [{'source': 'unpaywall', 'reason': 'not_configured'},
+                                             {'source': 'europe_pmc', 'reason': 'off'}])
 
     def test_arxiv_id_from_arxiv(self):
         self.transport.add(AX_HOST, '/api/query', ('arxiv', 'lookup_1706.03762'))
