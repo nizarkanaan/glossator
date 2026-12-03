@@ -29,6 +29,7 @@ def _saved_corpus(folder, task_id):
 def _sources(items, saved):
     matches = [(item, ideas.corpus_match(item, saved)) for item in items]
     entries = {}
+    citation_meta = {}
     cells = []
     withdrawn = {entry.get('selection_id') for item, entry in matches if item.get('retraction') == 'retracted'}
     for item, entry in matches:
@@ -50,12 +51,18 @@ def _sources(items, saved):
             continue
         if selected not in entries:
             index = len(entries) + 1
+            key = 'glossator%d' % index
             # The other identifier may have been added by a later Corpus merge.
             citation = dict(paper, doi=None, arxiv_id=None)
             citation[field] = identity
-            entries[selected] = ('glossator%d' % index, _record_bibtex(citation, index))
+            entries[selected] = (key, _record_bibtex(citation, index))
+            citation_meta[key] = {
+                'authors': [a for a in (paper.get('authors') or []) if isinstance(a, str) and a.strip()],
+                'venue': paper.get('venue') if isinstance(paper.get('venue'), str) else '',
+                'abstract': paper.get('abstract') if isinstance(paper.get('abstract'), str) else '',
+            }
         cell['bibtex_key'] = entries[selected][0]
-    return cells, '\n\n'.join(bib for _, bib in entries.values())
+    return cells, '\n\n'.join(bib for _, bib in entries.values()), citation_meta
 
 
 def writing_packet_export(app, params):
@@ -69,14 +76,15 @@ def writing_packet_export(app, params):
             raise ValueError('The saved review changed before the writing packet could be exported.')
         task, path, brief = idea_briefs._open(app, params)
         saved = _saved_corpus(path.parent.parent, task['id'])
-        cells, bibliography = _sources(brief['evidence'], saved)
+        cells, bibliography, citation_meta = _sources(brief['evidence'], saved)
         protocol, run = comparison['protocol'], comparison['run']
         exhibits = run_exhibits.load_for_export(history_path.parent.parent, run)
         question = brief['question']
     save = getattr(getattr(app, 'bridge', None), 'save_panel', None)
     if not callable(save):
         raise ValueError('Exporting needs the Glossator app window.')
-    files = writing_packet.packet_files(question, cells, protocol, run, review, bibliography, exhibits)
+    files = writing_packet.packet_files(question, cells, protocol, run, review, bibliography, exhibits,
+                                        citation_meta=citation_meta)
     name = 'writing-packet-v%d-%s-r%d.zip' % (protocol['version'], run['id'][:8], revision)
     with tempfile.NamedTemporaryFile(dir=app.storage, prefix='.writing-', suffix='.zip') as staged:
         with zipfile.ZipFile(staged, 'w', compression=zipfile.ZIP_DEFLATED) as archive:

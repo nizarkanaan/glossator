@@ -134,7 +134,42 @@ def _log(protocol, run, review, exhibits=()):
     return '\n\n'.join(parts) + '\n'
 
 
-def packet_files(question, evidence, protocol, run, review, bibliography, exhibits=()):
+def _citation_map(literature, citation_meta=None):
+    """Build PaperOrchestra-compatible citation_map.json entries keyed by verified BibTeX key."""
+    meta = citation_meta or {}
+    entries = {}
+    for cell in literature:
+        key = cell.get('bibtex_key')
+        if not key or 'retracted' in (cell.get('retraction'), cell.get('current_retraction')):
+            continue
+        entry = entries.get(key)
+        if entry is None:
+            extra = meta.get(key) or {}
+            entry = {
+                'title': cell['title'],
+                'year': cell['year'],
+                'paper_id': cell['paper_id'],
+                'authors': list(extra.get('authors') or []),
+                'venue': extra.get('venue') or '',
+                'abstract': extra.get('abstract') or '',
+                'refs': [],
+                'quotes': [],
+                'sources': [],
+            }
+            entries[key] = entry
+        if cell['ref'] not in entry['refs']:
+            entry['refs'].append(cell['ref'])
+        for source in cell.get('sources') or []:
+            if source not in entry['sources']:
+                entry['sources'].append(source)
+        for extraction in cell.get('values') or []:
+            quote = (extraction.get('quote') or '').strip()
+            if quote and quote not in entry['quotes']:
+                entry['quotes'].append(quote)
+    return entries
+
+
+def packet_files(question, evidence, protocol, run, review, bibliography, exhibits=(), citation_meta=None):
     """Render fixed archive members with distinct IDs for paper evidence, run measurements and exhibits."""
     literature = []
     for number, item in enumerate(evidence, 1):
@@ -150,7 +185,7 @@ def packet_files(question, evidence, protocol, run, review, bibliography, exhibi
     by_ref = {item['ref']: item for item in measured_run['measurements']}
     exhibit_records = []
     attachments = {}
-    used_paths = {'idea_sparse.md', 'experimental_log.md', 'evidence-map.json', 'references.bib'}
+    used_paths = {'idea_sparse.md', 'experimental_log.md', 'evidence-map.json', 'references.bib', 'citation_map.json'}
     counts = {'figure': 0, 'table': 0}
     for item in exhibits:
         kind = item['kind']
@@ -177,6 +212,9 @@ def packet_files(question, evidence, protocol, run, review, bibliography, exhibi
              'evidence-map.json': json.dumps(ledger, indent=2, ensure_ascii=False, allow_nan=False) + '\n'}
     if bibliography:
         files['references.bib'] = bibliography
+        cmap = _citation_map(literature, citation_meta)
+        if cmap:
+            files['citation_map.json'] = json.dumps(cmap, indent=2, ensure_ascii=False, allow_nan=False) + '\n'
     figures_info = [
         {'name': rec['path'].split('/', 1)[1], 'caption': rec['caption'], 'ref': rec['ref'],
          'measurements': rec['measurements'], 'outputs': rec['outputs']}

@@ -88,7 +88,12 @@ class WritingPacketTests(unittest.TestCase):
         self.brief.write_text(json.dumps(brief))
         original = {f: f.read_bytes() for f in self.folder.rglob('*') if f.is_file()}
         self.assertEqual(self.call('writing_packet_export', revision=2), {'saved': True})
-        self.assertEqual(set(self.files), {'idea_sparse.md', 'experimental_log.md', 'evidence-map.json', 'references.bib'})
+        self.assertEqual(set(self.files), {'idea_sparse.md', 'experimental_log.md', 'evidence-map.json',
+                                           'references.bib', 'citation_map.json'})
+        cmap = json.loads(self.files['citation_map.json'])
+        self.assertEqual(set(cmap), {'glossator1'})
+        self.assertEqual(cmap['glossator1']['paper_id'], 'doi:10.1234/example')
+        self.assertIn('E1', cmap['glossator1']['refs'])
         self.assertIn('Both arms used a shared query list.', self.files['evidence-map.json'])
         self.assertIn('results.csv#pair', self.files['experimental_log.md'])
         self.assertIn('Collect more paired queries.', self.files['experimental_log.md'])
@@ -125,6 +130,7 @@ class WritingPacketTests(unittest.TestCase):
                 self.corpus.write_text(json.dumps(data))
                 self.call('writing_packet_export', revision=1)
                 self.assertNotIn('references.bib', self.files)
+                self.assertNotIn('citation_map.json', self.files)
                 self.assertIn('10.1234/example', self.files['evidence-map.json'])
                 if flagged:
                     self.assertIn('retracted', self.files['evidence-map.json'])

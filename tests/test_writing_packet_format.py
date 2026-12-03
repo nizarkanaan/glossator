@@ -38,7 +38,8 @@ class WritingPacketFormatTests(unittest.TestCase):
 
     def test_literature_records_separate_the_correction_from_both_source_passages(self):
         packet = self.packet()
-        self.assertEqual(set(packet), {'idea_sparse.md', 'experimental_log.md', 'evidence-map.json', 'references.bib'})
+        self.assertEqual(set(packet), {'idea_sparse.md', 'experimental_log.md', 'evidence-map.json',
+                                       'references.bib', 'citation_map.json'})
         ledger = json.loads(packet['evidence-map.json'])
         self.assertEqual(ledger['schema'], 'glossator.writing-packet.v1')
         self.assertEqual(ledger['literature'][0]['resolved'], '12 ms')
@@ -48,6 +49,14 @@ class WritingPacketFormatTests(unittest.TestCase):
         self.assertEqual(ledger['literature'][0]['sources'], ['crossref'])
         self.assertNotIn('Private discovery query', ''.join(packet.values()))
         self.assertEqual(packet['references.bib'], self.bib)
+        cmap = json.loads(packet['citation_map.json'])
+        self.assertEqual(set(cmap), {'glossator1'})
+        self.assertEqual(cmap['glossator1']['title'], 'Query latency')
+        self.assertEqual(cmap['glossator1']['year'], 2021)
+        self.assertEqual(cmap['glossator1']['paper_id'], 'doi:10.5/example')
+        self.assertEqual(cmap['glossator1']['refs'], ['E1'])
+        self.assertEqual(cmap['glossator1']['quotes'], ['Latency dropped to 11 ms.', 'The minimum was 9 ms.'])
+        self.assertEqual(cmap['glossator1']['sources'], ['crossref'])
         idea = packet['idea_sparse.md']
         for value in ('E1', '12 ms', 'Latency dropped to 11 ms.', 'The minimum was 9 ms.',
                       'doi:10.5/example', 'glossator1', 'evidence-map.json', self.protocol['idea']):
@@ -79,6 +88,7 @@ class WritingPacketFormatTests(unittest.TestCase):
         self.run.update(status='failed', measurements=[], outputs=['failure.log'])
         packet = self.packet()
         self.assertNotIn('references.bib', packet)
+        self.assertNotIn('citation_map.json', packet)
         self.assertIn('retracted', packet['idea_sparse.md'])
         self.assertIn('No source passage', packet['idea_sparse.md'])
         self.assertIn('No verified bibliography entry', packet['idea_sparse.md'])
