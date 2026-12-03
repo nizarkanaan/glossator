@@ -32,7 +32,7 @@ let allowedMethods: Set<String> = [
     "experiment_exhibit_list", "experiment_exhibit_add", "experiment_exhibit_update", "experiment_exhibit_remove",
     "writing_packet_export", "manuscript_packet_open", "manuscript_paragraph_audit", "manuscript_draft_audit",
     "manuscript_get", "manuscript_bind", "manuscript_save", "manuscript_section_suggest", "manuscript_export_bundle",
-    "corpus_import_bibtex", "prisma_log_export",
+    "corpus_import_bibtex", "prisma_log_export", "corpus_pdf_attach", "corpus_pdf_remove",
 ]
 
 /// Lines only Swift and the backend exchange (research/credentials.md). They never reach or come from the WebView.
@@ -128,7 +128,7 @@ enum ResearchKeychain {
 }
 
 enum StudyFile {
-    case run, packet, exhibit, draft, bibtex
+    case run, packet, exhibit, draft, bibtex, pdf
     var allowedExtensions: Set<String> {
         switch self {
         case .run: return ["json"]
@@ -136,6 +136,7 @@ enum StudyFile {
         case .exhibit: return ["png", "pdf", "svg", "jpg", "jpeg", "csv", "tsv", "tex", "md"]
         case .draft: return ["tex", "md"]
         case .bibtex: return ["bib"]
+        case .pdf: return ["pdf"]
         }
     }
     var limit: Int {
@@ -145,6 +146,7 @@ enum StudyFile {
         case .exhibit: return 4 * 1024 * 1024
         case .draft: return 512 * 1024
         case .bibtex: return 2 * 1024 * 1024
+        case .pdf: return 16 * 1024 * 1024
         }
     }
     var panelTitle: String {
@@ -154,6 +156,7 @@ enum StudyFile {
         case .exhibit: return "Choose a figure or table"
         case .draft: return "Choose a manuscript draft"
         case .bibtex: return "Import BibTeX reading list"
+        case .pdf: return "Attach paper PDF"
         }
     }
     var panelPrompt: String {
@@ -163,6 +166,7 @@ enum StudyFile {
         case .exhibit: return "Attach"
         case .draft: return "Audit"
         case .bibtex: return "Import"
+        case .pdf: return "Attach"
         }
     }
     var contentTypes: [UTType] {
@@ -176,6 +180,8 @@ enum StudyFile {
             return [.plainText] + ["tex", "md"].compactMap { UTType(filenameExtension: $0) }
         case .bibtex:
             return [.plainText] + ["bib"].compactMap { UTType(filenameExtension: $0) }
+        case .pdf:
+            return [.pdf]
         }
     }
 }
@@ -190,13 +196,16 @@ enum SelectedFileError: Error {
         case (.unreadable, .exhibit): return "Choose a readable PNG, PDF, SVG, JPEG, CSV, TSV, TeX or Markdown file."
         case (.unreadable, .draft): return "Choose a readable .tex or .md manuscript draft."
         case (.unreadable, .bibtex): return "Choose a readable BibTeX (.bib) file."
+        case (.unreadable, .pdf): return "Choose a readable PDF file."
         case (.oversized, .run): return "Choose a run file no larger than 256 KiB."
         case (.oversized, .packet): return "Choose a writing packet no larger than 24 MiB."
         case (.oversized, .exhibit): return "Choose a figure or table file no larger than 4 MiB."
         case (.oversized, .draft): return "Choose a manuscript draft no larger than 512 KiB."
         case (.oversized, .bibtex): return "Choose a BibTeX file no larger than 2 MiB."
+        case (.oversized, .pdf): return "Choose a PDF file no larger than 16 MiB."
         case (.encoding, .draft): return "The manuscript draft must use UTF-8 text."
         case (.encoding, .bibtex): return "The BibTeX file must use UTF-8 text."
+        case (.encoding, .pdf): return "This PDF has no extractable text layer. Run OCR first or choose another PDF."
         case (.encoding, _): return "The run file must use UTF-8 text."
         }
     }
@@ -436,6 +445,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
 
     func chooseBibtexFile(_ finish: @escaping (URL?) -> Void) { chooseStudyFile(.bibtex, finish: finish) }
 
+    func choosePdfFile(_ finish: @escaping (URL?) -> Void) { chooseStudyFile(.pdf, finish: finish) }
+
     func sendSelectedFile(id: Any, method: String, kind: StudyFile, chooseFile: (@escaping (URL?) -> Void) -> Void,
                           parameters: @escaping (URL, Data) throws -> [String: Any]) {
         chooseFile { file in
@@ -526,6 +537,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
         }
     }
 
+    func attachCorpusPdf(_ request: [String: Any], chooseFile: (@escaping (URL?) -> Void) -> Void) {
+        let id = request["id"] ?? NSNull()
+        guard let target = request["params"] as? [String: Any],
+              Set(target.keys) == ["task_id", "selection_id"],
+              let task = target["task_id"] as? String, task.range(of: #"\A[A-Za-z0-9_-]{1,128}\z"#, options: .regularExpression) != nil,
+              let selectionId = target["selection_id"] as? String, selectionId.range(of: #"\A[0-9a-f]{64}\z"#, options: .regularExpression) != nil else {
+            deliver(["id": id, "error": "Select a Corpus paper before attaching a PDF."]); return
+        }
+        sendSelectedFile(id: id, method: "corpus_pdf_attach", kind: .pdf, chooseFile: chooseFile) { file, bytes in
+            guard bytes.starts(with: Data("%PDF-".utf8)) else { throw SelectedFileError.unreadable }
+            guard let document = PDFDocument(data: bytes),
+                  let rawText = document.string,
+                  !rawText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                throw SelectedFileError.encoding
+            }
+            return ["task_id": task, "selection_id": selectionId, "name": file.lastPathComponent,
+                    "pdf_text": String(rawText.prefix(2_000_000))]
+        }
+    }
+
     func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
         guard message.frameInfo.isMainFrame, let url = message.frameInfo.request.url,
               url.isFileURL, url.standardizedFileURL == resourceRoot.appendingPathComponent("app/ui/index.html").standardizedFileURL,
@@ -553,6 +584,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKScriptMessageHandler
         }
         if method == "corpus_import_bibtex" {
             importBibtexCorpus(request, chooseFile: chooseBibtexFile)
+            return
+        }
+        if method == "corpus_pdf_attach" {
+            attachCorpusPdf(request, chooseFile: choosePdfFile)
             return
         }
         // Forward only id, method and params, so the WebView can never add other fields to a backend line.

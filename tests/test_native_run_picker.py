@@ -11,6 +11,32 @@ import unittest
 ROOT = Path(__file__).resolve().parents[1]
 
 
+def _minimal_pdf(text: str) -> bytes:
+    """Build a minimal valid single-page PDF with Helvetica text for PDFKit extraction tests."""
+    escaped = text.replace('\\', '\\\\').replace('(', '\\(').replace(')', '\\)')
+    stream = (f'BT /F1 12 Tf 72 720 Td ({escaped}) Tj ET\n' if text else 'BT ET\n').encode('ascii')
+    objects = [
+        b'1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n',
+        b'2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n',
+        b'3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] '
+        b'/Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>\nendobj\n',
+        b'4 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>\nendobj\n',
+        b'5 0 obj\n<< /Length ' + str(len(stream)).encode('ascii') + b' >>\nstream\n' + stream + b'endstream\nendobj\n',
+    ]
+    out = bytearray(b'%PDF-1.4\n')
+    offsets = [0]
+    for obj in objects:
+        offsets.append(len(out))
+        out.extend(obj)
+    xref = len(out)
+    out.extend(f'xref\n0 {len(offsets)}\n0000000000 65535 f \n'.encode('ascii'))
+    for off in offsets[1:]:
+        out.extend(f'{off:010d} 00000 n \n'.encode('ascii'))
+    out.extend(
+        f'trailer\n<< /Size {len(offsets)} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n'.encode('ascii'))
+    return bytes(out)
+
+
 @unittest.skipUnless(sys.platform == 'darwin' and shutil.which('swiftc'), 'the picker uses AppKit')
 class NativeRunPickerTests(unittest.TestCase):
     def test_webview_import_is_intercepted_before_generic_forwarding(self):
@@ -29,6 +55,7 @@ class NativeRunPickerTests(unittest.TestCase):
         self.assertIn('if method == "experiment_exhibit_add"', handler.split('send(["id": request["id"]')[0])
         self.assertIn('if method == "manuscript_draft_audit"', handler.split('send(["id": request["id"]')[0])
         self.assertIn('if method == "corpus_import_bibtex"', handler.split('send(["id": request["id"]')[0])
+        self.assertIn('if method == "corpus_pdf_attach"', handler.split('send(["id": request["id"]')[0])
 
     def test_user_selection_is_bounded_and_only_record_contents_reach_the_backend(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -59,6 +86,12 @@ class NativeRunPickerTests(unittest.TestCase):
             (folder / 'bad.bib').write_bytes(b'\xff\xfe')
             with (folder / 'large.bib').open('wb') as stream:
                 stream.truncate(2 * 1024 * 1024 + 1)
+            (folder / 'paywalled.PDF').write_bytes(_minimal_pdf('Hello paywalled study'))
+            (folder / 'blank.pdf').write_bytes(_minimal_pdf(''))
+            (folder / 'notpdf.pdf').write_bytes(b'not a pdf at all')
+            (folder / 'linked.pdf').symlink_to(folder / 'paywalled.PDF')
+            with (folder / 'large.pdf').open('wb') as stream:
+                stream.truncate(16 * 1024 * 1024 + 1)
             source = (ROOT / 'app/macos/main.swift').read_text()
             # Exercise the real AppDelegate with a fixture selection callback and no running application.
             before_app, bootstrap, _ = source.partition('\nlet app = NSApplication.shared\n')

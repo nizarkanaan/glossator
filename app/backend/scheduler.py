@@ -320,6 +320,7 @@ class RunContext:
         if research_enabled(self.scope):
             found += list(mcp_bridge.RESEARCH_TOOLS)
             found.append(mcp_bridge.CORPUS_TOOL)
+            found.append(mcp_bridge.PASSAGES_TOOL)
             if not self._run.idea_turn:
                 found += list(mcp_bridge.CLAIM_TOOLS)
                 found += list(mcp_bridge.TABLE_TOOLS)
@@ -1182,6 +1183,8 @@ class Scheduler:
         try:
             if name == 'research_corpus':
                 payload = self._corpus_read(run, arguments)  # Glossator's own list: no source, no request.
+            elif name == 'research_passages':
+                payload = self._passages_read(run, arguments, call)  # Attached PDF or authorized full-text passages.
             elif name in ('table_pending', 'record_table_cells'):
                 payload = self._table_tool(run, name, arguments, call)  # The task's own evidence table.
             elif name in ('claims_pending', 'record_claim_support'):
@@ -1506,6 +1509,13 @@ class Scheduler:
             key = research_fulltext.cache_key(claim['paper'])
             if key in texts:
                 continue
+            cached = folder / (key + '.txt')
+            if cached.is_file() and not cached.is_symlink():
+                try:
+                    texts[key] = (cached.read_text(encoding='utf-8'), None)
+                    continue
+                except OSError:
+                    pass
             if self.fulltext is None or call is None:
                 texts[key] = (None, 'Full text is not available in this build.')
                 continue
@@ -1540,9 +1550,11 @@ class Scheduler:
                 if value is None:
                     raise ValueError('No claim check has started. The user starts one with Check claims.')
                 ids = research_claims.next_ids(value, arguments.get('limit', research_claims.MAX_BATCH))
+                ft_folder = Path(self.events.root) / root['id'] / 'fulltext'
                 todo = [copy.deepcopy(c) for c in value['claims']
-                        if c['id'] in ids and not c.get('fulltext_tried')
-                        and ((c.get('paper') or {}).get('arxiv_id') or (c.get('paper') or {}).get('oa_url'))]
+                        if c['id'] in ids and not c.get('fulltext_tried') and c.get('paper')
+                        and ((c['paper'].get('arxiv_id') or c['paper'].get('oa_url'))
+                             or (ft_folder / (research_fulltext.cache_key(c['paper']) + '.txt')).is_file())]
         if name == 'claims_pending':
             return self._claims_with_fulltext(run, root, ids, todo, call)
         with self.lock:
@@ -1684,6 +1696,13 @@ class Scheduler:
         folder = Path(self.events.root) / root['id'] / 'fulltext'
         for row in todo:
             paper = row['paper']
+            cached = folder / (research_fulltext.cache_key(paper) + '.txt')
+            if cached.is_file() and not cached.is_symlink():
+                try:
+                    texts[row['id']] = cached.read_text(encoding='utf-8')
+                    continue
+                except OSError:
+                    pass
             if not (paper.get('arxiv_id') or paper.get('oa_url')) or self.fulltext is None or call is None:
                 texts[row['id']] = None
                 continue
@@ -1737,6 +1756,160 @@ class Scheduler:
         snapshot.setdefault('incomplete', 0)
         return {'corpus': snapshot, 'imported': added, 'merged': matched_existing,
                 'full': bool(snapshot.get('full'))}
+
+    def _passages_read(self, run, arguments, call=None):
+        """`research_passages`: retrieve relevant passages for a Corpus paper from attached local PDF or full text."""
+        args = arguments if isinstance(arguments, dict) else {}
+        if set(args) - {'id', 'query', 'limit'}:
+            raise ValueError('research_passages takes only id, query and limit.')
+        ident = args.get('id')
+        query = args.get('query')
+        limit = args.get('limit', 3)
+        if not isinstance(ident, str) or not ident.strip() or len(ident) > 512:
+            raise ValueError('Provide a paper DOI, arXiv ID, selection_id, or title.')
+        if not isinstance(query, str) or not query.strip() or len(query) > 500:
+            raise ValueError('Provide a query of 1 to 500 characters.')
+        if type(limit) is not int or not 1 <= limit <= 6:
+            raise ValueError('limit must be an integer from 1 to 6.')
+        needle = ident.strip()
+        norm_doi = research_records.normalize_doi(needle)
+        norm_arxiv = research_records.normalize_arxiv(needle)
+        needle_low = needle.lower()
+        with self.lock:
+            task = self._task(run.task_id)
+            root = self._root(task)
+            if not task_rows.is_research(root):
+                raise ValueError('Only research tasks have a corpus.')
+            current = copy.deepcopy(self._corpus_load(root))
+            root_id = root['id']
+        entry = None
+        for item in current.get('papers') or []:
+            paper = item.get('paper') or {}
+            if item.get('selection_id') == needle:
+                entry = item
+                break
+            if norm_doi and (paper.get('doi') or '').lower() == norm_doi:
+                entry = item
+                break
+            if norm_arxiv and (paper.get('arxiv_id') or '').lower() == norm_arxiv.lower():
+                entry = item
+                break
+            title = (paper.get('title') or '').lower()
+            if title and needle_low in title:
+                entry = item
+                break
+        if entry is None:
+            raise ValueError('No matching paper was found in this task’s Corpus.')
+        paper = entry['paper']
+        folder = Path(self.events.root) / root_id / 'fulltext'
+        cached = folder / (research_fulltext.cache_key(paper) + '.txt')
+        text, source_kind, note = None, None, None
+        if cached.is_file() and not cached.is_symlink():
+            try:
+                text = cached.read_text(encoding='utf-8')
+                source_kind = 'local_pdf' if entry.get('local_pdf') else 'open_access'
+            except OSError:
+                text = None
+        if not text and (paper.get('arxiv_id') or paper.get('oa_url')) and self.fulltext is not None and call is not None:
+            try:
+                text, note = self.fulltext(call, paper, folder)
+                if text:
+                    source_kind = 'open_access'
+            except Exception:
+                text, note = None, 'Full text could not be fetched.'
+        if text:
+            found = research_fulltext.passages(text, query, k=limit)
+            if not found:
+                cleaned = research_fulltext.clean(text)
+                if cleaned:
+                    found = [cleaned[:research_fulltext.PASSAGE]]
+            return {
+                'paper': {'title': paper.get('title'), 'year': paper.get('year'), 'doi': paper.get('doi'),
+                          'arxiv_id': paper.get('arxiv_id'), 'selection_id': entry.get('selection_id')},
+                'source': source_kind,
+                'filename': (entry.get('local_pdf') or {}).get('filename'),
+                'passages': found,
+            }
+        abstract = (paper.get('abstract') or '').strip()
+        return {
+            'paper': {'title': paper.get('title'), 'year': paper.get('year'), 'doi': paper.get('doi'),
+                      'arxiv_id': paper.get('arxiv_id'), 'selection_id': entry.get('selection_id')},
+            'source': 'abstract_only' if abstract else 'unavailable',
+            'filename': None,
+            'passages': [abstract] if abstract else [],
+            'note': note or 'No attached PDF or open-access full text is available for this paper.',
+        }
+
+    def corpus_pdf_attach(self, task_id, selection_id, filename, pdf_text):
+        """Store PDFKit-extracted text for one Corpus paper in `<task>/fulltext/<cache_key>.txt`."""
+        cleaned = research_fulltext.clean(pdf_text)
+        if not cleaned:
+            raise ValueError('This PDF has no extractable text layer. Run OCR first or choose another PDF.')
+        with self.lock:
+            task = self.store.task(task_id)
+            if not task_rows.is_research(task) or task.get('parent_task_id'):
+                raise ValueError('Only research tasks have a corpus.')
+            current = self._corpus_load(task)
+            entry = next((p for p in current['papers'] if p.get('selection_id') == selection_id), None)
+            if entry is None:
+                raise ValueError('That paper is not in this task’s Corpus.')
+            folder = Path(self.events.root) / task['id'] / 'fulltext'
+            if folder.is_symlink():
+                raise ValueError('The full-text folder was changed.')
+            folder.mkdir(parents=True, exist_ok=True)
+            target = folder / (research_fulltext.cache_key(entry['paper']) + '.txt')
+            if target.is_symlink():
+                raise ValueError('The full-text file was changed.')
+            _write_file(target, cleaned)
+            meta = {'filename': filename, 'chars': len(cleaned), 'attached_at': iso_time(self.clock())}
+            entry['local_pdf'] = meta
+            self._corpus_save(task['id'], current)
+            snapshot = copy.deepcopy(current)
+            counts = research_corpus.counts(current)
+            project_id = task['agent'].get('project_id')
+            root_id = task['id']
+        self.events.append(root_id, project_id, 'corpus', counts)
+        if self.audit is not None:
+            self.audit.append({'v': V, 'actor': 'user', 'kind': 'corpus_pdf_attach', 'task_id': root_id,
+                               'project_id': project_id, 'turn_id': None, 'call_id': None,
+                               'request': {'selection_id': selection_id, 'filename': filename, 'chars': len(cleaned)},
+                               'decision': 'allow', 'rule': 'user_action', 'scope_version': None, 'scope_digest': None,
+                               'outcome': 'ok', 'idempotency_key': None, 'detail': None})
+        snapshot.setdefault('incomplete', 0)
+        return {'corpus': snapshot, 'selection_id': selection_id, 'local_pdf': meta}
+
+    def corpus_pdf_remove(self, task_id, selection_id):
+        """Remove an attached local PDF's extracted text from one Corpus paper."""
+        with self.lock:
+            task = self.store.task(task_id)
+            if not task_rows.is_research(task) or task.get('parent_task_id'):
+                raise ValueError('Only research tasks have a corpus.')
+            current = self._corpus_load(task)
+            entry = next((p for p in current['papers'] if p.get('selection_id') == selection_id), None)
+            if entry is None:
+                raise ValueError('That paper is not in this task’s Corpus.')
+            folder = Path(self.events.root) / task['id'] / 'fulltext'
+            target = folder / (research_fulltext.cache_key(entry['paper']) + '.txt')
+            if entry.get('local_pdf') and target.is_file() and not target.is_symlink():
+                try:
+                    target.unlink()
+                except OSError:
+                    pass
+            entry.pop('local_pdf', None)
+            self._corpus_save(task['id'], current)
+            snapshot = copy.deepcopy(current)
+            counts = research_corpus.counts(current)
+            project_id = task['agent'].get('project_id')
+            root_id = task['id']
+        self.events.append(root_id, project_id, 'corpus', counts)
+        if self.audit is not None:
+            self.audit.append({'v': V, 'actor': 'user', 'kind': 'corpus_pdf_remove', 'task_id': root_id,
+                               'project_id': project_id, 'turn_id': None, 'call_id': None,
+                               'request': {'selection_id': selection_id},
+                               'decision': 'allow', 'rule': 'user_action', 'scope_version': None, 'scope_digest': None,
+                               'outcome': 'ok', 'idempotency_key': None, 'detail': None})
+        snapshot.setdefault('incomplete', 0)
+        return {'corpus': snapshot, 'selection_id': selection_id}
 
     def prisma_log(self, task_id):
         """Build a PRISMA-S search log from the root research task, its subagents, and its corpus."""

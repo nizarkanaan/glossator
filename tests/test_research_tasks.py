@@ -163,7 +163,8 @@ class ToolListTests(ResearchCase):
         self.run_task()
         names, access, primary, scratch, research_only = seen['parent']
         self.assertEqual(names, ['propose_team', 'team_status', 'wait_for', 'message_member']
-                         + list(mcp_bridge.RESEARCH_TOOL_NAMES) + ['research_corpus', 'claims_pending', 'record_claim_support',
+                         + list(mcp_bridge.RESEARCH_TOOL_NAMES) + ['research_corpus', 'research_passages',
+                                                                   'claims_pending', 'record_claim_support',
                                                                    'table_pending', 'record_table_cells', 'save_report'])
         self.assertEqual((access, research_only), ('read', True))
         self.assertEqual(primary, str(self.root / 'research-runs' / 'r1'))
@@ -188,8 +189,8 @@ class ToolListTests(ResearchCase):
         self.assertEqual(seen[0], (['propose_team', 'team_status', 'wait_for', 'message_member'], True,
                                    str(self.root / 'research-runs' / 't1')))
         self.assertEqual(seen[1][0][4:], list(mcp_bridge.RESEARCH_TOOL_NAMES)
-                         + ['research_corpus', 'claims_pending', 'record_claim_support', 'table_pending',
-                            'record_table_cells', 'save_report'])
+                         + ['research_corpus', 'research_passages', 'claims_pending', 'record_claim_support',
+                            'table_pending', 'record_table_cells', 'save_report'])
         self.store.add_task('t3', sources={'crossref': 'off'})
         names = []
         self.parent_runtime.script = lambda s, t, ctx: (names.append([x['name'] for x in ctx.tools()]),

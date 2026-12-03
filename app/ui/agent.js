@@ -416,6 +416,21 @@ function corpusArea(id){
     c.note=r?.saved?'Saved PRISMA-S search log.':'PRISMA-S log export cancelled.';
    }).catch(e=>{c.error=e.message||'Could not export the PRISMA-S search log.';}).finally(()=>{c.busy=false;c.rev++;refresh();});
   },
+  onAttachPdf:selectionId=>{
+   if(c.busy)return;c.busy=true;c.error='';c.note='';c.rev++;refresh();
+   host.request('corpus_pdf_attach',{task_id:id,selection_id:selectionId},{manual:true}).then(r=>{
+    if(r?.cancelled){c.note='PDF attachment cancelled.';return;}
+    if(r?.corpus&&typeof r.corpus==='object')c.data=r.corpus;
+    c.note='Attached PDF'+(r?.local_pdf?.filename?' ('+r.local_pdf.filename+')':'')+' for full-text reading.';
+   }).catch(e=>{c.error=e.message||'Could not attach the PDF.';}).finally(()=>{c.busy=false;c.rev++;refresh();});
+  },
+  onRemovePdf:selectionId=>{
+   if(c.busy)return;c.busy=true;c.error='';c.note='';c.rev++;refresh();
+   host.request('corpus_pdf_remove',{task_id:id,selection_id:selectionId},{manual:true}).then(r=>{
+    if(r?.corpus&&typeof r.corpus==='object')c.data=r.corpus;
+    c.note='Removed attached PDF.';
+   }).catch(e=>{c.error=e.message||'Could not remove the attached PDF.';}).finally(()=>{c.busy=false;c.rev++;refresh();});
+  },
   onCompare:selection=>{
    const t=tableInfo(id);t.ideas?.close();t.ui.selection=selection;t.ui.confirmNew=false;t.ui.drawer=null;t.ui.typing=null;t.error='';t.note='';t.rev++;
    showResultTab('evidence');

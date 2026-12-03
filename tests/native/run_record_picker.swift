@@ -17,6 +17,27 @@ check(allowedMethods.contains("writing_packet_export"), "Writing packet export i
 check(["experiment_exhibit_list", "experiment_exhibit_add", "experiment_exhibit_update", "experiment_exhibit_remove"].allSatisfy(allowedMethods.contains), "Missing exhibit methods")
 check(["manuscript_packet_open", "manuscript_paragraph_audit", "manuscript_draft_audit"].allSatisfy(allowedMethods.contains), "Missing manuscript audit methods")
 check(["corpus_import_bibtex", "prisma_log_export"].allSatisfy(allowedMethods.contains), "Missing systematic-review library methods")
+check(["corpus_pdf_attach", "corpus_pdf_remove"].allSatisfy(allowedMethods.contains), "Missing local PDF methods")
+let pdfSelId = String(repeating: "a", count: 64)
+let pdfRequest: [String: Any] = ["id": "pdf", "method": "corpus_pdf_attach", "params": ["task_id": "task-1", "selection_id": pdfSelId]]
+for bad in [[String: Any](), ["task_id": "task-1"], ["task_id": "../bad", "selection_id": pdfSelId],
+            ["task_id": "task-1", "selection_id": "not-hex"],
+            ["task_id": "task-1", "selection_id": pdfSelId, "pdf_text": "injected"],
+            ["task_id": "task-1", "selection_id": pdfSelId, "path": "/etc/passwd"]] {
+    var invalid = pdfRequest; invalid["params"] = bad
+    delegate.attachCorpusPdf(invalid) { _ in check(false, "Invalid pdf request opened a picker") }
+    check(delegate.queued.last?["error"] is String, "Invalid pdf request should be rejected")
+    delegate.queued.removeAll()
+}
+delegate.attachCorpusPdf(pdfRequest) { $0(nil) }
+check((delegate.queued.last?["result"] as? [String: Bool])?["cancelled"] == true, "PDF cancellation lost")
+delegate.queued.removeAll()
+for name in ["large.pdf", "linked.pdf", "notpdf.pdf", "blank.pdf", "wrong.txt"] {
+    delegate.attachCorpusPdf(pdfRequest) { select in select(fixtures.appendingPathComponent(name)) }
+    awaitCompletion { !delegate.queued.isEmpty }
+    check(delegate.queued.last?["error"] is String, "Wrong pdf input was accepted: " + name)
+    delegate.queued.removeAll()
+}
 let bibRequest: [String: Any] = ["id": "bib", "method": "corpus_import_bibtex", "params": ["task_id": "task-1"]]
 for bad in [[String: Any](), ["task_id": "../bad"], ["task_id": "task-1", "bibtex_text": "injected"], ["task_id": "task-1", "path": "/etc/passwd"]] {
     var invalid = bibRequest; invalid["params"] = bad
@@ -136,33 +157,42 @@ awaitCompletion { (try? Data(contentsOf: messages).dropFirst(beforeDraft).last) 
 let beforeBib = (try Data(contentsOf: messages)).count
 delegate.importBibtexCorpus(bibRequest) { select in select(fixtures.appendingPathComponent("reading.BIB")) }
 awaitCompletion { (try? Data(contentsOf: messages).dropFirst(beforeBib).last) == 10 }
+let beforePdf = (try Data(contentsOf: messages)).count
+delegate.attachCorpusPdf(pdfRequest) { select in select(fixtures.appendingPathComponent("paywalled.PDF")) }
+awaitCompletion { (try? Data(contentsOf: messages).dropFirst(beforePdf).last) == 10 }
 try input.fileHandleForWriting.close()
 child.waitUntilExit(); try sink.close()
 let lines = try String(contentsOf: messages, encoding: .utf8).split(separator: "\n")
-let bibSent = try JSONSerialization.jsonObject(with: Data(lines.last!.utf8)) as! [String: Any]
+let pdfSent = try JSONSerialization.jsonObject(with: Data(lines.last!.utf8)) as! [String: Any]
+let pdfParams = pdfSent["params"] as! [String: String]
+check(pdfSent["method"] as? String == "corpus_pdf_attach" && pdfSent["id"] as? String == "pdf", "Lost pdf RPC")
+check(pdfParams["task_id"] == "task-1" && pdfParams["selection_id"] == pdfSelId && pdfParams["name"] == "paywalled.PDF", "Incorrect pdf metadata")
+check((pdfParams["pdf_text"] ?? "").contains("Hello paywalled study"), "PDFKit text extraction failed")
+check(!String(lines.last!).contains(fixtures.path), "PDF path disclosed")
+let bibSent = try JSONSerialization.jsonObject(with: Data(lines[lines.count - 2].utf8)) as! [String: Any]
 let bibParams = bibSent["params"] as! [String: String]
 let bibText = try String(contentsOf: fixtures.appendingPathComponent("reading.BIB"), encoding: .utf8)
 check(bibSent["method"] as? String == "corpus_import_bibtex" && bibSent["id"] as? String == "bib", "Lost bibtex RPC")
 check(bibParams == ["task_id": "task-1", "name": "reading.BIB", "bibtex_text": bibText], "Incorrect bibtex payload")
-check(!String(lines.last!).contains(fixtures.path), "BibTeX path disclosed")
-let draftSent = try JSONSerialization.jsonObject(with: Data(lines[lines.count - 2].utf8)) as! [String: Any]
+check(!String(lines[lines.count - 2]).contains(fixtures.path), "BibTeX path disclosed")
+let draftSent = try JSONSerialization.jsonObject(with: Data(lines[lines.count - 3].utf8)) as! [String: Any]
 let draftParams = draftSent["params"] as! [String: String]
 let draftText = try String(contentsOf: fixtures.appendingPathComponent("paper.TEX"), encoding: .utf8)
 check(draftSent["method"] as? String == "manuscript_draft_audit" && draftSent["id"] as? String == "draft", "Lost draft RPC")
 check(draftParams == ["packet_json": "{}", "name": "paper.TEX", "draft_text": draftText], "Incorrect draft payload")
-check(!String(lines[lines.count - 2]).contains(fixtures.path), "Draft path disclosed")
-let exhibitSent = try JSONSerialization.jsonObject(with: Data(lines[lines.count - 3].utf8)) as! [String: Any]
+check(!String(lines[lines.count - 3]).contains(fixtures.path), "Draft path disclosed")
+let exhibitSent = try JSONSerialization.jsonObject(with: Data(lines[lines.count - 4].utf8)) as! [String: Any]
 let exhibitParams = exhibitSent["params"] as! [String: Any]
 let figureBytes = try Data(contentsOf: fixtures.appendingPathComponent("figure.PNG"))
 check(exhibitSent["method"] as? String == "experiment_exhibit_add" && exhibitSent["id"] as? String == "exhibit", "Lost exhibit RPC")
 check(exhibitParams["name"] as? String == "figure.PNG" && exhibitParams["content_b64"] as? String == figureBytes.base64EncodedString(), "Incorrect exhibit payload")
-check(!String(lines[lines.count - 3]).contains(fixtures.path), "Exhibit path disclosed")
-let packetSent = try JSONSerialization.jsonObject(with: Data(lines[lines.count - 4].utf8)) as! [String: Any]
+check(!String(lines[lines.count - 4]).contains(fixtures.path), "Exhibit path disclosed")
+let packetSent = try JSONSerialization.jsonObject(with: Data(lines[lines.count - 5].utf8)) as! [String: Any]
 let packetParams = packetSent["params"] as! [String: String]
 let selectedBytes = try Data(contentsOf: fixtures.appendingPathComponent("study.ZIP"))
 check(packetSent["method"] as? String == "manuscript_packet_open" && packetSent["id"] as? String == "packet", "Lost packet RPC")
 check(packetParams == ["name": "study.ZIP", "archive_b64": selectedBytes.base64EncodedString()], "Incorrect packet payload or path leak")
-check(lines.count == 6 && delegate.queued.isEmpty, "Expected six successful requests")
+check(lines.count == 7 && delegate.queued.isEmpty, "Expected seven successful requests")
 for (line, name) in zip(lines, ["valid.JSON", "boundary.json"]) {
     let sent = try JSONSerialization.jsonObject(with: Data(line.utf8)) as! [String: Any]
     let params = sent["params"] as! [String: Any]

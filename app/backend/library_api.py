@@ -5,7 +5,10 @@ import re
 import tempfile
 import zipfile
 
-from research import bibtex_import, prisma_log
+from research import bibtex_import, fulltext, prisma_log
+
+
+_SELECTION_ID_RE = re.compile(r'^[0-9a-f]{64}$')
 
 
 def _slug(title):
@@ -62,7 +65,41 @@ def prisma_log_export(app, params):
     raise ValueError('Glossator could not save the PRISMA-S search log. Try exporting again.')
 
 
+def corpus_pdf_attach(app, params):
+    """Attach PDFKit-extracted text from a user-selected local PDF to one Corpus paper."""
+    if not isinstance(params, dict) or set(params) != {'task_id', 'selection_id', 'name', 'pdf_text'}:
+        raise ValueError('Select one PDF file to attach to this paper.')
+    task_id = params.get('task_id')
+    selection_id = params.get('selection_id')
+    name = params.get('name')
+    pdf_text = params.get('pdf_text')
+    if (not isinstance(task_id, str) or not task_id
+            or not isinstance(selection_id, str) or not _SELECTION_ID_RE.fullmatch(selection_id)
+            or not isinstance(name, str) or not name.lower().endswith('.pdf')
+            or len(name) > 255 or '/' in name or '\\' in name or '\x00' in name
+            or not isinstance(pdf_text, str) or len(pdf_text) > fulltext.MAX_TEXT):
+        raise ValueError('Select one readable PDF file with extractable text.')
+    try:
+        name.encode('utf-8')
+        pdf_text.encode('utf-8')
+    except UnicodeEncodeError:
+        raise ValueError('Select one readable PDF file with valid UTF-8 text.') from None
+    return app.scheduler.corpus_pdf_attach(task_id, selection_id, name, pdf_text)
+
+
+def corpus_pdf_remove(app, params):
+    """Detach an attached local PDF from one Corpus paper."""
+    if not isinstance(params, dict) or set(params) != {'task_id', 'selection_id'}:
+        raise ValueError('Select a Corpus paper to remove its attached PDF.')
+    task_id, selection_id = params.get('task_id'), params.get('selection_id')
+    if not isinstance(task_id, str) or not task_id or not isinstance(selection_id, str) or not _SELECTION_ID_RE.fullmatch(selection_id):
+        raise ValueError('Select a valid Corpus paper.')
+    return app.scheduler.corpus_pdf_remove(task_id, selection_id)
+
+
 METHODS = {
     'corpus_import_bibtex': corpus_import_bibtex,
     'prisma_log_export': prisma_log_export,
+    'corpus_pdf_attach': corpus_pdf_attach,
+    'corpus_pdf_remove': corpus_pdf_remove,
 }

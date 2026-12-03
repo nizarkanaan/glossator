@@ -62,7 +62,7 @@ function unverifiedSection(parent,list){
  }
 }
 
-function render(container,data,ui,{refresh,loading,error,onCompare,compareBlocked,retry,onImportBibtex,onExportPrisma,busy,note}){
+function render(container,data,ui,{refresh,loading,error,onCompare,compareBlocked,retry,onImportBibtex,onExportPrisma,onAttachPdf,onRemovePdf,busy,note}){
  const keep=document.activeElement&&container.contains(document.activeElement)?{id:document.activeElement.id,start:document.activeElement.selectionStart}:null;
  container.replaceChildren();
  el('h2','visually-hidden','Corpus',container);
@@ -143,6 +143,19 @@ function render(container,data,ui,{refresh,loading,error,onCompare,compareBlocke
   }
   el('span','paper-verdict',v?VERDICT[v]:'Not checked',head);
   provenance(p.found,li);
+  if(p.selection_id&&(onAttachPdf||onRemovePdf)){
+   const pdfRow=el('div','corpus-pdf-row',null,li);
+   if(p.local_pdf&&typeof p.local_pdf==='object'){
+    el('span','footnote','PDF attached: '+str(p.local_pdf.filename||'paper.pdf'),pdfRow);
+    if(onRemovePdf){
+     const rem=el('button','link-button','Remove PDF',pdfRow);rem.type='button';rem.disabled=!!(busy||loading);
+     rem.onclick=()=>onRemovePdf(p.selection_id);
+    }
+   }else if(onAttachPdf){
+    const att=el('button','link-button','Attach PDF',pdfRow);att.type='button';att.disabled=!!(busy||loading);
+    att.onclick=()=>onAttachPdf(p.selection_id);
+   }
+  }
  }
  updateSelection();
  if(shown.length>SHOWN){const b=el('button','link-button',ui.all?'Show fewer':'Show all '+plural(shown.length,'paper'),container);b.type='button';b.id='corpus-more';b.setAttribute('aria-expanded',String(!!ui.all));b.onclick=()=>{ui.all=!ui.all;refresh();};}

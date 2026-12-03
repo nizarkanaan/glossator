@@ -86,6 +86,22 @@ export async function install(page,url,opts={}){
     if(f.bibtexImport){result=JSON.parse(JSON.stringify(f.bibtexImport));if(result.corpus)f.corpora[p.task_id]=JSON.parse(JSON.stringify(result.corpus));}
     else result={cancelled:true,corpus:c};
    }
+   else if(r.method==='corpus_pdf_attach'){
+    const c=f.corpora[p.task_id];
+    if(f.cancelPdfAttach)result={cancelled:true,corpus:JSON.parse(JSON.stringify(c))};
+    else{
+     const entry=(c?.papers||[]).find(x=>x.selection_id===p.selection_id);
+     const meta=f.pdfAttach||{filename:'paywall2024.pdf',chars:4200,attached_at:'2026-12-03T12:00:00Z'};
+     if(entry)entry.local_pdf={...meta};
+     result={corpus:JSON.parse(JSON.stringify(c)),selection_id:p.selection_id,local_pdf:{...meta}};
+    }
+   }
+   else if(r.method==='corpus_pdf_remove'){
+    const c=f.corpora[p.task_id];
+    const entry=(c?.papers||[]).find(x=>x.selection_id===p.selection_id);
+    if(entry)delete entry.local_pdf;
+    result={corpus:JSON.parse(JSON.stringify(c)),selection_id:p.selection_id};
+   }
    else if(r.method==='prisma_log_export')result={saved:f.saved,searches:1,unique_papers:(f.corpora[p.task_id]?.papers||[]).length,imported_records:0};
    else if(r.method==='agent_answer'||r.method==='team_answer')result={accepted:true};
    queueMicrotask(()=>f.respond(r,result));

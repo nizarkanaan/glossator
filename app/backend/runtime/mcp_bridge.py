@@ -184,6 +184,19 @@ CORPUS_TOOL = {'v': 1, 'name': 'research_corpus', 'title': 'Read the corpus', 'e
                    'query': {'type': 'string', 'maxLength': 200, 'description': 'Words to find in titles, authors or venues.'},
                    'limit': {'type': 'integer', 'minimum': 1, 'maximum': 200, 'default': 50},
                    'offset': {'type': 'integer', 'minimum': 0, 'maximum': 2000, 'default': 0}}}}
+# Local PDF & cached/open-access full-text passages (docs/design/plans/2026-12-03-glossator-v3-paper-workstation-roadmap.md):
+# lets read-only agents inspect methods, tables and quotes from papers with attached local PDFs or authorized full text.
+PASSAGES_TOOL = {'v': 1, 'name': 'research_passages', 'title': 'Read full-text passages', 'effect': 'read',
+                 'description': 'Return the most relevant full-text passages for a paper in this task\'s Corpus from '
+                                'its user-attached local PDF or authorized open-access copy. Never accesses arbitrary '
+                                'files; falls back to the recorded abstract when full text is unavailable.',
+                 'input_schema': {'type': 'object', 'required': ['id', 'query'], 'additionalProperties': False,
+                                  'properties': {
+                                      'id': {'type': 'string', 'minLength': 1, 'maxLength': 512,
+                                             'description': 'DOI, arXiv ID, Corpus selection_id, or paper title.'},
+                                      'query': {'type': 'string', 'minLength': 1, 'maxLength': 500,
+                                                'description': 'Method, metric, dataset, or question to locate passages for.'},
+                                      'limit': {'type': 'integer', 'minimum': 1, 'maximum': 6, 'default': 3}}}}
 
 
 def _error_result(message):

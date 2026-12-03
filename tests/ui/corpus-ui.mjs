@@ -178,6 +178,16 @@ export default async function check(page,url){
  await box.locator('.corpus-note').filter({hasText:'Saved PRISMA-S search log.'}).waitFor();
  const [prismaReq]=await requests(page,'prisma_log_export');
  assert(prismaReq.task_id==='r1','PRISMA-S export targets current task');
+ // Local PDF attachment & removal on a Corpus paper.
+ const firstPaper=box.locator('.corpus-paper').first();
+ await firstPaper.getByRole('button',{name:'Attach PDF',exact:true}).click();
+ await firstPaper.getByText('PDF attached: paywall2024.pdf',{exact:true}).waitFor();
+ const [pdfAttachReq]=await requests(page,'corpus_pdf_attach');
+ assert(pdfAttachReq.task_id==='r1'&&pdfAttachReq.selection_id==='bib-1','Attach PDF RPC: '+JSON.stringify(pdfAttachReq));
+ await firstPaper.getByRole('button',{name:'Remove PDF',exact:true}).click();
+ await firstPaper.getByRole('button',{name:'Attach PDF',exact:true}).waitFor();
+ const [pdfRemoveReq]=await requests(page,'corpus_pdf_remove');
+ assert(pdfRemoveReq.task_id==='r1'&&pdfRemoveReq.selection_id==='bib-1','Remove PDF RPC: '+JSON.stringify(pdfRemoveReq));
  assert(!errors.length,'Page errors: '+errors.join('; '));
  assert(!(await page.evaluate(()=>window.pwned)),'Script ran');
  return {checks:'corpus tab, unverified references, verdict words, provenance, literal text, https links, 50 then all, filters, search, sort, live refetch, task-local selection across filters, selection limit and clear, selected rows in Evidence after explicit replacement and scope approval, responsive fit',fits:fits.length};
