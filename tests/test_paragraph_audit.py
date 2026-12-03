@@ -140,3 +140,47 @@ class ParagraphAuditTests(unittest.TestCase):
         for paragraph in (None, '', ' ', 'a' * 6001, 'A. ' * 1000):
             with self.subTest(length=len(paragraph or '')), self.assertRaises(ValueError):
                 audit(self.ledger, paragraph)
+
+    def test_exhibit_captions_trace_figure_and_table_claims_and_enforce_exclusions(self):
+        self.ledger['exhibits'] = [
+            dict(ref='F1', kind='figure', path='figures/tradeoff.png', filename='tradeoff.png',
+                 caption='Resource-first reduced PRB allocation by 14.1% across synthetic traces. Only deterministic proxies ran.',
+                 measurements=['M2'], outputs=['table.csv#id=joint']),
+            dict(ref='T1', kind='table', path='tables/summary.csv', filename='summary.csv',
+                 caption='Summary counts across all 9 synthetic traces.',
+                 measurements=['M1', 'M2'], outputs=['table.csv#id=resource', 'table.csv#id=joint']),
+        ]
+        traced = self.check('Figure 1 shows Resource-first reduced PRB allocation by 14.1% across synthetic traces.', 'traced', 'F1')
+        self.assertIn('figures/tradeoff.png', traced['sources'][0]['locator'])
+        self.assertIn('table.csv#id=joint', traced['sources'][0]['locator'])
+        self.check('Summary counts across all 9 synthetic traces [T1].', 'traced', 'T1')
+        # Paraphrased mention of Figure 1 surfaces F1 for review rather than losing it.
+        suggested = self.check('Figure 1 compares deterministic proxies on synthetic traces.', 'needs_review', 'F1')
+        self.assertIn('tradeoff.png', suggested['sources'][0]['label'])
+        # Excluded subject still flags needs_review even with [F1].
+        excluded = self.check('Trained policies reduced PRB allocation by 14.1% [F1].', 'needs_review', 'F1')
+        self.assertIn('trained', excluded['reason'].lower())
+        # Unknown exhibit ref is rejected.
+        self.check('Figure 9 shows something [F9].', 'needs_review')
+
+    def test_markdown_doi_and_latex_cite_resolve_to_packet_literature_and_flag_unknowns(self):
+        self.cell['bibtex_key'] = 'glossator1'
+        self.ledger['literature'].append(dict(self.cell, ref='E2', column='Evaluation',
+                                              values=[dict(value='testbed', quote='Evaluated on a testbed.', provider='first')]))
+        self.check('Study X achieves 43.2% usage reduction as compared to the rule-based solution ([Author, 2021](https://doi.org/10.example/x)).',
+                   'traced', 'E1')
+        self.check(r'Study X achieves 43.2% usage reduction as compared to the rule-based solution \cite{glossator1}.',
+                   'traced', 'E1')
+        self.check(r'Evaluated on a testbed \citep{glossator1}.', 'traced', 'E2')
+        # Partial match still surfaces E1 without claiming the author-year label is an unknown ref.
+        partial = self.check('Study X used 43.2% fewer resources than a rule-based baseline ([Author, 2021](https://doi.org/10.example/x)).',
+                             'needs_review', 'E1')
+        self.assertNotIn('Reference outside', partial['reason'])
+        # Unknown DOI and unknown BibTeX key are flagged as outside the packet.
+        for bad in (
+            'Study X achieves 43.2% usage reduction ([Other, 2025](https://doi.org/10.9999/missing)).',
+            r'Study X achieves 43.2% usage reduction \cite{unknown2025}.',
+        ):
+            with self.subTest(bad=bad):
+                row = self.check(bad, 'needs_review')
+                self.assertIn('Reference outside the selected packet', row['reason'])

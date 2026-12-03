@@ -6,6 +6,12 @@ from research.claims import ABBREVIATIONS
 
 
 REF_GROUP = re.compile(r'\[([^\[\]\n]+)\]')
+MD_CITE = re.compile(r'\(?\s*\[([^\[\]\n]+)\]\((https?://[^\s()]+)\)\s*\)?')
+LATEX_CITE = re.compile(r'\\cite(?:p|t|alp|author|year)?\*?(?:\[[^\]\n]*\])*\{([^{}\n]+)\}')
+DOI_URL = re.compile(r'https?://(?:dx\.)?doi\.org/(.+)', re.I)
+ARXIV_URL = re.compile(r'https?://arxiv\.org/(?:abs|pdf)/([^\s?#]+?)(?:\.pdf)?$', re.I)
+EXHIBIT_MENTION = re.compile(r'\b(figure|fig\.?|table|tbl\.?)\s+(\d+)\b', re.I)
+EXHIBIT_LEAD = re.compile(r'^(?:figure|fig\.?|table|tbl\.?)\s+(\d+)\s+(?:shows|compares|reports|summarizes|presents|illustrates|depicts)\s+', re.I)
 RATIO = re.compile(r'(?<![\w.])(\d+)\s*(?:/|(?:out\s+)?of)\s*(\d+)(?![\w.])')
 TOKENS = re.compile(r'(?:\d+(?:\.\d+)?|\.\d+)(?:e[+-]?\d+)?|[^\W\d_]+|[%/<>=+−-]|[^\s\w.,!?"“”‘’():;]', re.I)
 QUANTITY_UNIT = re.compile(r'(?:\d+(?:\.\d+)?|\.\d+)(?:[eE][+-]?\d+)?\s*(%|[^\W\d_]+(?:[/·][^\W\d_]+)*)')
@@ -61,7 +67,7 @@ def _sentences(text):
     start = 0
     for separator in re.finditer(r'(?<=[.!?])\s+', text):
         segment = text[start:separator.start()]
-        if segment.endswith(ABBREVIATIONS) or re.match(r'\[(?:[EM]\d+|\d+)\]', text[separator.end():], re.I):
+        if segment.endswith(ABBREVIATIONS) or re.match(r'\[(?:[EMFT]\d+|\d+)\]', text[separator.end():], re.I):
             continue
         yield segment
         start = separator.end()
@@ -209,34 +215,137 @@ def _measurement(text, form, terms, metric, run, context):
     return (simple or bool(observation)) and bool(_words(name)), score, warning, source
 
 
+def _exhibit(text, form, terms, exhibit, run, context):
+    caption = exhibit.get('caption') or ''
+    kind = exhibit.get('kind') or 'figure'
+    ref = exhibit['ref']
+    number = ref[1:]
+    mentions = EXHIBIT_MENTION.findall(text)
+    mentioned = any(
+        num == number and ((kind == 'figure' and word.lower().startswith('fig'))
+                           or (kind == 'table' and word.lower().startswith(('tab', 'tbl'))))
+        for word, num in mentions
+    )
+    stripped = text
+    lead = EXHIBIT_LEAD.match(text.strip())
+    if lead and lead.group(1) == number:
+        stripped = text.strip()[lead.end():]
+    stripped_form = _form(stripped)
+    cap_sentences = [s.strip() for s in _sentences(caption) if s.strip()]
+    if caption.strip() and caption.strip() not in cap_sentences:
+        cap_sentences.append(caption.strip())
+    exact = False
+    for sentence in cap_sentences:
+        cform = _form(sentence)
+        if not cform or not _words(cform):
+            continue
+        if ((form == cform and _units(text) == _units(sentence))
+                or (stripped != text and stripped_form == cform and _units(stripped) == _units(sentence))):
+            exact = True
+            break
+    _, _, _, exclusions = context
+    warning = ''
+    if run['status'] != 'completed':
+        warning = 'The attempt failed. Check whether this figure or table addresses this sentence.'
+    else:
+        for term, recorded in exclusions:
+            if _has_phrase(form, term):
+                warning = 'The recorded method excludes the claimed subject. ' + recorded
+                break
+    score = len(terms & _words(_form(caption))) + (2 if mentioned else 0)
+    outputs = exhibit.get('outputs') or []
+    locator = exhibit['path'] + (' · ' + ', '.join(outputs) if outputs else '')
+    label = exhibit['filename'] + (' (' + ', '.join(exhibit.get('measurements') or []) + ')' if exhibit.get('measurements') else '')
+    source = dict(ref=ref, label=label, detail=caption, locator=locator)
+    return exact, score, warning, source
+
+
+def _extract_citations(text, literature):
+    """Strip Markdown DOI/arXiv links and LaTeX \\cite{...} keys, resolving them to literature refs."""
+    by_paper = {}
+    by_bib = {}
+    for cell in literature:
+        pid = (cell.get('paper_id') or '').strip().lower()
+        if pid:
+            by_paper.setdefault(pid, []).append(cell['ref'])
+        bib = (cell.get('bibtex_key') or '').strip()
+        if bib:
+            by_bib.setdefault(bib, []).append(cell['ref'])
+
+    cited_groups = []
+    unknown = set()
+
+    def replace_md(match):
+        url = match.group(2).rstrip('.,;)')
+        doi = DOI_URL.fullmatch(url)
+        arxiv = ARXIV_URL.fullmatch(url)
+        ident = ('doi:' + doi.group(1).lower()) if doi else (('arxiv:' + arxiv.group(1).lower()) if arxiv else '')
+        if ident and ident in by_paper:
+            cited_groups.append(set(by_paper[ident]))
+        elif ident:
+            unknown.add(ident)
+        else:
+            unknown.add(match.group(1).strip())
+        return ' '
+
+    def replace_latex(match):
+        for raw_key in match.group(1).split(','):
+            key = raw_key.strip()
+            if not key:
+                continue
+            if key in by_bib:
+                cited_groups.append(set(by_bib[key]))
+            else:
+                unknown.add(key)
+        return ' '
+
+    cleaned = MD_CITE.sub(replace_md, text)
+    cleaned = LATEX_CITE.sub(replace_latex, cleaned)
+    return cleaned, cited_groups, unknown
+
+
 def _claim(text, ledger, context):
-    groups = REF_GROUP.findall(text)
+    without_cites, cite_groups, cite_unknown = _extract_citations(text, ledger['literature'])
+    groups = REF_GROUP.findall(without_cites)
     refs = [r.strip().upper() for group in groups for r in group.split(',')]
-    plain = REF_GROUP.sub(' ', text).strip()
+    plain = REF_GROUP.sub(' ', without_cites).strip()
+    plain = re.sub(r'\s+([.,;!?])', r'\1', plain)
     form = _form(plain)
     terms = _words(form)
-    choices = [_literature(plain, form, terms, c) for c in ledger['literature'] if not refs or c['ref'] in refs]
+    allowed = set(refs)
+    for group in cite_groups:
+        allowed |= group
+    has_filter = bool(refs or cite_groups)
+    choices = [_literature(plain, form, terms, c) for c in ledger['literature'] if not has_filter or c['ref'] in allowed]
     run = ledger['run']
-    choices.extend(_measurement(plain, form, terms, m, run, context)
-                   for m in run['measurements'] if not refs or m['ref'] in refs)
+    if not cite_groups or refs:
+        choices.extend(_measurement(plain, form, terms, m, run, context)
+                       for m in run['measurements'] if not has_filter or m['ref'] in allowed)
+        choices.extend(_exhibit(plain, form, terms, ex, run, context)
+                       for ex in (ledger.get('exhibits') or []) if not has_filter or ex['ref'] in allowed)
     choices.sort(key=lambda x: x[:2], reverse=True)
-    unknown = set(refs) - {candidate[3]['ref'] for candidate in choices}
+    unknown = (set(refs) - {candidate[3]['ref'] for candidate in choices}) | cite_unknown
+    distinct_citations = len(set(refs)) + len(cite_groups)
     if unknown:
         reason = 'Reference outside the selected packet: ' + ', '.join(sorted(unknown)) + '.'
-    elif len(set(refs)) > 1:
+    elif distinct_citations > 1:
         reason = 'This sentence cites several entries. Check which passage or row supports each assertion.'
-    elif not choices or (not refs and not choices[0][0] and not choices[0][1]):
+    elif not choices or (not has_filter and not choices[0][0] and not choices[0][1]):
         reason = 'No matching paper passage or measurement was found in this packet.'
     elif len(choices) > 1 and choices[0][0] and choices[1][0]:
         reason = 'More than one packet entry matches this wording. Identify the source for this claim.'
     else:
         exact, _, warning, source = choices[0]
         if exact and not warning:
-            reason = ('The wording traces to the recorded paper passage.' if source['ref'].startswith('E')
-                      else 'The measured value and its stated context trace to this output row.')
+            if source['ref'].startswith('E'):
+                reason = 'The wording traces to the recorded paper passage.'
+            elif source['ref'].startswith(('F', 'T')):
+                reason = 'The wording traces to this attached figure or table caption and its linked measurement.'
+            else:
+                reason = 'The measured value and its stated context trace to this output row.'
             return dict(text=text, status='traced', reason=reason, sources=[source])
         reason = warning or 'Check the full assertion against the suggested evidence, including its subject, comparison, value and units.'
-    sources = [c[3] for c in choices if refs or c[0] or c[1]][:3]
+    sources = [c[3] for c in choices if has_filter or c[0] or c[1]][:3]
     return dict(text=text, status='needs_review', reason=reason, sources=sources)
 
 
