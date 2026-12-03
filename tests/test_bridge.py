@@ -68,8 +68,11 @@ class KeychainTests(unittest.TestCase):
         swift.bridge.deliver(HELLO)
         swift.bridge.keychain('write', 'openalex', 'fake-key-123')
         swift.bridge.keychain('delete', 'openalex', 'ignored')
+        swift.bridge.keychain('exists', 'openalex', 'ignored')
         self.assertEqual(swift.sent[0]['secret'], 'fake-key-123')
         self.assertNotIn('secret', swift.sent[1])
+        self.assertEqual(swift.sent[2]['op'], 'exists')
+        self.assertNotIn('secret', swift.sent[2])
 
     def test_ids_are_unique(self):
         swift = FakeSwift(lambda m: {'type': 'keychain_reply', 'id': m['id'], 'ok': True})

@@ -39,6 +39,7 @@ class Credentials:
         self._clock = clock
         self._lock = threading.Lock()
         self._cache = {}  # account -> (secret or None, read at)
+        self._exists_cache = {}  # account -> (bool, checked at)
 
     def get(self, account):
         """The stored secret, or None when it is not set."""
@@ -59,8 +60,10 @@ class Credentials:
             except ValueError:
                 raise ValueError('The stored %s is not valid. Enter it again in Settings → Research sources.'
                                  % ('email' if kind == 'email' else 'key')) from None
+        now = self._clock()
         with self._lock:
-            self._cache[account] = (secret, self._clock())
+            self._cache[account] = (secret, now)
+            self._exists_cache[account] = (secret is not None, now)
         return secret
 
     def set(self, account, secret):
@@ -68,6 +71,7 @@ class Credentials:
         secret = _validated(kind, secret)
         with self._lock:
             self._cache.pop(account, None)
+            self._exists_cache.pop(account, None)
         if self._call('write', account, secret) is None:
             raise CredentialStoreUnavailable('The Keychain could not store it. Try again.')
 
@@ -75,15 +79,30 @@ class Credentials:
         _account(account)
         with self._lock:
             self._cache.pop(account, None)
+            self._exists_cache.pop(account, None)
         self._call('delete', account)  # not_found means it is already gone
 
     def configured(self, account):
-        return self.get(account) is not None
+        """Whether a secret exists for `account`, checking metadata only so macOS does not prompt on launch."""
+        _account(account)
+        now = self._clock()
+        with self._lock:
+            cached = self._cache.get(account)
+            if cached is not None and now - cached[1] < CACHE_TTL_S:
+                return cached[0] is not None
+            exists_cached = self._exists_cache.get(account)
+            if exists_cached is not None and now - exists_cached[1] < CACHE_TTL_S:
+                return exists_cached[0]
+        present = self._call('exists', account) is not None
+        with self._lock:
+            self._exists_cache[account] = (present, self._clock())
+        return present
 
     def clear(self):
         """Drops every cached secret (shutdown)."""
         with self._lock:
             self._cache.clear()
+            self._exists_cache.clear()
 
     def _call(self, op, account, secret=None):
         """The `ok` reply, None for `not_found`, or CredentialStoreUnavailable."""

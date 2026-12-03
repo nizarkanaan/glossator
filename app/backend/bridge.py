@@ -10,7 +10,7 @@ are matched by id and kind; anything else is ignored. Nothing here logs, and sec
 import threading
 import uuid
 
-KEYCHAIN_OPS = ('read', 'write', 'delete')
+KEYCHAIN_OPS = ('read', 'exists', 'write', 'delete')
 KEYCHAIN_TIMEOUT_S = 10
 SAVE_PANEL_TIMEOUT_S = 600  # The user is choosing a place to save.
 MAX_NAME = 255

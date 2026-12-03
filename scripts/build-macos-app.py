@@ -1,9 +1,34 @@
-"""Build a local ad-hoc signed Mac app. No network or project-data embedding."""
+"""Build a local signed Mac app. No network or project-data embedding."""
+import os
 from pathlib import Path
 import plistlib
+import re
 import shutil
 import subprocess
 import sys
+
+DEFAULT_CERT_NAME = 'Glossator Local Dev'
+
+
+def _signing_identity():
+    explicit = os.environ.get('GLOSSATOR_CODESIGN_IDENTITY', '').strip()
+    if explicit:
+        return explicit
+    try:
+        proc = subprocess.run(
+            ['security', 'find-identity', '-v', '-p', 'codesigning'],
+            capture_output=True, text=True, check=False,
+        )
+    except OSError:
+        return '-'
+    names = re.findall(r'"([^"]+)"', proc.stdout or '')
+    if DEFAULT_CERT_NAME in names:
+        return DEFAULT_CERT_NAME
+    for name in names:
+        if name.startswith('Apple Development:'):
+            return name
+    return '-'
+
 
 root = Path(__file__).resolve().parents[1]
 if sys.platform != 'darwin':
@@ -31,5 +56,9 @@ cache.mkdir(parents=True, exist_ok=True)
 subprocess.run(['swiftc','-swift-version','5','-target','arm64-apple-macos13.0','-O','-module-cache-path',str(cache),
                 '-framework','AppKit','-framework','WebKit',str(root/'app/macos/main.swift'),
                 '-o',str(contents/'MacOS/Glossator')],check=True)
-subprocess.run(['codesign','--force','--sign','-',str(app)],check=True)
-print(app)
+identity = _signing_identity()
+subprocess.run(['codesign','--force','--sign',identity,str(app)],check=True)
+print('%s (signed with: %s)' % (app, identity))
+if identity == '-':
+    print('Tip: Create a self-signed Code Signing certificate named "%s" in Keychain Access '
+          'so macOS keeps Keychain "Always Allow" permissions across rebuilds.' % DEFAULT_CERT_NAME)

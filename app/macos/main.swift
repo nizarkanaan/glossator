@@ -75,6 +75,15 @@ enum ResearchKeychain {
         return (status, result as? Data)
     }
 
+    /// Checks whether a Keychain item exists via metadata only (no `kSecReturnData`),
+    /// avoiding macOS Keychain authorization dialogs when checking source status on launch.
+    static func exists(_ account: String, service: String) -> OSStatus {
+        var item = query(account, service: service)
+        item[kSecReturnAttributes as String] = kCFBooleanTrue
+        item[kSecMatchLimit as String] = kSecMatchLimitOne
+        return SecItemCopyMatching(item as CFDictionary, nil)
+    }
+
     static func add(_ account: String, title: String, data: Data) -> OSStatus {
         var item = query(account)
         item[kSecValueData as String] = data
@@ -90,6 +99,9 @@ enum ResearchKeychain {
             return reply(id, false, error: "denied")
         }
         switch op {
+        case "exists":
+            let status = exists(account, service: service)
+            return status == errSecSuccess ? reply(id, true) : reply(id, false, error: failure(status))
         case "read":
             let (status, data) = copy(account, service: service)
             guard status == errSecSuccess, let data, let secret = String(data: data, encoding: .utf8) else {

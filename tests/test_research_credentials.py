@@ -38,6 +38,8 @@ class FakeChannel:
         if op == 'delete':
             del self.items[account]
             return dict(reply, ok=True)
+        if op == 'exists':
+            return dict(reply, ok=True)
         return dict(reply, ok=True, secret=self.items[account])
 
 
@@ -103,8 +105,8 @@ class StoredValueTests(unittest.TestCase):
                 with self.assertRaises(ValueError) as caught:
                     creds.get(account)
                 self.assertNotIn(value, str(caught.exception))
-                with self.assertRaises(ValueError):
-                    creds.configured(account)
+                # configured() checks metadata existence without decrypting/reading secret bytes.
+                self.assertTrue(creds.configured(account))
 
     def test_surrounding_whitespace_of_a_stored_value_is_dropped(self):
         channel = FakeChannel()
@@ -158,8 +160,24 @@ class StoreTests(unittest.TestCase):
         creds.get('openalex')
         creds.clear()
         self.assertEqual(creds._cache, {})
+        self.assertEqual(creds._exists_cache, {})
         creds.get('openalex')
         self.assertEqual(len(channel.calls), 2)
+
+    def test_configured_uses_exists_without_reading_secret_data(self):
+        channel, clock = FakeChannel(), Clock()
+        channel.items['openalex'] = KEY
+        creds = store(channel, clock)
+        self.assertTrue(creds.configured('openalex'))
+        self.assertEqual(channel.calls, [('exists', 'openalex')])
+        clock.now += 599
+        self.assertTrue(creds.configured('openalex'))
+        self.assertEqual(channel.calls, [('exists', 'openalex')])
+        clock.now += 2
+        self.assertTrue(creds.configured('openalex'))
+        self.assertEqual(channel.calls, [('exists', 'openalex')] * 2)
+        self.assertEqual(creds.get('openalex'), KEY)
+        self.assertEqual(channel.calls[-1], ('read', 'openalex'))
 
 
 class UnavailableTests(unittest.TestCase):
