@@ -188,6 +188,21 @@ export default async function check(page,url){
  await firstPaper.getByRole('button',{name:'Attach PDF',exact:true}).waitFor();
  const [pdfRemoveReq]=await requests(page,'corpus_pdf_remove');
  assert(pdfRemoveReq.task_id==='r1'&&pdfRemoveReq.selection_id==='bib-1','Remove PDF RPC: '+JSON.stringify(pdfRemoveReq));
+ // PRISMA 2020 Corpus screening (Include / Exclude + reason) and Study Continuity (Carry selected to new study).
+ await firstPaper.getByRole('button',{name:'Include',exact:true}).click();
+ await box.locator('.corpus-note').filter({hasText:'Marked paper Included.'}).waitFor();
+ assert((await text(page.locator('#corpus-filter-included')))==='Included 1','Included filter count updated');
+ await firstPaper.getByRole('button',{name:'Exclude',exact:true}).click();
+ await firstPaper.locator('.corpus-screen-reason').fill('Out of scope');
+ await firstPaper.getByRole('button',{name:'Save reason',exact:true}).click();
+ await box.locator('.corpus-note').filter({hasText:'Marked paper Excluded (Out of scope).'}).waitFor();
+ assert((await text(page.locator('#corpus-filter-excluded')))==='Excluded 1','Excluded filter count updated');
+ await box.locator('#corpus-carry-forward').click();
+ await page.locator('#corpus-carry-title').fill('Follow-up Systematic Study');
+ await page.locator('#corpus-carry-submit').click();
+ await box.locator('.corpus-note').filter({hasText:'Created follow-up study “Follow-up Systematic Study” with 2 papers.'}).waitFor();
+ const [carryReq]=await requests(page,'corpus_carry_forward');
+ assert(carryReq.task_id==='r1'&&carryReq.title==='Follow-up Systematic Study'&&carryReq.paper_ids.length===2,'Carry forward RPC: '+JSON.stringify(carryReq));
  assert(!errors.length,'Page errors: '+errors.join('; '));
  assert(!(await page.evaluate(()=>window.pwned)),'Script ran');
  return {checks:'corpus tab, unverified references, verdict words, provenance, literal text, https links, 50 then all, filters, search, sort, live refetch, task-local selection across filters, selection limit and clear, selected rows in Evidence after explicit replacement and scope approval, responsive fit',fits:fits.length};

@@ -397,7 +397,8 @@ function corpusArea(id){
  else if(!c.loading&&ev!==c.loadedFor&&!c.timer)c.timer=setTimeout(()=>{c.timer=null;if(current===id&&tabs.get(id)==='corpus')loadCorpus(id);},1000);
  const compareBlocked=c.loading||c.busy||ev!==c.loadedFor||!!c.error||!!tables.get(id)?.busy;
  const box=$('agent-corpus'),key=id+':'+c.rev+':'+compareBlocked+':'+c.busy;if(box.dataset.key===key)return;box.dataset.key=key;
- window.glossatorCorpus.render(box,c.data,c.ui,{loading:c.loading,busy:c.busy,error:c.error,note:c.note,compareBlocked,retry:()=>{loadCorpus(id);refresh();},refresh:()=>{c.rev++;refresh();},
+ const taskRow=row(id);
+ window.glossatorCorpus.render(box,c.data,c.ui,{loading:c.loading,busy:c.busy,error:c.error,note:c.note,compareBlocked,taskTitle:taskRow?.title||'',retry:()=>{loadCorpus(id);refresh();},refresh:()=>{c.rev++;refresh();},
   onImportBibtex:()=>{
    if(c.busy)return;c.busy=true;c.error='';c.note='';c.rev++;refresh();
    host.request('corpus_import_bibtex',{task_id:id},{manual:true}).then(r=>{
@@ -430,6 +431,19 @@ function corpusArea(id){
     if(r?.corpus&&typeof r.corpus==='object')c.data=r.corpus;
     c.note='Removed attached PDF.';
    }).catch(e=>{c.error=e.message||'Could not remove the attached PDF.';}).finally(()=>{c.busy=false;c.rev++;refresh();});
+  },
+  onScreen:(selectionId,decision,reason)=>{
+   if(c.busy)return;c.busy=true;c.error='';c.note='';c.rev++;refresh();
+   host.request('corpus_screen',{task_id:id,selection_id:selectionId,decision,reason},{manual:true}).then(r=>{
+    if(r?.corpus&&typeof r.corpus==='object')c.data=r.corpus;
+    c.note=decision==='unscreened'?'Cleared screening decision.':decision==='include'?'Marked paper Included.':'Marked paper Excluded'+(reason?' ('+reason+')':'')+'.';
+   }).catch(e=>{c.error=e.message||'Could not update screening decision.';}).finally(()=>{c.busy=false;c.rev++;refresh();});
+  },
+  onCarryForward:(paperIds,title)=>{
+   if(c.busy)return;c.busy=true;c.error='';c.note='';c.rev++;refresh();
+   host.request('corpus_carry_forward',{task_id:id,paper_ids:paperIds,title},{manual:true}).then(r=>{
+    c.note='Created follow-up study “'+(r?.title||title)+'” with '+(r?.carried||paperIds.length)+' paper'+((r?.carried||paperIds.length)===1?'':'s')+'.';
+   }).catch(e=>{c.error=e.message||'Could not create follow-up study.';}).finally(()=>{c.busy=false;c.rev++;refresh();});
   },
   onCompare:selection=>{
    const t=tableInfo(id);t.ideas?.close();t.ui.selection=selection;t.ui.confirmNew=false;t.ui.drawer=null;t.ui.typing=null;t.error='';t.note='';t.rev++;

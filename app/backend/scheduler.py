@@ -1922,6 +1922,107 @@ class Scheduler:
         snapshot.setdefault('incomplete', 0)
         return {'corpus': snapshot, 'selection_id': selection_id}
 
+    def corpus_screen(self, task_id, selection_id, decision, reason=''):
+        """Record a PRISMA 2020 screening decision (include/exclude/unscreened + optional reason) on one paper."""
+        if decision not in ('unscreened', 'include', 'exclude'):
+            raise ValueError('Choose include, exclude, or unscreened.')
+        reason_clean = ' '.join(str(reason or '').split())[:240]
+        with self.lock:
+            task = self.store.task(task_id)
+            if not task_rows.is_research(task) or task.get('parent_task_id'):
+                raise ValueError('Only research tasks have a corpus.')
+            current = self._corpus_load(task)
+            entry = next((p for p in current['papers'] if p.get('selection_id') == selection_id), None)
+            if entry is None:
+                raise ValueError('That paper is not in this task’s Corpus.')
+            if decision == 'unscreened':
+                entry.pop('screening', None)
+                meta = None
+            else:
+                meta = {
+                    'decision': decision,
+                    'reason': reason_clean if decision == 'exclude' else '',
+                    'at': iso_time(self.clock()),
+                }
+                entry['screening'] = meta
+            self._corpus_save(task['id'], current)
+            snapshot = copy.deepcopy(current)
+            counts = research_corpus.counts(current)
+            project_id = task['agent'].get('project_id')
+            root_id = task['id']
+        self.events.append(root_id, project_id, 'corpus', counts)
+        if self.audit is not None:
+            self.audit.append({'v': V, 'actor': 'user', 'kind': 'corpus_screen', 'task_id': root_id,
+                               'project_id': project_id, 'turn_id': None, 'call_id': None,
+                               'request': {'selection_id': selection_id, 'decision': decision},
+                               'decision': 'allow', 'rule': 'user_action', 'scope_version': None, 'scope_digest': None,
+                               'outcome': 'ok', 'idempotency_key': None, 'detail': None})
+        snapshot.setdefault('incomplete', 0)
+        return {'corpus': snapshot, 'selection_id': selection_id, 'screening': meta}
+
+    def corpus_carry_forward(self, source_task_id, target_task_id, paper_ids):
+        """Copy selected Corpus entries (preserving check status and attached local PDFs) into a new research task."""
+        wanted = list(dict.fromkeys(paper_ids))
+        if not wanted or len(wanted) > 50:
+            raise ValueError('Select between 1 and 50 papers to carry forward.')
+        with self.lock:
+            src_task = self.store.task(source_task_id)
+            dst_task = self.store.task(target_task_id)
+            if not task_rows.is_research(src_task) or src_task.get('parent_task_id'):
+                raise ValueError('Only research tasks have a corpus.')
+            if not task_rows.is_research(dst_task) or dst_task.get('parent_task_id'):
+                raise ValueError('Target must be a root research task.')
+            src_corpus = self._corpus_load(src_task)
+            by_id = {p.get('selection_id'): p for p in src_corpus['papers'] if p.get('selection_id')}
+            chosen = []
+            for pid in wanted:
+                entry = by_id.get(pid)
+                if entry is None:
+                    raise ValueError('One of the selected papers is no longer in this task’s Corpus.')
+                chosen.append(entry)
+            at = iso_time(self.clock())
+            src_label = (src_task.get('title') or src_task['id'])[:160]
+            dst_corpus = self._corpus_load(dst_task)
+            src_ft = Path(self.events.root) / src_task['id'] / 'fulltext'
+            dst_ft = Path(self.events.root) / dst_task['id'] / 'fulltext'
+            carried = 0
+            for entry in chosen:
+                paper_copy = copy.deepcopy(entry['paper'])
+                found = [{'tool': 'carry_forward', 'query': src_label, 'member': 'Carried forward', 'at': at}]
+                new_entry = {
+                    'selection_id': entry['selection_id'],
+                    'paper': paper_copy,
+                    'found': found,
+                    'check': copy.deepcopy(entry.get('check')),
+                }
+                if isinstance(entry.get('local_pdf'), dict):
+                    key = research_fulltext.cache_key(paper_copy) + '.txt'
+                    src_file = src_ft / key
+                    if src_file.is_file() and not src_file.is_symlink():
+                        if dst_ft.is_symlink():
+                            raise ValueError('The full-text folder was changed.')
+                        dst_ft.mkdir(parents=True, exist_ok=True)
+                        dst_file = dst_ft / key
+                        if not dst_file.is_symlink():
+                            _write_file(dst_file, src_file.read_text(encoding='utf-8'))
+                            new_entry['local_pdf'] = copy.deepcopy(entry['local_pdf'])
+                if not any(x.get('selection_id') == new_entry['selection_id'] for x in dst_corpus['papers']):
+                    dst_corpus['papers'].append(new_entry)
+                    carried += 1
+            dst_corpus['updated_at'] = at
+            self._corpus_save(dst_task['id'], dst_corpus)
+            counts = research_corpus.counts(dst_corpus)
+            project_id = dst_task['agent'].get('project_id')
+            dst_id = dst_task['id']
+        self.events.append(dst_id, project_id, 'corpus', counts)
+        if self.audit is not None:
+            self.audit.append({'v': V, 'actor': 'user', 'kind': 'corpus_carry_forward', 'task_id': dst_id,
+                               'project_id': project_id, 'turn_id': None, 'call_id': None,
+                               'request': {'source_task_id': source_task_id, 'carried': carried},
+                               'decision': 'allow', 'rule': 'user_action', 'scope_version': None, 'scope_digest': None,
+                               'outcome': 'ok', 'idempotency_key': None, 'detail': None})
+        return {'task_id': dst_id, 'carried': carried}
+
     def prisma_log(self, task_id):
         """Build a PRISMA-S search log from the root research task, its subagents, and its corpus."""
         with self.lock:

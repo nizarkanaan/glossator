@@ -165,6 +165,11 @@ def build_log(task, task_scope, task_events, corpus_data, *, search_log=(), expo
     searched_unique = 0
     verified = 0
     retracted = 0
+    included = 0
+    excluded = 0
+    unscreened = 0
+    fulltext_attached = 0
+    exclusion_reasons = {}
     for entry in papers:
         if not isinstance(entry, dict):
             continue
@@ -173,6 +178,18 @@ def build_log(task, task_scope, task_events, corpus_data, *, search_log=(), expo
             verified += 1
         elif check.get('status') == 'retracted' or (entry.get('paper') or {}).get('retracted') is True:
             retracted += 1
+        if isinstance(entry.get('local_pdf'), dict):
+            fulltext_attached += 1
+        scr = entry.get('screening') if isinstance(entry.get('screening'), dict) else {}
+        dec = scr.get('decision')
+        if dec == 'include':
+            included += 1
+        elif dec == 'exclude':
+            excluded += 1
+            reason = str(scr.get('reason') or '').strip() or 'Unspecified reason'
+            exclusion_reasons[reason] = exclusion_reasons.get(reason, 0) + 1
+        else:
+            unscreened += 1
         found_list = entry.get('found') or []
         has_import = False
         has_search = False
@@ -252,6 +269,17 @@ def build_log(task, task_scope, task_events, corpus_data, *, search_log=(), expo
             'any_truncated': any_truncated,
             'corpus_full': bool(corpus_data.get('full')) if isinstance(corpus_data, dict) else False,
             'incomplete_results': int(corpus_data.get('incomplete') or 0) if isinstance(corpus_data, dict) else 0,
+        },
+        'screening': {
+            'records_screened': included + excluded,
+            'unscreened': unscreened,
+            'included': included,
+            'excluded': excluded,
+            'fulltext_attached': fulltext_attached,
+            'exclusion_reasons': [
+                {'reason': r, 'count': c}
+                for r, c in sorted(exclusion_reasons.items(), key=lambda kv: (-kv[1], kv[0].lower()))
+            ],
         },
     }
 
@@ -386,6 +414,32 @@ def to_markdown(log):
     ]
     if dedup['any_truncated'] or dedup['corpus_full'] or dedup['incomplete_results']:
         lines.append('> **Coverage note:** Some tool results were truncated or the Corpus reached its storage cap; review counts carefully before reporting exact totals.')
+        lines.append('')
+    scr = log.get('screening') or {}
+    lines += [
+        '## 5. PRISMA 2020 screening and inclusion flow',
+        '',
+        '| Stage | Count |',
+        '| --- | --- |',
+        '| Records identified (databases + imports) | %d |' % (dedup['records_returned_before_dedup'] + dedup['imported_records']),
+        '| Unique records after deduplication | %d |' % dedup['unique_papers_in_corpus'],
+        '| Records screened (Include / Exclude decision recorded) | %d |' % scr.get('records_screened', 0),
+        '| Records awaiting screening | %d |' % scr.get('unscreened', dedup['unique_papers_in_corpus']),
+        '| Records excluded | %d |' % scr.get('excluded', 0),
+        '| Reports with full-text PDF attached | %d |' % scr.get('fulltext_attached', 0),
+        '| Studies included in synthesis | %d |' % scr.get('included', 0),
+        '',
+    ]
+    reasons = scr.get('exclusion_reasons') or []
+    if reasons:
+        lines += [
+            '### Exclusion reasons',
+            '',
+            '| Reason | Count |',
+            '| --- | --- |',
+        ]
+        for row in reasons:
+            lines.append('| %s | %d |' % (_cell(row['reason'], 200), row['count']))
         lines.append('')
     lines.append('Deduplication merges records sharing a normalized DOI, arXiv ID, or high-similarity normalized title and matching publication year (`app/backend/research/records.py`).')
     return '\n'.join(lines) + '\n'

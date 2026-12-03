@@ -13,15 +13,15 @@ const MAX_SELECTED=50;
 const VERDICT={verified:'Verified',retracted:'Retracted: do not cite'};
 const OPEN={mismatch:'Not verified: differs from the published record',not_found:'Not verified: not found in the sources checked',unchecked:'Not checked'};
 const FIELD={title:'title',year:'year',authors:'authors',doi:'DOI',arxiv_id:'arXiv ID'};
-const TOOL={research_search:'search',research_citations:'citations of',research_paper:'lookup',verify_citations:'citation check',bibtex_import:'BibTeX import'};
-const FILTERS=[['all','All'],['verified','Checked'],['unchecked','Not checked'],['open','Open access']];
+const TOOL={research_search:'search',research_citations:'citations of',research_paper:'lookup',verify_citations:'citation check',bibtex_import:'BibTeX import',carry_forward:'carried forward'};
+const FILTERS=[['all','All'],['verified','Checked'],['unchecked','Not checked'],['open','Open access'],['included','Included'],['excluded','Excluded']];
 const SORTS=[['found','Order found'],['newest','Newest'],['cited','Most cited']];
 const secure=u=>typeof u==='string'&&/^https:\/\//i.test(u);
 
 const papersOf=data=>Array.isArray(data?.papers)?data.papers.filter(p=>p&&p.paper&&typeof p.paper==='object'):[];
 const unverifiedOf=data=>Array.isArray(data?.unverified)?data.unverified.filter(u=>u&&typeof u==='object'):[];
 const checked=p=>p.check&&VERDICT[p.check.status]?p.check.status:null;
-const test={all:()=>true,verified:p=>!!checked(p),unchecked:p=>!checked(p),open:p=>secure(p.paper.oa_url)};
+const test={all:()=>true,verified:p=>!!checked(p),unchecked:p=>!checked(p),open:p=>secure(p.paper.oa_url),included:p=>p.screening?.decision==='include',excluded:p=>p.screening?.decision==='exclude'};
 function matches(p,q){
  if(!q)return true;const r=p.paper;
  return [r.title,r.venue,...(Array.isArray(r.authors)?r.authors:[])].some(v=>str(v).toLowerCase().includes(q));
@@ -62,7 +62,7 @@ function unverifiedSection(parent,list){
  }
 }
 
-function render(container,data,ui,{refresh,loading,error,onCompare,compareBlocked,retry,onImportBibtex,onExportPrisma,onAttachPdf,onRemovePdf,busy,note}){
+function render(container,data,ui,{refresh,loading,error,onCompare,compareBlocked,retry,onImportBibtex,onExportPrisma,onAttachPdf,onRemovePdf,onScreen,onCarryForward,taskTitle,busy,note}){
  const keep=document.activeElement&&container.contains(document.activeElement)?{id:document.activeElement.id,start:document.activeElement.selectionStart}:null;
  container.replaceChildren();
  el('h2','visually-hidden','Corpus',container);
@@ -114,11 +114,28 @@ function render(container,data,ui,{refresh,loading,error,onCompare,compareBlocke
   const p=byId.get(id),flag=checked(p)==='retracted'||p.paper.retracted===true;
   return [id,RC.paperTitle(p.paper)+(flag?' (retracted)':'')];
  })));
+ let carryBtn=null;
+ if(onCarryForward){
+  carryBtn=el('button','quiet','Carry selected to new study',bar);carryBtn.type='button';carryBtn.id='corpus-carry-forward';
+  carryBtn.onclick=()=>{ui.carryOpen=!ui.carryOpen;if(ui.carryOpen&&!ui.carryTitle)ui.carryTitle='Follow-up: '+(taskTitle||'Research study');refresh();};
+ }
  const total=el('span','footnote',null,bar);total.setAttribute('role','status');
  const clear=el('button','link-button','Clear selection',bar);clear.type='button';
- clear.onclick=()=>{selection.clear();refresh();container.querySelector('#corpus-search')?.focus();};
+ clear.onclick=()=>{selection.clear();ui.carryOpen=false;refresh();container.querySelector('#corpus-search')?.focus();};
+ if(onCarryForward&&ui.carryOpen&&selection.size&&!missing.length){
+  const cf=el('div','corpus-carry-form',null,container);
+  const lbl=el('label','','Follow-up study title',cf);
+  const inp=el('input',null,null,cf);inp.id='corpus-carry-title';lbl.htmlFor=inp.id;inp.maxLength=200;inp.value=ui.carryTitle||'';inp.disabled=!!(busy||loading);
+  inp.oninput=()=>{ui.carryTitle=inp.value;};
+  const acts=el('div','actions',null,cf);
+  const go=el('button','primary','Create follow-up study',acts);go.type='button';go.id='corpus-carry-submit';go.disabled=!!(busy||loading);
+  go.onclick=()=>{const t=str(ui.carryTitle).trim();if(!t)return;const ids=[...selection];ui.carryOpen=false;onCarryForward(ids,t);};
+  const cancel=el('button','quiet','Cancel',acts);cancel.type='button';
+  cancel.onclick=()=>{ui.carryOpen=false;refresh();};
+ }
  function updateSelection(){
   compare.disabled=!selection.size||!!missing.length||compareBlocked;clear.hidden=!selection.size;
+  if(carryBtn)carryBtn.disabled=!selection.size||!!missing.length||!!(busy||loading);
   total.textContent=count(selection.size)+' of '+MAX_SELECTED+' selected';
   for(const check of checks){
    check.checked=selection.has(check.value);
@@ -143,6 +160,21 @@ function render(container,data,ui,{refresh,loading,error,onCompare,compareBlocke
   }
   el('span','paper-verdict',v?VERDICT[v]:'Not checked',head);
   provenance(p.found,li);
+  if(p.selection_id&&onScreen){
+   const scr=p.screening&&typeof p.screening==='object'?p.screening:null;
+   const dec=scr?.decision||'unscreened';
+   const sRow=el('div','corpus-screen-row',null,li);
+   const inc=el('button','quiet','Include',sRow);inc.type='button';inc.setAttribute('aria-pressed',String(dec==='include'));inc.disabled=!!(busy||loading);
+   inc.onclick=()=>onScreen(p.selection_id,dec==='include'?'unscreened':'include','');
+   const exc=el('button','quiet','Exclude',sRow);exc.type='button';exc.setAttribute('aria-pressed',String(dec==='exclude'));exc.disabled=!!(busy||loading);
+   exc.onclick=()=>onScreen(p.selection_id,dec==='exclude'?'unscreened':'exclude',scr?.reason||'');
+   if(dec==='exclude'){
+    const rInp=el('input','corpus-screen-reason',null,sRow);rInp.type='text';rInp.maxLength=240;rInp.placeholder='Exclusion reason (e.g., Wrong population)';
+    rInp.setAttribute('aria-label','Exclusion reason');rInp.value=str(scr?.reason||'');rInp.disabled=!!(busy||loading);
+    const saveR=el('button','link-button','Save reason',sRow);saveR.type='button';saveR.disabled=!!(busy||loading);
+    saveR.onclick=()=>onScreen(p.selection_id,'exclude',rInp.value);
+   }
+  }
   if(p.selection_id&&(onAttachPdf||onRemovePdf)){
    const pdfRow=el('div','corpus-pdf-row',null,li);
    if(p.local_pdf&&typeof p.local_pdf==='object'){

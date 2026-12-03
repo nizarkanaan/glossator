@@ -35,6 +35,7 @@ let allowedMethods: Set<String> = [
     "manuscript_referee_start", "manuscript_rebuttal_save", "manuscript_rebuttal_delete",
     "manuscript_rebuttal_draft", "manuscript_rebuttal_export",
     "corpus_import_bibtex", "prisma_log_export", "corpus_pdf_attach", "corpus_pdf_remove",
+    "corpus_screen", "corpus_carry_forward",
 ]
 
 /// Lines only Swift and the backend exchange (research/credentials.md). They never reach or come from the WebView.

@@ -231,6 +231,77 @@ class LibraryApiIntegrationTests(unittest.TestCase):
             with self.subTest(bad=bad['name']), self.assertRaises(ValueError):
                 self.app.handle('corpus_import_bibtex', bad)
 
+    def test_corpus_screening_prisma_2020_flow_and_carry_forward_with_pdfs(self):
+        imported = self.app.handle('corpus_import_bibtex', {
+            'task_id': self.task_id, 'name': 'zotero.bib', 'bibtex_text': SAMPLE_ZOTERO_BIB,
+        })
+        papers = imported['corpus']['papers']
+        s0, s1, s2 = papers[0]['selection_id'], papers[1]['selection_id'], papers[2]['selection_id']
+
+        # Attach a local PDF to the first paper.
+        self.app.handle('corpus_pdf_attach', {
+            'task_id': self.task_id,
+            'selection_id': s0,
+            'name': 'attention.pdf',
+            'pdf_text': 'Full text of Attention Is All You Need with transformer architecture details.',
+        })
+
+        # Screen s0 as include, s1 as exclude with reason, leave s2 unscreened.
+        inc = self.app.handle('corpus_screen', {
+            'task_id': self.task_id, 'selection_id': s0, 'decision': 'include',
+        })
+        self.assertEqual(inc['screening']['decision'], 'include')
+        exc = self.app.handle('corpus_screen', {
+            'task_id': self.task_id, 'selection_id': s1, 'decision': 'exclude', 'reason': 'No SQL baseline',
+        })
+        self.assertEqual(exc['screening']['decision'], 'exclude')
+        self.assertEqual(exc['screening']['reason'], 'No SQL baseline')
+
+        # PRISMA export reflects PRISMA 2020 screening counts and exclusion reasons.
+        exported = self.app.handle('prisma_log_export', {'task_id': self.task_id})
+        self.assertEqual((exported['included'], exported['excluded']), (1, 1))
+        _, raw = self.saved_zip
+        (Path(self.tmp.name) / 'screened.zip').write_bytes(raw)
+        with zipfile.ZipFile(Path(self.tmp.name) / 'screened.zip') as archive:
+            data = json.loads(archive.read('prisma-s-log.json').decode('utf-8'))
+            md = archive.read('prisma-s-log.md').decode('utf-8')
+        self.assertEqual(data['screening']['records_screened'], 2)
+        self.assertEqual(data['screening']['included'], 1)
+        self.assertEqual(data['screening']['excluded'], 1)
+        self.assertEqual(data['screening']['unscreened'], 1)
+        self.assertEqual(data['screening']['fulltext_attached'], 1)
+        self.assertEqual(data['screening']['exclusion_reasons'], [{'reason': 'No SQL baseline', 'count': 1}])
+        self.assertIn('## 5. PRISMA 2020 screening and inclusion flow', md)
+        self.assertIn('No SQL baseline', md)
+
+        # Reject invalid paper_ids without creating an orphaned task.
+        before_count = len(list(self.app.store.agent_tasks()))
+        with self.assertRaises(ValueError):
+            self.app.handle('corpus_carry_forward', {
+                'task_id': self.task_id, 'paper_ids': ['0' * 64], 'title': 'Should Not Exist',
+            })
+        self.assertEqual(len(list(self.app.store.agent_tasks())), before_count)
+
+        # Carry s0 (with attached local PDF) and s2 into a follow-up research study.
+        carried = self.app.handle('corpus_carry_forward', {
+            'task_id': self.task_id, 'paper_ids': [s0, s2], 'title': 'Follow-up Transformer Study',
+        })
+        self.assertEqual(carried['carried'], 2)
+        dst_corpus = self.app.handle('task_corpus', {'task_id': carried['task_id']})
+        self.assertEqual(len(dst_corpus['papers']), 2)
+        self.assertEqual(dst_corpus['papers'][0]['found'][0]['tool'], 'carry_forward')
+        self.assertEqual(dst_corpus['papers'][0]['local_pdf']['filename'], 'attention.pdf')
+        # Verify the fulltext file was copied into the new task's folder.
+        ft_files = list((self.root / 'tasks' / carried['task_id'] / 'fulltext').glob('*.txt'))
+        self.assertEqual(len(ft_files), 1)
+        self.assertIn('transformer architecture', ft_files[0].read_text(encoding='utf-8'))
+
+        # Resetting screening to unscreened removes the screening key.
+        cleared = self.app.handle('corpus_screen', {
+            'task_id': self.task_id, 'selection_id': s1, 'decision': 'unscreened',
+        })
+        self.assertIsNone(cleared['screening'])
+
 
 if __name__ == '__main__':
     unittest.main()
