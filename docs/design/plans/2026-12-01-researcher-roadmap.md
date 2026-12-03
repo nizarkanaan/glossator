@@ -1,5 +1,7 @@
 # Glossator roadmap from literature to a paper
 
+**Status (2026-12-02): Completed.** All six milestones, figures/tables in writing packets, the PaperOrchestra/headless-Codex handoff validation, and the optional Hermes Agent runner trial are complete. See the active [Glossator v2 roadmap](2026-12-02-glossator-v2-roadmap.md) for the next horizons.
+
 **December 1, 2026.** A researcher can compare papers, develop ideas from the evidence and save the idea they choose. A frozen experiment plan can now be exported to a notebook or script workspace. Completed and failed attempts link back to that version. Researchers can compare observed results with the frozen prediction and record their decisions. A reviewed attempt can be exported as a writing packet. The current build uses that packet to audit a manuscript paragraph.
 
 ## Charter

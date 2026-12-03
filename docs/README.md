@@ -1,6 +1,6 @@
 # Glossator documentation
 
-The [researcher roadmap](design/plans/2026-12-01-researcher-roadmap.md) proposes how Glossator can take a literature review through idea generation, experiments and manuscript drafting.
+The active [Glossator v2 roadmap](design/plans/2026-12-02-glossator-v2-roadmap.md) covers the next horizons for full-draft LaTeX/Markdown auditing, the PaperOrchestra/headless-Codex writing bridge, and multi-run writing packets (building on the completed [2026-12-01 researcher roadmap](design/plans/2026-12-01-researcher-roadmap.md)).
 
 | Where | What it holds |
 | --- | --- |
