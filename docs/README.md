@@ -1,6 +1,6 @@
 # Glossator documentation
 
-The active [Glossator v2 roadmap](design/plans/2026-12-02-glossator-v2-roadmap.md) covers the next horizons for full-draft LaTeX/Markdown auditing, the PaperOrchestra/headless-Codex writing bridge, and multi-run writing packets (building on the completed [2026-12-01 researcher roadmap](design/plans/2026-12-01-researcher-roadmap.md)).
+The active [Glossator v3 paper workstation roadmap](design/plans/2026-12-03-glossator-v3-paper-workstation-roadmap.md) covers the in-app Manuscript Studio, local PDF full-text attachment, rival-provider peer review & rebuttal mode, and PRISMA 2020 screening (building on the completed [2026-12-02 v2 roadmap](design/plans/2026-12-02-glossator-v2-roadmap.md) and [2026-12-01 researcher roadmap](design/plans/2026-12-01-researcher-roadmap.md)).
 
 | Where | What it holds |
 | --- | --- |

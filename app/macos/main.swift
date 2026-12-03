@@ -31,6 +31,7 @@ let allowedMethods: Set<String> = [
     "experiment_result_get", "experiment_result_save",
     "experiment_exhibit_list", "experiment_exhibit_add", "experiment_exhibit_update", "experiment_exhibit_remove",
     "writing_packet_export", "manuscript_packet_open", "manuscript_paragraph_audit", "manuscript_draft_audit",
+    "manuscript_get", "manuscript_bind", "manuscript_save", "manuscript_section_suggest", "manuscript_export_bundle",
     "corpus_import_bibtex", "prisma_log_export",
 ]
 

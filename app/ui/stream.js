@@ -43,11 +43,14 @@ function apply(m,e){
    if(d.role==='user'&&d.client_id)m.items.delete('client:'+d.client_id);
    const message={role:d.role==='user'?'user':'assistant',text:String(d.text??''),final:true};
    if(d.role==='user'){
-    const source=/^(idea-brief|experiment-plan)-[0-9a-f]{32}$/.exec(d.client_id);
+    const source=/^(idea-brief|experiment-plan|manuscript-draft)-[0-9a-f]{32}$/.exec(d.client_id);
     m.planTurn=source?.[1]==='experiment-plan'?e.turn_id:null;
+    m.manuscriptTurn=source?.[1]==='manuscript-draft'?e.turn_id:null;
     if(source)message.disclosure='View instructions and evidence';
    }else if(e.turn_id&&e.turn_id===m.planTurn&&/^\s*(?:```(?:json)?\s*)?\{/i.test(message.text)){
     message.disclosure='View experiment plan response';
+   }else if(e.turn_id&&e.turn_id===m.manuscriptTurn&&/^\s*(?:```(?:json)?\s*)?\{/i.test(message.text)){
+    message.disclosure='View manuscript section draft';
    }
    if(message.disclosure&&d.truncated&&d.blob_id)message.blob=d.blob_id;
    turnItem(m,key,e).message=message;return;

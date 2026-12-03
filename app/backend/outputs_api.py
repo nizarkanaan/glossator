@@ -13,6 +13,7 @@ import experiment_runs
 import idea_briefs
 import library_api
 import manuscript_audits
+import manuscripts
 import result_comparisons
 import run_exhibits
 import scheduler
@@ -118,4 +119,5 @@ METHODS.update(result_comparisons.METHODS)
 METHODS.update(run_exhibits.METHODS)
 METHODS.update(writing_packets.METHODS)
 METHODS.update(manuscript_audits.METHODS)
+METHODS.update(manuscripts.METHODS)
 METHODS.update(library_api.METHODS)

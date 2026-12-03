@@ -645,6 +645,17 @@ body:has(#agent-view.focus:not([hidden])) .shell>aside{display:none}
 .result-form{margin:10px 0}
 
 .manuscript-audit{border-bottom:1px solid var(--line);padding-bottom:12px;overflow-wrap:anywhere}
+.manuscript{display:grid;gap:12px;min-width:0}
+.manuscript-setup,.manuscript-chips,.manuscript-audit-details{background:var(--surface);border:1px solid var(--line);padding:10px;min-width:0}
+.manuscript-setup>summary,.manuscript-chips>summary,.manuscript-audit-details>summary{cursor:pointer;font-weight:600}
+.manuscript-audit-bar{background:var(--surface);border:1px solid var(--line);padding:8px 10px}
+.manuscript-chip-row{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:8px}
+.manuscript-chip{font-size:12px;padding:3px 8px;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.manuscript-section{background:var(--surface);border:1px solid var(--line);padding:12px;display:grid;gap:8px;min-width:0}
+.manuscript-section-head{display:flex;flex-wrap:wrap;gap:6px 12px;justify-content:space-between;align-items:baseline}
+.manuscript-section-head h3{margin:0;font-size:15px}
+.manuscript-body{width:100%;min-width:0;box-sizing:border-box;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:13px;line-height:1.45}
+.manuscript-suggestion{border-top:1px solid var(--line);padding-top:10px;display:grid;gap:8px}
 .manuscript-audit summary{cursor:pointer;font-weight:600}
 .audit-form{display:grid;gap:10px;margin-top:12px;min-width:0}
 .audit-form>p,.audit-claim p{margin:0}

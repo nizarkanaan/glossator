@@ -123,6 +123,7 @@ function renderAgent(){
  if(tab==='corpus')corpusArea(id);
  if(tab==='report')reportArea(id);
  if(tab==='evidence')evidenceArea(id);
+ if(tab==='manuscript')manuscriptArea(id);
 }
 // Remembers where the user left a parent to open one of its children, anchored to the child's card: the stream above
 // the card can grow while the child is shown, so a saved pixel position alone would be wrong on return.
@@ -167,14 +168,14 @@ function layoutTabs(id){
   const info=scopeInfo(id),waiting=!!info.scope&&!Scope.approved(info);
   if(tab==='conversation')tab=waiting?'details':report?'report':'corpus';
  }else{
-  if((tab==='corpus'||tab==='evidence')&&!root||tab==='details'&&!narrow)tab='conversation';
+  if((tab==='corpus'||tab==='evidence'||tab==='manuscript')&&!root||tab==='details'&&!narrow)tab='conversation';
   if(tab==='report'&&!root)tab='conversation';
  }
- const shown={conversation:!split,report:root,corpus:root,evidence:root,details:split||narrow};
+ const shown={conversation:!split,report:root,corpus:root,evidence:root,manuscript:root,details:split||narrow};
  for(const b of nav.querySelectorAll('[data-agent-tab]')){b.hidden=!shown[b.dataset.agentTab];b.setAttribute('aria-pressed',String(b.dataset.agentTab===tab));}
  nav.querySelector('[data-agent-tab=details]').textContent=split?'Scope and outputs':'Details';
  nav.hidden=Object.values(shown).filter(Boolean).length<2;
- $('agent-corpus').hidden=tab!=='corpus';$('agent-evidence').hidden=tab!=='evidence';$('agent-report').hidden=tab!=='report';$('agent-details').hidden=(split||narrow)&&tab!=='details';
+ $('agent-corpus').hidden=tab!=='corpus';$('agent-evidence').hidden=tab!=='evidence';$('agent-manuscript').hidden=tab!=='manuscript';$('agent-report').hidden=tab!=='report';$('agent-details').hidden=(split||narrow)&&tab!=='details';
  topbar(id,split);
  return {tab,talk:split||tab==='conversation',split};
 }
@@ -216,7 +217,7 @@ function place(split){
  if(!split)setFocus(false);
  if(split===placed)return;placed=split;
  const main=document.querySelector('#agent-view .agent-main'),results=$('agent-results'),layout=document.querySelector('#agent-view .agent-layout');
- const parts=['agent-scope-editor','agent-report','agent-corpus','agent-evidence','agent-details'].map(x=>$(x));
+ const parts=['agent-scope-editor','agent-report','agent-corpus','agent-evidence','agent-manuscript','agent-details'].map(x=>$(x));
  $('agent-view').classList.toggle('split',split);results.hidden=!split;$('agent-topbar').hidden=!split;$('split-handle').hidden=!split;if(split)splitWidth(null);
  // The tab row shares one sticky header with Focus's banner, so neither covers the other when the pane scrolls.
  if(split){$('agent-topbar').prepend($('agent-back'));$('agent-topbar-status').after($('agent-detail-toggle'),$('agent-detail-note'));$('agent-results-head').append($('agent-tabs'));results.append(...parts);}
@@ -362,6 +363,27 @@ function evidenceArea(id){
     .catch(e=>{t.error=e.message||'The table could not start.';}).finally(()=>{t.busy=false;t.rev++;refresh();});},
   onResolve:(row,column,value)=>{host.request('table_resolve',{task_id:id,row,column,value},{manual:true}).then(x=>{t.data=x;}).catch(e=>{t.error=e.message;}).finally(()=>{t.rev++;refresh();});},
   onExport:()=>{t.note='';host.request('table_export',{task_id:id},{manual:true}).then(()=>host.request('task_output_save',{task_id:id,name:'evidence.csv'},{manual:true})).then(r=>{t.note=r?.saved?'Saved evidence.csv.':'Not saved.';}).catch(e=>{t.error=e.message;}).finally(()=>{t.rev++;refresh();});}});
+}
+const manuscripts=new Map();
+function manuscriptInfo(id){
+ if(!manuscripts.has(id)){
+  const entry={rev:0,seenStatus:null};
+  entry.ctrl=window.glossatorManuscript.create({
+   request:(method,params={})=>host.request(method,{...params,task_id:id},{manual:true}),
+   changed:()=>{entry.rev++;refresh();},
+  });
+  manuscripts.set(id,entry);
+ }
+ return manuscripts.get(id);
+}
+function manuscriptArea(id){
+ const m=manuscriptInfo(id),st=status(id)?.state||null;
+ if(m.ctrl.isRunning()&&st&&st!==m.seenStatus&&!S.busy(status(id))){m.seenStatus=st;m.ctrl.load();}
+ else m.seenStatus=st;
+ const draftBlocked=scopeInfo(id).scope?gate(id):'The task scope must be loaded and approved before drafting with the assistant.';
+ const box=$('agent-manuscript'),key=id+':'+m.rev+':'+draftBlocked;
+ if(box.dataset.key===key)return;box.dataset.key=key;
+ m.ctrl.render(box,{draftBlocked});
 }
 function corpusInfo(id){if(!corpora.has(id))corpora.set(id,{data:null,loading:false,busy:false,error:'',note:'',loadedFor:undefined,timer:null,ui:{q:'',filter:'all',sort:'found',all:false,selected:new Set()},rev:0});return corpora.get(id);}
 function loadCorpus(id){
