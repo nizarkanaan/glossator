@@ -99,5 +99,20 @@ P.init({request,changed:()=>{if(state)render();}});
 R.init({request,changed:()=>{if(state)render();}});
 window.glossatorDisplay.init({request,changed:()=>{if(state)window.glossatorAgent.render(state,view);}});
 $('stop').onclick=()=>request('cancel').catch(()=>{});
+document.addEventListener('keydown',e=>{
+ if(!e.metaKey||e.ctrlKey||e.altKey)return;
+ if(document.querySelector('dialog[open]'))return;
+ const k=e.key.toLowerCase();
+ if(k==='n'&&!e.shiftKey){e.preventDefault();navigate('new');return;}
+ const tag=document.activeElement?.tagName;
+ if(view==='agent'&&!e.shiftKey&&tag!=='INPUT'&&tag!=='TEXTAREA'&&tag!=='SELECT'){
+  const tabs=['conversation','report','corpus','evidence','manuscript'];
+  const idx=Number(k)-1;
+  if(idx>=0&&idx<tabs.length){
+   const tab=document.querySelector('#agent-tabs [data-agent-tab="'+tabs[idx]+'"]');
+   if(tab&&!tab.hidden){e.preventDefault();tab.click();}
+  }
+ }
+});
 window.glossatorBoot=()=>request('state').then(()=>P.load()).catch(e=>error(e.message));
 })();
