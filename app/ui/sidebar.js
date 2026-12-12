@@ -93,9 +93,15 @@ function renderUsage(container,readings){
 const SIDEBAR_KEY='glossator.sidebarCollapsed';
 const read=()=>{try{return localStorage.getItem(SIDEBAR_KEY)==='1';}catch{return false;}};
 function collapsed(){return document.body.classList.contains('sidebar-collapsed');}
+let slide;
+// A window resize must measure the settled layout, even mid-slide.
+window.addEventListener('resize',()=>slide?.cancel(),{capture:true});
 function set(value,{persist=true}={}){
  const next=!!value,changed=next!==collapsed(),active=document.activeElement;
- const inside=!!active&&!!document.querySelector('.shell>aside')?.contains(active);
+ const aside=document.querySelector('.shell>aside'),inside=aside.contains(active);
+ const animate=changed&&persist&&matchMedia('(min-width:601px) and (prefers-reduced-motion:no-preference)').matches;
+ const start=animate?aside.offsetWidth:0;
+ slide?.cancel();
  document.body.classList.toggle('sidebar-collapsed',next);
  if(persist){try{localStorage.setItem(SIDEBAR_KEY,next?'1':'0');}catch{}}
  // Keyboard focus on a control the rail hides moves to the rail's button, and from that button back to Hide sidebar.
@@ -103,8 +109,15 @@ function set(value,{persist=true}={}){
   if(next&&active.id!=='sidebar-expand'&&!active.getClientRects().length)document.getElementById('sidebar-expand')?.focus();
   else if(!next&&active.id==='sidebar-expand')document.getElementById('sidebar-collapse')?.focus();
  }
- // The split reader measures its layout on resize.
+ // Fit the saved split to its final width before animating the columns. If
+ // toggled again mid-slide, start from the current visual width.
  if(changed)window.dispatchEvent(new Event('resize'));
+ if(animate){
+  const shell=aside.parentElement;
+  const columns=width=>width+'px minmax(0,1fr)';
+  slide=shell.animate({gridTemplateColumns:[columns(start),columns(aside.offsetWidth)]},
+   {duration:220,easing:getComputedStyle(shell).getPropertyValue('--ease-out').trim()});
+ }
 }
 set(read(),{persist:false});
 // What a task state asks of the user, in the sidebar's words ('' when nothing); Focus mode's banner uses it too.
@@ -116,7 +129,7 @@ function renderRail(button,{rows,stateOf}){
   if(!r||typeof r.id!=='string'||r.parent_task_id||r.archived||seen.has(r.id))continue;seen.add(r.id);
   if(needs((typeof stateOf==='function'&&stateOf(r.id))||r.status))n++;
  }
- button.textContent='☰'+(n?' '+n:'');
+ button.querySelector('span').textContent=n?String(n):'';
  button.setAttribute('aria-label','Show sidebar'+(n?', '+n+(n===1?' task needs':' tasks need')+' you':''));
 }
 window.glossatorSidebar={render,place,renderUsage,renderRail,collapsed,set,needs};

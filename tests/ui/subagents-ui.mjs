@@ -203,7 +203,7 @@ export default async function check(page,url){
   status('R',7,'paused_team'),
   ev('R',8,'status',{state:'interrupted',detail:'The app closed while this task was working.',queue_position:null,reason:null},{turn_id:null})]);
  await page.locator('[data-view=research]').click();
- assert((await text(page.locator('[data-open-task="R"]'))).includes('interrupted')&&await page.locator('[data-open-task="RC"]').count()===0,'Desk row for the interrupted task wrong');
+ assert((await text(page.locator('[data-open-task="R"]'))).includes('Interrupted')&&await page.locator('[data-open-task="RC"]').count()===0,'Desk row for the interrupted task wrong');
  await page.locator('[data-open-task="R"]').click();
  await page.waitForFunction(()=>document.querySelectorAll('#agent-view .card.team').length===2);
  const view=page.locator('#agent-view');

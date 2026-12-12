@@ -29,6 +29,11 @@ export default async function check(page,url){
  assert((await text(side.locator('[data-sidebar-task=r1]'))).includes('Working')&&await side.locator('[data-sidebar-task=r1c]').count()===0,'Working, no subagents');
  assert((await text(side.locator('[data-sidebar-task=r2]'))).includes('Related work '+XSS)&&(await text(side.locator('[data-sidebar-task=r2]'))).includes('Report ready')&&await side.locator('img').count()===0,'Literal title, report ready');
  assert(await side.locator('.side-group.done .side-task').count()===8,'Done shows 8');
+ // A status alone can't distinguish two drafts or two idle tasks on the desk.
+ for(const [id,action] of [['r2','Report ready'],['d0','Waiting for your message'],['r3','Approve the scope to start'],['r6','Send the first message'],['r4','Approve the team']]){
+  const row=await text(page.locator('[data-open-task="'+id+'"]'));
+  assert(row.includes(action),'Desk missing '+action+' for '+id+': '+row);
+ }
  await side.getByRole('button',{name:'Show all 11'}).focus();await page.keyboard.press('Enter');
  assert(await side.locator('.side-group.done .side-task').count()===11&&await page.evaluate(()=>document.activeElement?.textContent)==='Show fewer','Show all by keyboard keeps focus');
 
@@ -57,17 +62,25 @@ export default async function check(page,url){
   const collapsed=()=>page.evaluate(()=>document.body.classList.contains('sidebar-collapsed'));
   const wide=async loc=>(await loc.boundingBox()).width;
   assert(!(await collapsed())&&await page.locator('#sidebar-expand').isHidden(),'Starts expanded, no rail button');
-  assert((await page.locator('#sidebar-collapse').getAttribute('aria-label'))==='Hide sidebar'&&(await text(page.locator('#sidebar-collapse')))==='\u25C0','Collapse button');
+  assert((await page.locator('#sidebar-collapse').getAttribute('aria-label'))==='Hide sidebar'&&await page.locator('#sidebar-collapse').isVisible(),'Collapse button');
   const w0=await wide(main);
   const activeId=()=>page.evaluate(()=>document.activeElement?.id||document.activeElement?.tagName);
-  await page.locator('#sidebar-collapse').click();
+  // Let the drawer finish before measuring its final width. With Reduce Motion
+  // the layout must already be final at the end of the click.
+  await page.locator('#sidebar-collapse').focus();
+  const motion=await page.evaluate(()=>{
+   document.activeElement.click();
+   return document.querySelector('.shell').getAnimations().length;
+  });
+  assert(motion>0,'Sidebar width jumped directly to its final position');
+  await page.evaluate(()=>Promise.all(document.querySelector('.shell').getAnimations().map(a=>a.finished)));
   assert(await collapsed(),'Click collapses');
   assert(await wide(aside)<=48,'Rail width '+await wide(aside));
   assert(await wide(main)-w0>=150,'Main grows '+(await wide(main)-w0));
   assert((await page.evaluate(k=>localStorage.getItem(k),KEY))==='1','Saved as 1');
   const ex=page.locator('#sidebar-expand');
   // The rail keeps what needs you in view: r5 (a question) and r4 (a team).
-  assert(await ex.isVisible()&&(await ex.getAttribute('aria-label'))==='Show sidebar, 2 tasks need you'&&(await text(ex))==='\u2630 2','Expand button with the count: '+await text(ex)+' / '+await ex.getAttribute('aria-label'));
+  assert(await ex.isVisible()&&(await ex.getAttribute('aria-label'))==='Show sidebar, 2 tasks need you'&&(await text(ex))==='2','Expand button with the count: '+await text(ex)+' / '+await ex.getAttribute('aria-label'));
   assert(await page.locator('#sidebar-new').isHidden()&&await page.locator('#sidebar-collapse').isHidden(),'Rail hides the rest');
   // Keyboard focus follows the control that replaces the one it was on.
   assert(await activeId()==='sidebar-expand','Collapse moves focus to the rail button: '+await activeId());
@@ -76,13 +89,16 @@ export default async function check(page,url){
    // Another task waits on a team approval; archived tasks and subagents are not counted.
    await page.evaluate(()=>{const f=window.rFixture;f.research.find(x=>x.id==='r5').status='idle';
     f.research.push({id:'r9',mode:'agent',kind:'research',project_id:null,title:'Archived question',status:'paused_ask',provider:'codex',archived:true},{id:'r4c',mode:'agent',kind:'research',project_id:null,title:'Researcher',status:'paused_team',provider:'codex',parent_task_id:'r4'});f.setState();});
-   assert(await rail()==='\u2630 1 | Show sidebar, 1 task needs you','One other task needs you: '+await rail());
+   assert(await rail()==='1 | Show sidebar, 1 task needs you','One other task needs you: '+await rail());
    await page.evaluate(()=>{window.rFixture.research.find(x=>x.id==='r4').status='running';window.rFixture.setState();});
-   assert(await rail()==='\u2630 | Show sidebar','Nothing needs you: '+await rail());
+   assert(await rail()===' | Show sidebar','Nothing needs you: '+await rail());
    await page.evaluate(()=>{const f=window.rFixture;f.research.find(x=>x.id==='r4').status='paused_scope';f.research.find(x=>x.id==='r5').status='paused_ask';f.setState();});
-   assert(await rail()==='\u2630 2 | Show sidebar, 2 tasks need you','A scope change counts too: '+await rail());
+   assert(await rail()==='2 | Show sidebar, 2 tasks need you','A scope change counts too: '+await rail());
   }
+  await page.emulateMedia({reducedMotion:'reduce'});
   await ex.click();
+  assert(await page.evaluate(()=>!document.querySelector('.shell').getAnimations({subtree:true}).length),'Reduce Motion still animates the sidebar');
+  await page.emulateMedia({reducedMotion:'no-preference'});
   assert(!(await collapsed())&&await activeId()==='sidebar-collapse','Expand moves focus to the collapse button: '+await activeId());
   await page.locator('#sidebar-collapse').click();
   assert(await collapsed(),'Collapsed again');

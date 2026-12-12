@@ -32,7 +32,7 @@ function render(){if(!state)return;
  window.glossatorAgent.render(state,view);
  renderSidebar();
  $('heading').textContent=view==='agent'?window.glossatorAgent.title():({research:'Research',new:'New research question',settings:'Settings',running:'Running tasks'}[view]||'Research');
- $('heading-note').textContent=view==='research'?'Questions answered from scholarly sources. Each citation report shows which references were checked and which were verified.':'';
+ $('heading-note').textContent=view==='research'?'Each citation report shows which references were checked and which were verified.':'';
  $('new-task').hidden=view==='new';
  $('research-desk').hidden=view!=='research';$('new-task-panel').hidden=view!=='new';$('settings').hidden=view!=='settings';
  $('active-owner').hidden=!state.active;$('activity').textContent=state.active?state.active+' · working':'';$('stop').disabled=!state.active;
@@ -55,12 +55,19 @@ function renderSidebar(){
 function renderResearch(){
  const rows=window.glossatorAgent.researchRows().filter(t=>!t.archived);
  $('research-nav-count').textContent=rows.length?String(rows.length):'';
+ const create=$('new-task'),host=view==='research'&&!rows.length?$('research-empty'):document.querySelector('main>.heading');
+ if(create.parentElement!==host)host.append(create);
  if(view!=='research')return;
  $('research-count').textContent=rows.length+' task'+(rows.length===1?'':'s');$('research-empty').hidden=!!rows.length;
  const list=$('research-tasks');list.replaceChildren();
- for(const t of rows){const row=node('button','',list);row.className='desk-task';row.dataset.openTask=t.id;row.disabled=t.status==='unavailable';const title=node('div','',row);node('strong',t.title,title);
+ for(const t of rows){const row=node('button','',list);row.className='desk-task';row.dataset.openTask=t.id;row.disabled=t.status==='unavailable';
+  row.append($('desk-document').content.cloneNode(true));
+  const title=node('div','',row);node('strong',t.title,title);
   const sub=node('small','',title);if(t.status==='unavailable')sub.textContent='Saved data unavailable — other tasks remain usable';else{sub.append('Orchestrator on ');if(t.provider)P.badge(t.provider,sub);else sub.append('your default provider');if(t.model)sub.append(' · '+t.model);}
-  node('span',String(t.status||'').replaceAll('_',' '),row);row.onclick=()=>openAgent(t.id);}
+  const [group,words]=window.glossatorSidebar.place(t,row.disabled?null:window.glossatorAgent.stateOf(t.id));
+  row.dataset.group=group;
+  node('span',words,row).className='desk-status';
+  row.onclick=()=>openAgent(t.id);}
 }
 // New research question: one draft, kept while you look elsewhere and cleared once its task exists.
 function renderNew(){$('new-goal').value=newDraft.goal||'';window.glossatorAgentNew.fill(newDraft);window.glossatorAgentNew.render();}

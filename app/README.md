@@ -13,7 +13,7 @@ Launch `dist/Glossator.app` with a double-click. It opens its own native window;
 
 **Sidebar.** The app opens on **Research**, the list of your research questions with the provider and model each one runs on.
 - **New research question** starts a task.
-- **◀** collapses the sidebar to a narrow **☰** rail, and **☰** opens it again. **⌘\** does the same on a Mac (Ctrl+\ elsewhere) unless you are typing in a field. Glossator remembers the choice. While it is collapsed, **☰** shows how many tasks need you (a question, a scope change or a team to approve), for example **☰ 2**.
+- The sidebar button next to Glossator collapses the sidebar to a narrow rail. Use the same button to reopen it. **⌘\** does the same on a Mac (Ctrl+\ elsewhere) unless you are typing in a field. Glossator remembers the choice. A number below the button counts tasks waiting for an answer, a scope change or team approval.
 - Your tasks are grouped under **Needs you**, **Working** and **Done**, each with its state in words: Approve the team, Answer a question, Working, Report ready, Stopped after an error. Subagents are listed under their task, not here.
 - **Research** at the bottom of the sidebar opens the Research list again. **Running now** shows every running task as a column, with its subagents as rows under it.
 - **Usage** shows each provider's usage limits as the provider reported them during its latest run (percent used, status, reset time), with the time of the reading. It updates only while an agent of that provider runs.
@@ -145,7 +145,7 @@ python3 scripts/build-macos-app.py
 
 This creates `dist/Glossator.app` from source. No personal state, credentials or prior reports are bundled.
 
-The app icon is `app/macos/AppIcon.icns`: the sidebar's orbit mark on an accent-green tile. To change it, edit `scripts/make-app-icon.swift`, then run `scripts/make-app-icon.sh` to rebuild the `.icns`.
+The app icon is `app/macos/AppIcon.icns`: the same G and reading ribbon as the sidebar. To change both, edit `app/ui/glossator.svg`, then run `scripts/make-app-icon.sh` to rebuild the `.icns`.
 
 For isolated development state, the native executable supports `--data-root /absolute/test/directory`. Do not point that directory inside a source project.
 

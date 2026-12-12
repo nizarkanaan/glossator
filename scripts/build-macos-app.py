@@ -58,6 +58,9 @@ subprocess.run(['swiftc','-swift-version','5','-target','arm64-apple-macos13.0',
                 '-o',str(contents/'MacOS/Glossator')],check=True)
 identity = _signing_identity()
 subprocess.run(['codesign','--force','--sign',identity,str(app)],check=True)
+# Replacing resources in place leaves the outer bundle's timestamp unchanged.
+# Mark the finished app as updated so Finder can refresh its icon.
+os.utime(app, None)
 print('%s (signed with: %s)' % (app, identity))
 if identity == '-':
     print('Tip: Create a self-signed Code Signing certificate named "%s" in Keychain Access '

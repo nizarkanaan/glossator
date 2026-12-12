@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="824" height="824" viewBox="0 0 256 256">
+  <defs>
+    <linearGradient id="jade" x1="0" y1="0" x2=".68" y2="1">
+      <stop stop-color="#24957d"/>
+      <stop offset=".52" stop-color="#0a685a"/>
+      <stop offset="1" stop-color="#053c39"/>
+    </linearGradient>
+    <linearGradient id="edge" x2="0" y2="1">
+      <stop stop-color="#a5f8d6" stop-opacity=".6"/>
+      <stop offset="1" stop-color="#1d6861" stop-opacity=".25"/>
+    </linearGradient>
+    <linearGradient id="paper" x2=".65" y2="1">
+      <stop stop-color="#fffef0"/>
+      <stop offset="1" stop-color="#e1f3dc"/>
+    </linearGradient>
+    <linearGradient id="ribbon" x2="0" y2="1">
+      <stop stop-color="#a8fbd6"/>
+      <stop offset="1" stop-color="#5cdbac"/>
+    </linearGradient>
+  </defs>
+  <rect x="1" y="1" width="254" height="254" rx="57" fill="url(#jade)" stroke="url(#edge)" stroke-width="2"/>
+  <!-- A broad-nib G with a folded reading ribbon in place of its spur. -->
+  <path fill="url(#paper)" d="M191 95C181 67 164 53 137 53 97 53 77 83 77 128 77 176 101 203 139 203 147 203 153 202 159 200L159 213C151 216 141 217 130 217 76 217 38 183 38 130 38 76 78 39 134 39 158 39 176 45 195 53L199 94Z"/>
+  <path fill="#30967c" d="M139 126H195L179 148H128Z"/>
+  <path fill="url(#ribbon)" d="M139 126H196Q207 126 207 137V211L187 196 167 211V140Q167 126 153 126Z"/>
+</svg>
