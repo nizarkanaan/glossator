@@ -946,6 +946,16 @@ input[type=checkbox],input[type=radio]{accent-color:var(--accent);box-shadow:non
 .referee-critique.is-minor .badge{background:var(--subtle);color:var(--accent)}
 
 
+.tab-guide{margin:0 0 12px;line-height:1.45}
+.provider-warn{color:var(--warn)}
+.corpus-dup-note{color:var(--warn);margin:4px 0}
+.corpus-error-box{border-left:3px solid var(--warn);background:var(--surface);padding:10px 12px;border-radius:var(--radius);margin:0 0 14px;display:grid;gap:6px}
+.corpus-error-box p{margin:0}
+.corpus-error-actions{display:flex;flex-wrap:wrap;gap:12px;align-items:center}
+.reader-provider-select{width:auto;max-width:240px;font-size:13px;padding:6px 10px}
+.claim-context{font-style:italic;margin:4px 0}
+.claim-tag{color:var(--accent)}
+
 /* Animate persistent containers only when they become visible. Streaming events
    replace their children, so incoming text never restarts an entrance. */
 @keyframes pane-in{from{opacity:0;transform:translateY(5px)}}

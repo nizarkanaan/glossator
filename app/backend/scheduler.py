@@ -1736,6 +1736,7 @@ class Scheduler:
             if not task_rows.is_research(task) or task.get('parent_task_id'):
                 raise ValueError('Only research tasks have a corpus.')
             value = copy.deepcopy(self._corpus_load(task))
+        research_corpus.annotate_possible_duplicates(value)
         value.setdefault('incomplete', 0)
         return value
 
@@ -1764,6 +1765,7 @@ class Scheduler:
             root_id = task['id']
         if changed:
             self.events.append(root_id, project_id, 'corpus', counts)
+        research_corpus.annotate_possible_duplicates(snapshot)
         snapshot.setdefault('incomplete', 0)
         return {'corpus': snapshot, 'imported': added, 'merged': matched_existing,
                 'full': bool(snapshot.get('full'))}
@@ -1881,11 +1883,13 @@ class Scheduler:
             root_id = task['id']
         self.events.append(root_id, project_id, 'corpus', counts)
         if self.audit is not None:
-            self.audit.append({'v': V, 'actor': 'user', 'kind': 'corpus_pdf_attach', 'task_id': root_id,
+            self.audit.append({'v': V, 'actor': 'user', 'kind': 'action', 'task_id': root_id,
                                'project_id': project_id, 'turn_id': None, 'call_id': None,
-                               'request': {'selection_id': selection_id, 'filename': filename, 'chars': len(cleaned)},
+                               'request': {'category': 'corpus', 'action': 'corpus_pdf_attach',
+                                           'selection_id': selection_id, 'filename': filename, 'chars': len(cleaned)},
                                'decision': 'allow', 'rule': 'user_action', 'scope_version': None, 'scope_digest': None,
-                               'outcome': 'ok', 'idempotency_key': None, 'detail': None})
+                               'outcome': 'succeeded', 'idempotency_key': None, 'detail': None})
+        research_corpus.annotate_possible_duplicates(snapshot)
         snapshot.setdefault('incomplete', 0)
         return {'corpus': snapshot, 'selection_id': selection_id, 'local_pdf': meta}
 
@@ -1914,11 +1918,13 @@ class Scheduler:
             root_id = task['id']
         self.events.append(root_id, project_id, 'corpus', counts)
         if self.audit is not None:
-            self.audit.append({'v': V, 'actor': 'user', 'kind': 'corpus_pdf_remove', 'task_id': root_id,
+            self.audit.append({'v': V, 'actor': 'user', 'kind': 'action', 'task_id': root_id,
                                'project_id': project_id, 'turn_id': None, 'call_id': None,
-                               'request': {'selection_id': selection_id},
+                               'request': {'category': 'corpus', 'action': 'corpus_pdf_remove',
+                                           'selection_id': selection_id},
                                'decision': 'allow', 'rule': 'user_action', 'scope_version': None, 'scope_digest': None,
-                               'outcome': 'ok', 'idempotency_key': None, 'detail': None})
+                               'outcome': 'succeeded', 'idempotency_key': None, 'detail': None})
+        research_corpus.annotate_possible_duplicates(snapshot)
         snapshot.setdefault('incomplete', 0)
         return {'corpus': snapshot, 'selection_id': selection_id}
 
@@ -1952,11 +1958,13 @@ class Scheduler:
             root_id = task['id']
         self.events.append(root_id, project_id, 'corpus', counts)
         if self.audit is not None:
-            self.audit.append({'v': V, 'actor': 'user', 'kind': 'corpus_screen', 'task_id': root_id,
+            self.audit.append({'v': V, 'actor': 'user', 'kind': 'action', 'task_id': root_id,
                                'project_id': project_id, 'turn_id': None, 'call_id': None,
-                               'request': {'selection_id': selection_id, 'decision': decision},
+                               'request': {'category': 'corpus', 'action': 'corpus_screen',
+                                           'selection_id': selection_id, 'decision': decision},
                                'decision': 'allow', 'rule': 'user_action', 'scope_version': None, 'scope_digest': None,
-                               'outcome': 'ok', 'idempotency_key': None, 'detail': None})
+                               'outcome': 'succeeded', 'idempotency_key': None, 'detail': None})
+        research_corpus.annotate_possible_duplicates(snapshot)
         snapshot.setdefault('incomplete', 0)
         return {'corpus': snapshot, 'selection_id': selection_id, 'screening': meta}
 
@@ -2016,11 +2024,12 @@ class Scheduler:
             dst_id = dst_task['id']
         self.events.append(dst_id, project_id, 'corpus', counts)
         if self.audit is not None:
-            self.audit.append({'v': V, 'actor': 'user', 'kind': 'corpus_carry_forward', 'task_id': dst_id,
+            self.audit.append({'v': V, 'actor': 'user', 'kind': 'action', 'task_id': dst_id,
                                'project_id': project_id, 'turn_id': None, 'call_id': None,
-                               'request': {'source_task_id': source_task_id, 'carried': carried},
+                               'request': {'category': 'corpus', 'action': 'corpus_carry_forward',
+                                           'source_task_id': source_task_id, 'carried': carried},
                                'decision': 'allow', 'rule': 'user_action', 'scope_version': None, 'scope_digest': None,
-                               'outcome': 'ok', 'idempotency_key': None, 'detail': None})
+                               'outcome': 'succeeded', 'idempotency_key': None, 'detail': None})
         return {'task_id': dst_id, 'carried': carried}
 
     def prisma_log(self, task_id):

@@ -87,15 +87,39 @@ function linkCitations(box,known,state,claims){
  }
 }
 
-function render(container,{name,bytes,text,truncated,corpus,loading,error,saving,note,saveError,onSave,claims,checking,checkError,canCheck,onCheck}){
+function render(container,{name,bytes,text,truncated,corpus,loading,error,saving,note,saveError,onSave,claims,checking,checkError,canCheck,onCheck,taskProvider,checkProvider,onCheckProviderChange}){
  container.replaceChildren();
  el('h2','visually-hidden','Report',container);
+ el('p','tab-guide footnote','The finished answer saved by the assistant, with clickable citations checked against your Corpus. Use Check claims for an AI pass that compares each cited sentence against retrieved source text.',container);
+ const P=window.glossatorProviders;
+ const studyProv=taskProvider||P?.routeFor?.('orchestrator')?.provider||'claude';
+ const otherProv=studyProv==='codex'?'claude':'codex';
+ const chosenProv=checkProvider||otherProv;
+ const provTitle=p=>P?.title?.(p)||(p==='codex'?'Codex':p==='claude'?'Claude':p);
  const bar=el('div','reader-bar',null,container);
  const what=el('p','reader-file',null,bar);el('strong','mono',name,what);if(size(bytes))what.append(' · '+size(bytes));
  const tools=el('span','reader-actions',null,bar);
- const check=el('button','',checking?'Starting…':'Check claims',tools);check.type='button';check.id='reader-check';check.disabled=!canCheck||!!checking;check.onclick=onCheck;
- check.title='An independent model checks whether each cited source supports its sentence.';
+ if(onCheckProviderChange){
+  const sel=el('select','reader-provider-select',null,tools);sel.id='reader-check-provider';
+  sel.setAttribute('aria-label','Claim-check model provider');sel.disabled=!canCheck||!!checking;
+  const provList=P?.list?.().length?P.list():[{name:'claude',title:'Claude'},{name:'codex',title:'Codex'}];
+  for(const item of provList){
+   const tag=item.name===otherProv?' (independent check)':item.name===studyProv?' (this study’s provider)':'';
+   const o=el('option','',item.title+tag,sel);o.value=item.name;
+  }
+  sel.value=provList.some(x=>x.name===chosenProv)?chosenProv:otherProv;
+  sel.onchange=()=>onCheckProviderChange(sel.value);
+ }
+ const check=el('button','',checking?'Starting…':'Check claims',tools);check.type='button';check.id='reader-check';check.disabled=!canCheck||!!checking;check.onclick=()=>onCheck(chosenProv);
+ check.title='Proposes a read-only model to compare each cited sentence against its source text.';
  const save=el('button','',saving?'Saving…':'Save report',tools);save.type='button';save.id='reader-save';save.disabled=!!saving;save.onclick=onSave;
+ if(canCheck){
+  const differs=chosenProv!==studyProv;
+  const pNote=el('p','footnote'+(differs?' provider-warn':''),null,container);
+  pNote.textContent=differs
+   ?'Check claims will propose '+provTitle(chosenProv)+' (different from this study’s '+provTitle(studyProv)+') for an independent second opinion. You will approve or can change the model before it runs.'
+   :'Check claims will propose '+provTitle(chosenProv)+' (same provider as this study). You will approve or can change the model before it runs.';
+ }
  if(checkError)el('p','error-text',checkError,container).setAttribute('role','alert');
  claimSummary(container,claims);
  if(note)el('p','footnote reader-note',note,container).setAttribute('role','status');
@@ -125,12 +149,19 @@ function render(container,{name,bytes,text,truncated,corpus,loading,error,saving
 
 // The claim check (2026-11-20-claim-check-design.md): a summary line, then the claims worth a second look.
 const ORDER=['not_supported','partly','cannot_tell'];
-const WORD={supported:'Supported',partly:'Partly supported',not_supported:'Not supported',cannot_tell:'Can’t tell from the source'};
+const WORD={supported:'Model judgment: Supported',partly:'Model judgment: Partly supported',not_supported:'Model judgment: Not supported',cannot_tell:'Model judgment: Can’t tell from the source'};
 function claimSummary(container,claims){
  const c=claims?.counts;if(!c||!c.claims)return;
  const p=el('p','claim-summary',null,container);p.setAttribute('role','status');
  const parts=[['supported','supported'],['partly','partly'],['not_supported','not supported'],['cannot_tell','can’t tell']].filter(([k])=>c[k]).map(([k,w])=>c[k]+' '+w);
- p.textContent=c.pending?'Checking claims: '+(c.claims-c.pending)+' of '+c.claims+' done'+(parts.length?' ('+parts.join(', ')+')':'')+'.':c.claims+(c.claims===1?' claim: ':' claims: ')+parts.join(', ')+'.';
+ const sc=claims?.source_counts;
+ const srcParts=sc?[['full_text','full text'],['abstract','abstract only'],['none','no source text']].filter(([k])=>sc[k]).map(([k,w])=>sc[k]+' '+w):[];
+ const srcNote=srcParts.length?' · Evidence checked: '+srcParts.join(', '):'';
+ p.textContent=(c.pending
+  ?'Checking claims: '+(c.claims-c.pending)+' of '+c.claims+' done'+(parts.length?' ('+parts.join(', ')+')':'')
+  :c.claims+(c.claims===1?' claim (model judgment): ':' claims (model judgments): ')+parts.join(', '))
+  +srcNote+'.';
+ el('p','footnote','Claim verdicts are model judgments against retrieved source text, not independent ground truth. Inspect flagged quotes before relying on them.',container);
 }
 function claimList(container,box,claims){
  const list=(claims?.claims||[]).filter(c=>ORDER.includes(c.verdict)).sort((a,b)=>ORDER.indexOf(a.verdict)-ORDER.indexOf(b.verdict));
@@ -141,8 +172,10 @@ function claimList(container,box,claims){
  for(const c of list){
   const li=el('li','claim-item is-'+c.verdict,null,ol);
   el('span','claim-verdict',WORD[c.verdict],li);
+  if(c.cross_study)el('span','footnote claim-tag',' · Cross-study / multi-citation sentence (checked against one source at a time)',li);
+  if(c.context)el('p','footnote claim-context','Preceding context: '+c.context,li);
   el('p','claim-sentence',c.sentence,li);
-  el('p','footnote','Source ['+c.n+']: '+(c.reference||'')+(c.source_kind==='full text'?' · Judged from the full text':c.source_kind==='abstract'?' · Judged from the abstract':''),li);
+  el('p','footnote','Source ['+c.n+']: '+(c.reference||'')+(c.source_kind==='full text'?' · Checked against full-text passages':c.source_kind==='abstract'?' · Checked against abstract only':' · No source text available'),li);
   if(c.reason)el('p','claim-reason',c.reason,li);
   if(c.quote)el('blockquote','claim-quote',c.quote,li);
   const go=el('a','report-back','Show in text',li);go.href='#';go.onclick=e=>{e.preventDefault();const a=box.querySelector('[data-claim="'+c.id+'"]');if(a){a.scrollIntoView({block:'center'});a.focus();}};

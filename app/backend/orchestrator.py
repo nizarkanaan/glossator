@@ -70,17 +70,24 @@ class IdeaTurn:
 
 
 CLAIM_CHECK_RULE = ('Claim check: when the user asks to check the claims in the saved report, do not judge them '
-                    'yourself. Propose one citation_checker member on the provider other than yours, as an '
-                    'independent judge, with reason_for_overrides "an independent model checks the claims", and '
-                    'this brief: call claims_pending, judge every claim only against its source abstract, record '
-                    'verdicts with record_claim_support (quote the abstract exactly), and repeat until no claims are '
-                    'pending. Then wait_for the member and tell the user the counts.')
-TABLE_RULE = ('Evidence table: when the user asks to fill the evidence table, do not fill it yourself. Propose two '
-              'researcher members, one on claude and one on codex, as independent extractors, with reason_for_overrides '
-              '"two independent extractors", and this brief: call table_pending, fill every listed column for every '
-              'row only from that row\'s source text, record values with record_table_cells (quote the source exactly, '
-              'or give "Not reported"), and repeat until table_pending returns no rows; never look at another '
-              'member\'s values. Then wait_for both and tell the user the counts.')
+                    'yourself. Unless the user explicitly names a provider, propose one citation_checker member on '
+                    'the provider other than yours, as an independent judge, with reason_for_overrides "an independent '
+                    'model checks the claims" (if the user explicitly names a provider, use that provider). Use this '
+                    'brief: call claims_pending, judge every claim only against the source text Glossator provides '
+                    '(abstract, or abstract plus full-text passages when kind is "full text"), use any supplied '
+                    'preceding-sentence context for numerical/pronoun continuity, treat cross_study claims by judging '
+                    'only what the single reference contributes, record verdicts with record_claim_support (quote the '
+                    'source text exactly), and repeat until no claims are pending. Then wait_for the member and report '
+                    'the verdict counts accurately along with how many claims used full text versus abstracts only, '
+                    'framing verdicts as model judgments rather than ground truth.')
+TABLE_RULE = ('Evidence table: when the user asks to fill the evidence table, do not fill it yourself. Unless the '
+              'user explicitly requests a single provider, propose two researcher members, one on claude and one on '
+              'codex, as independent extractors, with reason_for_overrides "two independent extractors" (if the user '
+              'explicitly requests only one provider, propose one researcher on that provider). Use this brief: call '
+              'table_pending, fill every listed column for every row only from that row\'s source text, record values '
+              'with record_table_cells (quote the source exactly, or give "Not reported"), and repeat until '
+              'table_pending returns no rows; never look at another member\'s values. Then wait_for the extractor(s) '
+              'and tell the user the counts.')
 NO_PROJECT_NOTE = ('This task has no project: there are no files to read or change and no commands. Every team '
                    'member must have read access; propose only read roles.')
 

@@ -28,12 +28,35 @@ function paperLabel(paper){
  return {label:(names.length===1?names[0]:names.length===2?names[0]+' & '+names[1]:names[0]+' et al.')+year,clamp:false};
 }
 
-function picker(container,data,ui,{busy,fillBlocked,onFill,onCancel}){
+function picker(container,data,ui,{busy,fillBlocked,onFill,onCancel,taskProvider}){
  const presets=data?.presets||[];
  if(!ui.chosen)ui.chosen=new Set(DEFAULT_ON.filter(id=>presets.some(p=>p.id===id)));  // Only once the presets have loaded.
  if(!ui.custom)ui.custom=[];if(!ui.rows)ui.rows='cited';
+ if(!ui.extractors)ui.extractors='both';
+ const P=window.glossatorProviders;
+ const studyProv=taskProvider||P?.routeFor?.('orchestrator')?.provider||'claude';
+ const otherProv=studyProv==='codex'?'claude':'codex';
+ const provTitle=p=>P?.title?.(p)||name(p);
  const form=el('form','evidence-picker',null,container);form.onsubmit=e=>e.preventDefault();
- el('p','footnote','Claude and Codex each fill the table on their own. Cells where they agree are usually right; where they disagree, you decide.',form);
+ const ext=el('fieldset','evidence-choice',null,form);el('legend','','Extractors (provider choice)',ext);
+ const extOptions=[
+  ['both','Claude and Codex (two independent models — compare agreement)'],
+  [studyProv,'Only '+provTitle(studyProv)+' (this study’s provider)'],
+  [otherProv,'Only '+provTitle(otherProv)+' (independent single provider)']
+ ];
+ for(const [v,t] of extOptions){
+  const l=el('label','display-option',null,ext),r=el('input',null,null,l);
+  r.type='radio';r.name='ev-extractors';r.value=v;r.checked=ui.extractors===v;
+  r.onchange=()=>{ui.extractors=v;ui.rerender();};
+  l.append(' '+t);
+ }
+ if(ui.extractors==='both'){
+  el('p','footnote provider-warn','Uses both Claude and Codex (this study’s Orchestrator is '+provTitle(studyProv)+'). Cells where both agree are highlighted; where they disagree, you decide. You will approve the team in Conversation before it runs.',ext);
+ }else if(ui.extractors!==studyProv){
+  el('p','footnote provider-warn','Uses '+provTitle(ui.extractors)+' instead of this study’s '+provTitle(studyProv)+'. You will approve the team in Conversation before it runs.',ext);
+ }else{
+  el('p','footnote','Uses only '+provTitle(studyProv)+' (single-source extraction, no cross-model comparison). You will approve the team in Conversation before it runs.',ext);
+ }
  const cols=el('fieldset','evidence-choice',null,form);el('legend','','Columns',cols);
  for(const p of presets){const l=el('label','display-option',null,cols),c=el('input',null,null,l);c.type='checkbox';c.id='ev-col-'+p.id;c.checked=ui.chosen.has(p.id);c.onchange=()=>{c.checked?ui.chosen.add(p.id):ui.chosen.delete(p.id);};l.append(' '+p.name);el('span','footnote',' '+p.instruction,l);}
  ui.custom.forEach((c,i)=>{
@@ -56,7 +79,7 @@ function picker(container,data,ui,{busy,fillBlocked,onFill,onCancel}){
  if(replacing)el('p','notice','Filling this comparison will replace the current evidence table and its decisions.',form);
  const acts=el('div','actions',null,form);
  const fill=el('button','primary',busy?'Starting…':replacing?'Replace table and fill':'Fill table',acts);fill.type='button';fill.id='ev-fill';fill.disabled=!!busy||!!fillBlocked;
- fill.onclick=()=>{const columns=[...presets.filter(p=>ui.chosen.has(p.id)),...ui.custom.filter(c=>c.name.trim()&&c.instruction.trim())];onFill(columns,ui.selection?'selected':ui.rows);};
+ fill.onclick=()=>{const columns=[...presets.filter(p=>ui.chosen.has(p.id)),...ui.custom.filter(c=>c.name.trim()&&c.instruction.trim())];onFill(columns,ui.selection?'selected':ui.rows,ui.extractors||'both');};
  if(onCancel){const c=el('button','quiet','Cancel',acts);c.type='button';c.disabled=!!busy;c.onclick=onCancel;}
  if(fillBlocked)el('p','footnote',fillBlocked,form);
 }
@@ -139,8 +162,8 @@ function closeDrawer(){
  close(live.container,live.ui);return true;
 }
 
-function render(container,data,ui,{busy,fillBlocked,error,note,onFill,onResolve,onExport,onCancelSelection,onIdeas}){
- ui.rerender=()=>render(container,data,ui,{busy,fillBlocked,error,note,onFill,onResolve,onExport,onCancelSelection,onIdeas});
+function render(container,data,ui,{busy,fillBlocked,error,note,onFill,onResolve,onExport,onCancelSelection,onIdeas,taskProvider}){
+ ui.rerender=()=>render(container,data,ui,{busy,fillBlocked,error,note,onFill,onResolve,onExport,onCancelSelection,onIdeas,taskProvider});
  live={container,ui};
  // Keyboard focus, the table's scroll and the drawer's scroll survive the rebuild.
  const active=document.activeElement,mine=!!active&&container.contains(active);
@@ -149,6 +172,7 @@ function render(container,data,ui,{busy,fillBlocked,error,note,onFill,onResolve,
  const scroll=oldWrap?[oldWrap.scrollLeft,oldWrap.scrollTop]:null,drawerScroll=oldDrawer?[oldDrawer.dataset.for,oldDrawer.scrollTop]:null;
  container.replaceChildren();container.classList.remove('has-table');
  el('h2','visually-hidden','Evidence table',container);
+ el('p','tab-guide footnote','Compare papers side by side in a structured table, or develop research ideas and experiment plans from your findings.',container);
  if(error)el('p','error-text',error,container).setAttribute('role','alert');
  if(note)el('p','footnote',note,container).setAttribute('role','status');
  if(!data){el('p','muted','Loading the evidence table…',container);return;}
@@ -157,7 +181,7 @@ function render(container,data,ui,{busy,fillBlocked,error,note,onFill,onResolve,
  if(!table||ui.editing||ui.selection){
   const onCancel=ui.selection?onCancelSelection:table?()=>{ui.editing=false;ui.rerender();}:null;
   if(!table&&!ui.selection)ideasButton(container);
-  picker(container,data,ui,{busy,fillBlocked,onFill,onCancel});return;
+  picker(container,data,ui,{busy,fillBlocked,onFill,onCancel,taskProvider});return;
  }
  container.classList.add('has-table');
  const c=table.counts||{};

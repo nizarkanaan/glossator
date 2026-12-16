@@ -44,6 +44,8 @@ REQUEST_FIELDS = {
     'mcp': ('server', 'tool'),
     # Research calls (research/tasks.md): which source and tool only; never the query, IDs or results.
     'research': ('source', 'tool'),
+    # User-driven Corpus management actions (PDF attach/remove, PRISMA screening, carry-forward).
+    'corpus': ('action', 'selection_id', 'decision', 'source_task_id', 'carried', 'filename', 'chars'),
 }
 DETAIL_FIELDS = {
     'answer': ('ask_id', 'request_digest'),

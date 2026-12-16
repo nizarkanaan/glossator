@@ -238,6 +238,50 @@ def counts(corpus):
     return {'papers': len(corpus.get('papers') or []), 'unverified': len(corpus.get('unverified') or [])}
 
 
+def _richness(entry):
+    """Higher score = more complete / verified record (preferred canonical target for duplicate hints)."""
+    paper = entry.get('paper') or {}
+    verified = 1 if (entry.get('check') or {}).get('status') in CONFIRMED else 0
+    has_id = 1 if (paper.get('doi') or paper.get('arxiv_id')) else 0
+    has_authors = 1 if (paper.get('authors') or []) else 0
+    has_year = 1 if paper.get('year') is not None else 0
+    has_abstract = 1 if paper.get('abstract') else 0
+    return (verified, has_id, has_authors, has_year, has_abstract)
+
+
+def annotate_possible_duplicates(corpus):
+    """Add read-only `possible_duplicate_of` hints to incomplete records matching a richer paper in the corpus."""
+    papers = corpus.get('papers') or []
+    for entry in papers:
+        entry.pop('possible_duplicate_of', None)
+    for i, entry in enumerate(papers):
+        paper_a = entry.get('paper') or {}
+        score_a = _richness(entry)
+        best = None
+        for j, other in enumerate(papers):
+            if i == j:
+                continue
+            paper_b = other.get('paper') or {}
+            if not records.possible_duplicate(paper_a, paper_b):
+                continue
+            score_b = _richness(other)
+            # Flag the less complete record (or later record on a tie) as a candidate duplicate of the richer one.
+            if score_b > score_a or (score_b == score_a and j < i):
+                if best is None or score_b > best[0]:
+                    best = (score_b, other)
+        if best is not None:
+            target = best[1]
+            tp = target.get('paper') or {}
+            entry['possible_duplicate_of'] = {
+                'selection_id': target.get('selection_id'),
+                'title': tp.get('title'),
+                'doi': tp.get('doi'),
+                'year': tp.get('year'),
+                'verified': (target.get('check') or {}).get('status') in CONFIRMED,
+            }
+    return corpus
+
+
 def ensure_selection_ids(corpus, task_id):
     """Assign once, so a later merge adding a DOI or correcting a title keeps the user's selection.
 

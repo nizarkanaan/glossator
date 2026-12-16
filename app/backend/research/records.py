@@ -194,6 +194,46 @@ def same_paper(a, b):
         and abs(year_a - year_b) <= 1
 
 
+_DUP_STOPWORDS = frozenset({'a', 'an', 'and', 'as', 'at', 'by', 'for', 'from', 'in', 'into', 'of', 'on', 'or', 'the', 'to', 'with'})
+
+
+def _sig_tokens(title):
+    return [w for w in normalize_title(title).split() if len(w) >= 3 and w not in _DUP_STOPWORDS]
+
+
+def _is_incomplete_metadata(record):
+    """Missing both bibliographic IDs (DOI/arXiv), or missing authors."""
+    return (not _doi_key(record) and not record.get('arxiv_id')) or not (record.get('authors') or [])
+
+
+def possible_duplicate(a, b):
+    """True when two unmerged records look like candidate duplicates due to incomplete/noisy metadata."""
+    if same_paper(a, b):
+        return False
+    # Conflicting explicit DOIs or arXiv IDs are distinct papers.
+    doi_a, doi_b = _doi_key(a), _doi_key(b)
+    if doi_a and doi_b and doi_a != doi_b:
+        return False
+    if a.get('arxiv_id') and b.get('arxiv_id') and a['arxiv_id'] != b['arxiv_id']:
+        return False
+    # Only flag as a candidate duplicate when at least one record has incomplete metadata.
+    if not (_is_incomplete_metadata(a) or _is_incomplete_metadata(b)):
+        return False
+    year_a, year_b = a.get('year'), b.get('year')
+    if year_a is not None and year_b is not None and abs(year_a - year_b) > 1:
+        return False
+    title_a, title_b = normalize_title(a.get('title')), normalize_title(b.get('title'))
+    if not title_a or not title_b:
+        return False
+    if title_similarity(title_a, title_b) >= 0.72:
+        return True
+    tok_a, tok_b = set(_sig_tokens(title_a)), set(_sig_tokens(title_b))
+    small, large = (tok_a, tok_b) if len(tok_a) <= len(tok_b) else (tok_b, tok_a)
+    if len(small) >= 4 and len(small & large) / len(small) >= 0.8:
+        return True
+    return False
+
+
 def _rank(record, order):
     source = (record.get('sources') or [None])[0]
     return order.index(source) if source in order else len(order)

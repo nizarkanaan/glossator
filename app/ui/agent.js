@@ -292,7 +292,7 @@ function openEditor(id){
 // Report tab (2026-11-20-report-reader-design.md): report.md at reading width, refetched when its output changes.
 const reports=new Map();
 const reportOutput=id=>(Array.isArray(S.outputs(id)?.outputs)?S.outputs(id).outputs:[]).find(o=>o&&o.name==='report.md')||null;
-function reportInfo(id){if(!reports.has(id))reports.set(id,{text:null,truncated:false,loading:false,error:'',key:null,rev:0,saving:false,note:'',saveError:''});return reports.get(id);}
+function reportInfo(id){if(!reports.has(id))reports.set(id,{text:null,truncated:false,loading:false,error:'',key:null,rev:0,saving:false,note:'',saveError:'',checkProvider:''});return reports.get(id);}
 function reportArea(id){
  const r=reportInfo(id),o=reportOutput(id),key=JSON.stringify(o),c=corpusInfo(id);
  if(o&&!c.data&&!c.loading&&!c.error)loadCorpus(id);
@@ -308,12 +308,22 @@ function reportArea(id){
  if(!r.audit)r.audit=window.glossatorManuscriptAudit.create((method,params)=>host.request(method,params,{manual:true}));
  if(box.firstElementChild!==r.audit)box.replaceChildren(r.audit,el('div','report-reader'));
  const body=box.lastElementChild;
- if(!o){body.replaceChildren();el('p','muted','No report has been saved for this task.',body);return;}
+ if(!o){
+  body.replaceChildren();
+  el('p','tab-guide footnote','The finished answer saved by the assistant appears here with clickable citations checked against your Corpus.',body);
+  el('p','muted','No report has been saved for this study yet. Ask your question in Conversation — once the assistant finishes researching and saves a report, you can read it, run Check claims, and save it from here.',body);
+  return;
+ }
  const keep=body.contains(document.activeElement)?document.activeElement.id:null;
+ const taskProv=providerOf(id);
  window.glossatorReader.render(body,{name:'report.md',bytes:o?.bytes,text:r.text,truncated:r.truncated,corpus:c.data,loading:r.loading,error:r.error,saving:r.saving,note:r.note,saveError:r.saveError,
   claims:r.claims,checking:r.checking,checkError:r.checkError,canCheck:!!r.text&&!busy,
-  onCheck:()=>{r.checking=true;r.checkError='';r.rev++;refresh();
-   host.request('claims_start',{task_id:id},{manual:true}).then(x=>{r.claims=x;const why=gate(id);if(why)throw Error(why);post(id,'Check the claims in the saved report.');})
+  taskProvider:taskProv,checkProvider:r.checkProvider,
+  onCheckProviderChange:prov=>{r.checkProvider=prov;r.rev++;refresh();},
+  onCheck:chosenProv=>{r.checking=true;r.checkError='';r.rev++;refresh();
+   host.request('claims_start',{task_id:id},{manual:true}).then(x=>{r.claims=x;const why=gate(id);if(why)throw Error(why);
+    const msg=chosenProv?'Check the claims in the saved report using '+chosenProv+'.':'Check the claims in the saved report.';
+    post(id,msg);})
     .catch(e=>{r.checkError=e.message||'The claim check could not start.';}).finally(()=>{r.checking=false;r.rev++;refresh();});},
   onSave:()=>{r.saving=true;r.note='';r.saveError='';r.rev++;refresh();host.request('task_output_save',{task_id:id,name:'report.md'},{manual:true}).then(x=>{r.note=x?.saved?'Saved.':'Not saved.';}).catch(e=>{r.saveError=e.message||'The report was not saved.';}).finally(()=>{r.saving=false;r.rev++;refresh();});}});
  if(keep){const again=document.getElementById(keep);if(again)again.focus();}
@@ -335,7 +345,8 @@ function evidenceArea(id){
  const t=tableInfo(id),ev=S.evidence(id);
  const load=()=>{t.loading=true;host.request('task_table',{task_id:id},{manual:true}).then(x=>{t.data=x;t.error='';}).catch(e=>{t.error=e.message;}).finally(()=>{t.loading=false;t.rev++;refresh();});};
  if(t.seen!==ev&&!t.loading){t.seen=ev;load();}
- if(t.note===ASKED&&(anyValue(t.data?.table)||(S.status(id)!==t.askedStatus&&!S.busy(status(id))))){t.note='';t.rev++;}
+ const ASKED_PREFIX='Asked the Orchestrator to fill the table';
+ if(t.note&&t.note.startsWith(ASKED_PREFIX)&&(anyValue(t.data?.table)||(S.status(id)!==t.askedStatus&&!S.busy(status(id))))){t.note='';t.rev++;}
  const fillBlocked=scopeInfo(id).scope?gate(id):'The task scope must be loaded and approved before filling a table.';
  if(!t.ideas)t.ideas=window.glossatorIdeas.create({
   request:(method,params={})=>host.request(method,{...params,task_id:id},{manual:true}),
@@ -353,13 +364,16 @@ function evidenceArea(id){
  t.ideas.sync(S.status(id),S.corpus(id));
  const box=$('agent-evidence'),k=id+':'+t.rev+':'+fillBlocked;if(box.dataset.key===k)return;box.dataset.key=k;
  if(t.ideas.active()){box.classList.remove('has-table');t.ideas.render(box,t.data?.table,scopeInfo(id).scope?gate(id):'Approve the task scope to generate ideas.');return;}
- window.glossatorEvidence.render(box,t.data,t.ui,{busy:t.busy,fillBlocked,error:t.error,note:t.note,
+ window.glossatorEvidence.render(box,t.data,t.ui,{busy:t.busy,fillBlocked,error:t.error,note:t.note,taskProvider:providerOf(id),
   onIdeas:()=>{t.ui.drawer=null;t.ideas.open(t.data?.table);},
   onCancelSelection:()=>{t.ui.selection=null;t.ui.editing=false;t.error='';t.rev++;showResultTab('corpus');},
-  onFill:(columns,rows)=>{if(fillBlocked||t.busy)return;t.busy=true;t.error='';t.rev++;refresh();
+  onFill:(columns,rows,extractors='both')=>{if(fillBlocked||t.busy)return;t.busy=true;t.error='';t.rev++;refresh();
    const params={task_id:id,columns,rows};
    if(rows==='selected')params.paper_ids=[...t.ui.selection.keys()];
-   host.request('table_start',params,{manual:true}).then(x=>{t.data=x;t.ui.editing=false;t.ui.selection=null;const why=gate(id);if(why)throw Error(why);t.askedStatus=S.status(id);post(id,'Fill the evidence table.');t.note=ASKED;})
+   host.request('table_start',params,{manual:true}).then(x=>{t.data=x;t.ui.editing=false;t.ui.selection=null;const why=gate(id);if(why)throw Error(why);t.askedStatus=S.status(id);
+    const single=extractors&&extractors!=='both';
+    post(id,single?'Fill the evidence table using only '+extractors+'.':'Fill the evidence table.');
+    t.note=single?'Asked the Orchestrator to fill the table using only '+(P.title(extractors)||extractors)+'. Approve the team in the conversation.':ASKED;})
     .catch(e=>{t.error=e.message||'The table could not start.';}).finally(()=>{t.busy=false;t.rev++;refresh();});},
   onResolve:(row,column,value)=>{host.request('table_resolve',{task_id:id,row,column,value},{manual:true}).then(x=>{t.data=x;}).catch(e=>{t.error=e.message;}).finally(()=>{t.rev++;refresh();});},
   onExport:()=>{t.note='';host.request('table_export',{task_id:id},{manual:true}).then(()=>host.request('task_output_save',{task_id:id,name:'evidence.csv'},{manual:true})).then(r=>{t.note=r?.saved?'Saved evidence.csv.':'Not saved.';}).catch(e=>{t.error=e.message;}).finally(()=>{t.rev++;refresh();});}});
@@ -383,9 +397,9 @@ function manuscriptArea(id){
  const draftBlocked=scopeInfo(id).scope?gate(id):'The task scope must be loaded and approved before drafting with the assistant.';
  const box=$('agent-manuscript'),key=id+':'+m.rev+':'+draftBlocked;
  if(box.dataset.key===key)return;box.dataset.key=key;
- m.ctrl.render(box,{draftBlocked});
+ m.ctrl.render(box,{draftBlocked,onOpenEvidence:()=>showResultTab('evidence')});
 }
-function corpusInfo(id){if(!corpora.has(id))corpora.set(id,{data:null,loading:false,busy:false,error:'',note:'',loadedFor:undefined,timer:null,ui:{q:'',filter:'all',sort:'found',all:false,selected:new Set()},rev:0});return corpora.get(id);}
+function corpusInfo(id){if(!corpora.has(id))corpora.set(id,{data:null,loading:false,busy:false,error:'',actionError:'',actionKind:'',note:'',loadedFor:undefined,timer:null,ui:{q:'',filter:'all',sort:'found',all:false,selected:new Set()},rev:0});return corpora.get(id);}
 function loadCorpus(id){
  const c=corpusInfo(id);if(c.loading)return;c.loading=true;c.rev++;c.loadedFor=S.corpus(id);
  host.request('task_corpus',{task_id:id},{manual:true}).then(r=>{c.data=r&&typeof r==='object'?r:null;c.error='';}).catch(e=>{c.error=e.message||'The corpus could not be loaded.';}).finally(()=>{c.loading=false;c.rev++;refresh();});
@@ -398,9 +412,12 @@ function corpusArea(id){
  const compareBlocked=c.loading||c.busy||ev!==c.loadedFor||!!c.error||!!tables.get(id)?.busy;
  const box=$('agent-corpus'),key=id+':'+c.rev+':'+compareBlocked+':'+c.busy;if(box.dataset.key===key)return;box.dataset.key=key;
  const taskRow=row(id);
- window.glossatorCorpus.render(box,c.data,c.ui,{loading:c.loading,busy:c.busy,error:c.error,note:c.note,compareBlocked,taskTitle:taskRow?.title||'',retry:()=>{loadCorpus(id);refresh();},refresh:()=>{c.rev++;refresh();},
+ window.glossatorCorpus.render(box,c.data,c.ui,{loading:c.loading,busy:c.busy,error:c.error,actionError:c.actionError,actionKind:c.actionKind,
+  onClearActionError:()=>{c.actionError='';c.actionKind='';c.rev++;refresh();},
+  note:c.note,compareBlocked,taskTitle:taskRow?.title||'',taskProvider:providerOf(id),taskModel:taskRow?.model||null,
+  retry:()=>{loadCorpus(id);refresh();},refresh:()=>{c.rev++;refresh();},
   onImportBibtex:()=>{
-   if(c.busy)return;c.busy=true;c.error='';c.note='';c.rev++;refresh();
+   if(c.busy)return;c.busy=true;c.actionError='';c.actionKind='';c.note='';c.rev++;refresh();
    host.request('corpus_import_bibtex',{task_id:id},{manual:true}).then(r=>{
     if(r?.cancelled){c.note='BibTeX import cancelled.';return;}
     if(r?.corpus&&typeof r.corpus==='object')c.data=r.corpus;
@@ -409,41 +426,45 @@ function corpusArea(id){
     if(r?.merged)parts.push(r.merged+' already in corpus');
     if(r?.skipped)parts.push(r.skipped+' skipped');
     c.note=(parts.length?'Imported '+parts.join(', '):'No new papers added')+(r?.name?' from '+r.name:'')+'.';
-   }).catch(e=>{c.error=e.message||'Could not import the BibTeX file.';}).finally(()=>{c.busy=false;c.rev++;refresh();});
+   }).catch(e=>{c.actionError=e.message||'Could not import the BibTeX file.';c.actionKind='import';}).finally(()=>{c.busy=false;c.rev++;refresh();});
   },
   onExportPrisma:()=>{
-   if(c.busy)return;c.busy=true;c.error='';c.note='';c.rev++;refresh();
+   if(c.busy)return;c.busy=true;c.actionError='';c.actionKind='';c.note='';c.rev++;refresh();
    host.request('prisma_log_export',{task_id:id},{manual:true}).then(r=>{
     c.note=r?.saved?'Saved PRISMA-S search log.':'PRISMA-S log export cancelled.';
-   }).catch(e=>{c.error=e.message||'Could not export the PRISMA-S search log.';}).finally(()=>{c.busy=false;c.rev++;refresh();});
+   }).catch(e=>{c.actionError=e.message||'Could not export the PRISMA-S search log.';c.actionKind='export';}).finally(()=>{c.busy=false;c.rev++;refresh();});
   },
   onAttachPdf:selectionId=>{
-   if(c.busy)return;c.busy=true;c.error='';c.note='';c.rev++;refresh();
+   if(c.busy)return;c.busy=true;c.actionError='';c.actionKind='';c.note='';c.rev++;refresh();
    host.request('corpus_pdf_attach',{task_id:id,selection_id:selectionId},{manual:true}).then(r=>{
     if(r?.cancelled){c.note='PDF attachment cancelled.';return;}
     if(r?.corpus&&typeof r.corpus==='object')c.data=r.corpus;
     c.note='Attached PDF'+(r?.local_pdf?.filename?' ('+r.local_pdf.filename+')':'')+' for full-text reading.';
-   }).catch(e=>{c.error=e.message||'Could not attach the PDF.';}).finally(()=>{c.busy=false;c.rev++;refresh();});
+   }).catch(e=>{c.actionError=e.message||'Could not attach the PDF.';c.actionKind='pdf';}).finally(()=>{c.busy=false;c.rev++;refresh();});
   },
   onRemovePdf:selectionId=>{
-   if(c.busy)return;c.busy=true;c.error='';c.note='';c.rev++;refresh();
+   if(c.busy)return;c.busy=true;c.actionError='';c.actionKind='';c.note='';c.rev++;refresh();
    host.request('corpus_pdf_remove',{task_id:id,selection_id:selectionId},{manual:true}).then(r=>{
     if(r?.corpus&&typeof r.corpus==='object')c.data=r.corpus;
     c.note='Removed attached PDF.';
-   }).catch(e=>{c.error=e.message||'Could not remove the attached PDF.';}).finally(()=>{c.busy=false;c.rev++;refresh();});
+   }).catch(e=>{c.actionError=e.message||'Could not remove the attached PDF.';c.actionKind='pdf';}).finally(()=>{c.busy=false;c.rev++;refresh();});
   },
   onScreen:(selectionId,decision,reason)=>{
-   if(c.busy)return;c.busy=true;c.error='';c.note='';c.rev++;refresh();
+   if(c.busy)return;c.busy=true;c.actionError='';c.actionKind='';c.note='';c.rev++;refresh();
    host.request('corpus_screen',{task_id:id,selection_id:selectionId,decision,reason},{manual:true}).then(r=>{
     if(r?.corpus&&typeof r.corpus==='object')c.data=r.corpus;
     c.note=decision==='unscreened'?'Cleared screening decision.':decision==='include'?'Marked paper Included.':'Marked paper Excluded'+(reason?' ('+reason+')':'')+'.';
-   }).catch(e=>{c.error=e.message||'Could not update screening decision.';}).finally(()=>{c.busy=false;c.rev++;refresh();});
+   }).catch(e=>{c.actionError=e.message||'Could not update screening decision.';c.actionKind='screen';}).finally(()=>{c.busy=false;c.rev++;refresh();});
   },
-  onCarryForward:(paperIds,title)=>{
-   if(c.busy)return;c.busy=true;c.error='';c.note='';c.rev++;refresh();
-   host.request('corpus_carry_forward',{task_id:id,paper_ids:paperIds,title},{manual:true}).then(r=>{
-    c.note='Created follow-up study “'+(r?.title||title)+'” with '+(r?.carried||paperIds.length)+' paper'+((r?.carried||paperIds.length)===1?'':'s')+'.';
-   }).catch(e=>{c.error=e.message||'Could not create follow-up study.';}).finally(()=>{c.busy=false;c.rev++;refresh();});
+  onCarryForward:(paperIds,title,opts={})=>{
+   if(c.busy)return;c.busy=true;c.actionError='';c.actionKind='';c.note='';c.rev++;refresh();
+   const reqParams={task_id:id,paper_ids:paperIds,title};
+   if(opts.provider)reqParams.provider=opts.provider;
+   if(opts.model)reqParams.model=opts.model;
+   host.request('corpus_carry_forward',reqParams,{manual:true}).then(r=>{
+    const provLabel=r?.provider?' on '+(P.title(r.provider)||r.provider)+(r.model?' · '+r.model:''):'';
+    c.note='Created follow-up study “'+(r?.title||title)+'”'+provLabel+' with '+(r?.carried||paperIds.length)+' paper'+((r?.carried||paperIds.length)===1?'':'s')+'.';
+   }).catch(e=>{c.actionError=e.message||'Could not create follow-up study.';c.actionKind='carry';}).finally(()=>{c.busy=false;c.rev++;refresh();});
   },
   onCompare:selection=>{
    const t=tableInfo(id);t.ideas?.close();t.ui.selection=selection;t.ui.confirmNew=false;t.ui.drawer=null;t.ui.typing=null;t.error='';t.note='';t.rev++;

@@ -90,7 +90,8 @@ class LocalPdfPassagesTests(unittest.TestCase):
         self.assertIn('37.4%', cached.read_text(encoding='utf-8'))
 
         # Audit records the attach without leaking raw paper text.
-        attach_audit = [r for r in self.audit.records if r.get('kind') == 'corpus_pdf_attach']
+        attach_audit = [r for r in self.audit.records
+                        if r.get('kind') == 'action' and (r.get('request') or {}).get('action') == 'corpus_pdf_attach']
         self.assertEqual(len(attach_audit), 1)
         self.assertNotIn('37.4%', str(attach_audit[0]))
 
@@ -102,7 +103,8 @@ class LocalPdfPassagesTests(unittest.TestCase):
         self.assertEqual(removed['selection_id'], self.selection_id)
         self.assertNotIn('local_pdf', removed['corpus']['papers'][0])
         self.assertFalse(cached.exists())
-        remove_audit = [r for r in self.audit.records if r.get('kind') == 'corpus_pdf_remove']
+        remove_audit = [r for r in self.audit.records
+                        if r.get('kind') == 'action' and (r.get('request') or {}).get('action') == 'corpus_pdf_remove']
         self.assertEqual(len(remove_audit), 1)
 
     def test_attach_and_remove_validation_rejects_bad_inputs(self):

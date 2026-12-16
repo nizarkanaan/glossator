@@ -5,18 +5,31 @@ API = 'https://dblp.org/search/publ/api'
 MAX_RESULTS = 100
 
 
+def _text(value):
+    if isinstance(value, str):
+        return value
+    if isinstance(value, dict) and isinstance(value.get('text'), str):
+        return value['text']
+    return None
+
+
 def _authors(info):
-    block = (info.get('authors') or {}).get('author')
-    if isinstance(block, dict):
+    authors = info.get('authors')
+    if isinstance(authors, dict):
+        block = authors.get('author')
+    elif isinstance(authors, (list, str)):
+        block = authors
+    else:
+        return []
+    if isinstance(block, (dict, str)):
         block = [block]
     if not isinstance(block, list):
         return []
     names = []
     for item in block:
-        if isinstance(item, str):
-            names.append(item)
-        elif isinstance(item, dict) and item.get('text'):
-            names.append(item['text'])
+        text = _text(item)
+        if text:
+            names.append(text)
     return names
 
 
@@ -24,17 +37,19 @@ def _record(hit):
     info = hit.get('info') if isinstance(hit, dict) else None
     if not isinstance(info, dict):
         return None
-    title = info.get('title')
+    title = _text(info.get('title'))
     if isinstance(title, str) and title.endswith('.'):
         title = title[:-1]
-    doi = records.normalize_doi(info.get('doi'))
+    doi = records.normalize_doi(_text(info.get('doi')))
     ee = info.get('ee')
     if isinstance(ee, list):
         ee = ee[0] if ee else None
-    url = info.get('url') or (ee if isinstance(ee, str) else None)
+    ee_url = _text(ee)
+    url = _text(info.get('url')) or ee_url
     venue = info.get('venue')
     if isinstance(venue, list):
         venue = venue[0] if venue else None
+    venue = _text(venue)
     return records.make(
         'dblp', title=title, authors=_authors(info), year=info.get('year'),
         venue=venue, doi=doi, url=url,
@@ -42,9 +57,15 @@ def _record(hit):
 
 
 def _hits(body):
-    hits = ((body.get('result') or {}).get('hits') or {}).get('hit') or []
+    if not isinstance(body, dict):
+        return []
+    result = body.get('result')
+    hits_box = result.get('hits') if isinstance(result, dict) else None
+    hits = hits_box.get('hit') if isinstance(hits_box, dict) else None
     if isinstance(hits, dict):
         hits = [hits]
+    if not isinstance(hits, list):
+        return []
     return [r for r in (_record(h) for h in hits) if r is not None]
 
 

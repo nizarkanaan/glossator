@@ -117,6 +117,10 @@ class BadResponse(ResearchError):
     code = 'bad_response'       # unreadable or unexpected reply, refused redirect, oversize body
 
 
+class AntiBotBlocked(ResearchError):
+    code = 'blocked'            # upstream returned an anti-bot / human-verification challenge page
+
+
 class NotFound(ResearchError):
     code = 'not_found'
 
@@ -125,7 +129,7 @@ class BadRequest(ResearchError):
     code = 'bad_request'        # Glossator refused to send the request (address outside the allowlist)
 
 
-ERRORS = {cls.code: cls for cls in (NotConfigured, RateLimited, Unavailable, BadResponse, NotFound, BadRequest)}
+ERRORS = {cls.code: cls for cls in (NotConfigured, RateLimited, Unavailable, BadResponse, AntiBotBlocked, NotFound, BadRequest)}
 
 
 def _title(source):
@@ -134,6 +138,17 @@ def _title(source):
 
 def not_configured(source):
     return NotConfigured('%s needs a key or email in Settings → Research sources.' % _title(source))
+
+
+def _is_antibot_html(status, headers, body):
+    """Detect upstream anti-bot / proof-of-work HTML challenge pages (e.g. Anubis on DBLP) without solving them."""
+    ctype = str((headers or {}).get('content-type') or '').lower()
+    head = (body or b'')[:4096].lower()
+    if b'anubis_challenge' in head or b'making sure you&#39;re not a bot' in head or b"making sure you're not a bot" in head:
+        return True
+    if status == 202 and ('text/html' in ctype or b'<!doctype html' in head or b'<html' in head):
+        return True
+    return False
 
 
 # Responses ------------------------------------------------------------------
@@ -147,9 +162,17 @@ class Response:
 
     def json(self):
         import json
+        if _is_antibot_html(self.status, self.headers, self.body):
+            raise AntiBotBlocked(
+                '%s returned an anti-bot verification page instead of API data. Automated queries are currently blocked by this source.'
+                % _title(self.source)
+            )
         try:
             return json.loads(self.body.decode('utf-8'))
         except (UnicodeDecodeError, ValueError):
+            ctype = str(self.headers.get('content-type') or '').lower()
+            if 'text/html' in ctype:
+                raise BadResponse('%s returned an HTML page instead of structured API data.' % _title(self.source)) from None
             raise BadResponse('%s sent a reply Glossator could not read.' % _title(self.source)) from None
 
     def text(self):
@@ -304,6 +327,11 @@ class Http:
 
     def _check_status(self, response):
         status, title = response.status, _title(response.source)
+        if _is_antibot_html(status, response.headers, response.body):
+            raise AntiBotBlocked(
+                '%s returned an anti-bot verification page instead of API data. Automated queries are currently blocked by this source.'
+                % title
+            )
         if 200 <= status < 300:
             return response
         if status == 404:

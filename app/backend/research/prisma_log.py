@@ -5,6 +5,23 @@ import scope as scope_module
 
 
 SCHEMA = 'glossator.prisma-s-log.v1'
+NON_ATTEMPT_REASONS = frozenset({'off', 'denied', 'unsupported', 'not_configured'})
+REASON_LABELS = {
+    'blocked': 'blocked by anti-bot check',
+    'bad_response': 'unreadable reply',
+    'unavailable': 'temporarily unavailable',
+    'rate_limited': 'rate limited',
+    'not_configured': 'not set up',
+    'not_found': 'not found',
+    'denied': 'not allowed by scope',
+    'off': 'off in scope',
+    'unsupported': 'not supported for this query',
+}
+
+
+def _reason_label(reason):
+    key = str(reason or '').strip()
+    return REASON_LABELS.get(key, key.replace('_', ' ') or 'unknown')
 
 
 def _cell(value, limit=180):
@@ -54,11 +71,26 @@ def build_log(task, task_scope, task_events, corpus_data, *, search_log=(), expo
     citation_chasing = []
     lookups = []
     databases_used = []
+    db_stats = {}
     dates = []
 
-    def note_db(name):
-        if isinstance(name, str) and name and name != 'bibtex_import' and name not in databases_used:
+    def _stat(name):
+        if name not in db_stats:
+            db_stats[name] = {'succeeded': 0, 'failed': 0, 'reasons': []}
+        return db_stats[name]
+
+    def note_db(name, *, succeeded=True, reason=None):
+        if not isinstance(name, str) or not name or name == 'bibtex_import':
+            return
+        if name not in databases_used:
             databases_used.append(name)
+        st = _stat(name)
+        if succeeded:
+            st['succeeded'] += 1
+        else:
+            st['failed'] += 1
+            if reason and reason not in st['reasons']:
+                st['reasons'].append(reason)
 
     def note_date(ts):
         if isinstance(ts, str) and ts.strip():
@@ -96,6 +128,9 @@ def build_log(task, task_scope, task_events, corpus_data, *, search_log=(), expo
                     for s in (parsed.get('skipped') if parsed else meta.get('skipped') or [])
                     if isinstance(s, dict) and s.get('source')
                 ]
+                for item in skipped:
+                    if item['reason'] not in NON_ATTEMPT_REASONS:
+                        note_db(item['source'], succeeded=False, reason=item['reason'])
                 returned = (
                     meta['raw_returned'] if isinstance(meta.get('raw_returned'), int)
                     else (len(parsed.get('papers') or []) if parsed else 0)
@@ -147,6 +182,14 @@ def build_log(task, task_scope, task_events, corpus_data, *, search_log=(), expo
                 srcs = [s for s in (parsed.get('sources') if parsed else []) if isinstance(s, str)]
                 for db in srcs:
                     note_db(db)
+                lookup_skipped = [
+                    {'source': str(s.get('source', '')), 'reason': str(s.get('reason', ''))}
+                    for s in (parsed.get('skipped') if parsed else [])
+                    if isinstance(s, dict) and s.get('source')
+                ]
+                for item in lookup_skipped:
+                    if item['reason'] not in NON_ATTEMPT_REASONS:
+                        note_db(item['source'], succeeded=False, reason=item['reason'])
                 has_paper = bool(parsed and parsed.get('paper'))
                 lookups.append({
                     'index': len(lookups) + 1,
@@ -224,10 +267,24 @@ def build_log(task, task_scope, task_events, corpus_data, *, search_log=(), expo
         if db in seen_db:
             continue
         seen_db.add(db)
+        st = db_stats.get(db) or {'succeeded': 0, 'failed': 0, 'reasons': []}
+        attempted = (st['succeeded'] + st['failed']) > 0
+        if st['succeeded'] > 0 and st['failed'] == 0:
+            db_status = 'succeeded'
+        elif st['succeeded'] > 0 and st['failed'] > 0:
+            db_status = 'partial'
+        elif st['failed'] > 0:
+            db_status = 'failed'
+        else:
+            db_status = 'not_queried'
         databases.append({
             'source': db,
             'title': _source_title(db),
-            'queried': db in databases_used,
+            'queried': attempted,
+            'status': db_status,
+            'succeeded_calls': st['succeeded'],
+            'failed_calls': st['failed'],
+            'failure_reasons': list(st['reasons']),
             'scope_policy': scope_sources.get(db, 'unknown'),
         })
 
@@ -317,9 +374,25 @@ def to_markdown(log):
     ]
     if log['databases']:
         for db in log['databases']:
+            st = db.get('status') or ('succeeded' if db.get('queried') else 'not_queried')
+            reasons = ', '.join(_reason_label(r) for r in (db.get('failure_reasons') or []))
+            if st == 'succeeded':
+                queried_text = 'Yes'
+            elif st == 'partial':
+                queried_text = 'Yes (%d succeeded, %d failed: %s)' % (
+                    db.get('succeeded_calls', 0), db.get('failed_calls', 0), reasons or 'error'
+                )
+            elif st == 'failed':
+                queried_text = 'Attempted (%d failed: %s)' % (
+                    db.get('failed_calls', 0), reasons or 'error'
+                )
+            elif db.get('scope_policy') == 'off':
+                queried_text = 'No (off in scope)'
+            else:
+                queried_text = 'No'
             lines.append('| %s | %s | %s |' % (
                 _cell(db['title'], 80),
-                'Yes' if db['queried'] else 'No',
+                _cell(queried_text, 120),
                 _cell(db['scope_policy'], 40),
             ))
     else:

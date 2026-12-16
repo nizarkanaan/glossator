@@ -13,7 +13,14 @@ from research import citations, records
 V = 1
 MAX_CLAIMS = 400
 MAX_SENTENCE = 600
+MAX_CONTEXT = 350
 MAX_SOURCE = 4000
+CROSS_STUDY_CUE = re.compile(
+    r'\b(?:across\s+(?:the\s+)?studies|between\s+studies|studies\s+(?:vary|varied|differ|differed|disagree|show\s+mixed)|'
+    r'variation\s+across|varied\s+across|heterogeneity|in\s+contrast\s+to|compared\s+with\s+other\s+studies|'
+    r'mixed\s+(?:results|evidence|findings))\b',
+    re.I,
+)
 MAX_BATCH = 20
 VERDICTS = ('supported', 'partly', 'not_supported', 'cannot_tell')
 NO_SOURCE = 'No source text to judge against: the reference is not in the corpus, or has no abstract.'
@@ -165,12 +172,24 @@ def _sentences(paragraph):
 
 
 def split(text):
-    """Claims from a report: [{id, n, k, sentence, reference}] in reading order, at most MAX_CLAIMS."""
+    """Claims from a report: [{id, n, k, sentence, reference, context?, cited_refs?, cross_study?}] in reading order."""
     refs = references(text)
     counts, claims = {}, []
     for paragraph, row in _body_paragraphs(text):
-        for sentence in [paragraph] if row else _sentences(paragraph):
+        sentences = [paragraph] if row else _sentences(paragraph)
+        for idx, sentence in enumerate(sentences):
             scan = CODE.sub(' ', LINK.sub(' ', sentence))
+            cited_in_sentence = []
+            for group in CITE.finditer(scan):
+                for token in re.findall(r'\d+', group.group(1)):
+                    num = int(token)
+                    if num in refs and num not in cited_in_sentence:
+                        cited_in_sentence.append(num)
+            if not cited_in_sentence:
+                continue
+            prev_context = _plain(sentences[idx - 1])[:MAX_CONTEXT] if (not row and idx > 0) else None
+            clean_sentence = _plain(sentence)[:MAX_SENTENCE]
+            is_cross_study = len(cited_in_sentence) > 1 or bool(CROSS_STUDY_CUE.search(clean_sentence))
             for group in CITE.finditer(scan):
                 for token in re.findall(r'\d+', group.group(1)):
                     n = int(token)
@@ -178,8 +197,15 @@ def split(text):
                         continue
                     counts[n] = counts.get(n, 0) + 1
                     if len(claims) < MAX_CLAIMS:
-                        claims.append({'id': '%d:%d' % (n, counts[n]), 'n': n, 'k': counts[n],
-                                       'sentence': _plain(sentence)[:MAX_SENTENCE], 'reference': refs[n]})
+                        item = {'id': '%d:%d' % (n, counts[n]), 'n': n, 'k': counts[n],
+                                'sentence': clean_sentence, 'reference': refs[n]}
+                        if prev_context:
+                            item['context'] = prev_context
+                        if len(cited_in_sentence) > 1:
+                            item['cited_refs'] = list(cited_in_sentence)
+                        if is_cross_study:
+                            item['cross_study'] = True
+                        claims.append(item)
     return claims
 
 
@@ -245,6 +271,16 @@ def counts(value):
     return out
 
 
+def source_counts(value):
+    """How many claims were backed by full text, abstract only, or no source text."""
+    claims = (value or {}).get('claims') or []
+    return {
+        'full_text': sum(1 for c in claims if c.get('source_kind') == 'full text'),
+        'abstract': sum(1 for c in claims if c.get('source_kind') == 'abstract'),
+        'none': sum(1 for c in claims if not c.get('source_kind')),
+    }
+
+
 def next_ids(value, limit=MAX_BATCH):
     """The ids of the next pending claims a judge will get."""
     if type(limit) is not int or not 1 <= limit <= MAX_BATCH:
@@ -269,16 +305,32 @@ def pending(value, limit=MAX_BATCH, ids=None):
     """Pending claims for a judge, with the only text it may judge against."""
     wanted = next_ids(value, limit) if ids is None else list(ids)
     index = {c['id']: c for c in (value or {}).get('claims') or []}
-    batch = [{'id': c['id'], 'sentence': c['sentence'], 'reference': c['reference'],
-              'source': {'title': (c.get('paper') or {}).get('title'), 'kind': c.get('source_kind') or 'abstract',
-                         'text': c.get('source')}}
-             for c in (index[i] for i in wanted if i in index) if c.get('status') == 'pending']
-    return {'claims': batch, 'counts': counts(value),
+    batch = []
+    for c in (index[i] for i in wanted if i in index):
+        if c.get('status') != 'pending':
+            continue
+        item = {'id': c['id'], 'sentence': c['sentence'], 'reference': c['reference'],
+                'source': {'title': (c.get('paper') or {}).get('title'), 'kind': c.get('source_kind') or 'abstract',
+                           'text': c.get('source')}}
+        if c.get('context'):
+            item['context'] = c['context']
+        if c.get('cross_study'):
+            item['cross_study'] = True
+            others = [ref_n for ref_n in (c.get('cited_refs') or []) if ref_n != c.get('n')]
+            if others:
+                item['other_refs_in_sentence'] = others
+        batch.append(item)
+    return {'claims': batch, 'counts': counts(value), 'source_counts': source_counts(value),
             'instructions': 'Judge each sentence only against its source text (the abstract, plus passages of the '
-                            'full paper when kind is "full text"). supported: the text backs the sentence as written; '
-                            'partly: it backs part of it or a weaker version; not_supported: it does not back it or '
-                            'says otherwise; cannot_tell: the text does not cover it. Quote the words your verdict '
-                            'rests on exactly as they appear in the text.'}
+                            'full paper when kind is "full text"). When `context` (the preceding sentence) is given, '
+                            'use it to resolve pronouns, units or numerical context referenced by `sentence`. When '
+                            '`cross_study` is true, the sentence synthesizes across multiple studies: judge only what '
+                            'this single reference supports, and do not mark it not_supported solely because one '
+                            'paper does not cover the other studies (use partly or cannot_tell and note that it is a '
+                            'cross-study claim). supported: the text backs the sentence as written; partly: it backs '
+                            'part of it or a weaker version; not_supported: it does not back it or says otherwise; '
+                            'cannot_tell: the text does not cover it. Quote the words your verdict rests on exactly '
+                            'as they appear in the text.'}
 
 
 def _squash(text):
@@ -326,7 +378,8 @@ def record(value, report_text, results, by, at):
 def public(value):
     """The claims file for the UI: verdicts, reasons and quotes, without the source text."""
     if not value:
-        return {'claims': [], 'counts': counts(None), 'started_at': None}
-    return {'started_at': value.get('started_at'), 'counts': counts(value),
-            'claims': [{k: c.get(k) for k in ('id', 'n', 'k', 'sentence', 'reference', 'paper', 'status', 'verdict',
-                                              'reason', 'quote', 'by', 'at', 'source_kind')} for c in value.get('claims') or []]}
+        return {'claims': [], 'counts': counts(None), 'source_counts': source_counts(None), 'started_at': None}
+    return {'started_at': value.get('started_at'), 'counts': counts(value), 'source_counts': source_counts(value),
+            'claims': [{k: c.get(k) for k in ('id', 'n', 'k', 'sentence', 'context', 'cross_study', 'reference',
+                                              'paper', 'status', 'verdict', 'reason', 'quote', 'by', 'at',
+                                              'source_kind')} for c in value.get('claims') or []]}

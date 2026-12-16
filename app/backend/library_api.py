@@ -117,7 +117,8 @@ def corpus_screen(app, params):
 
 def corpus_carry_forward(app, params):
     """Create a follow-up research task pre-populated with selected Corpus papers (and any attached local PDFs)."""
-    if not isinstance(params, dict) or not {'task_id', 'paper_ids', 'title'}.issubset(params) or set(params) - {'task_id', 'paper_ids', 'title'}:
+    allowed = {'task_id', 'paper_ids', 'title', 'provider', 'model', 'effort'}
+    if not isinstance(params, dict) or not {'task_id', 'paper_ids', 'title'}.issubset(params) or set(params) - allowed:
         raise ValueError('Select papers and enter a title for the follow-up study.')
     task_id = params.get('task_id')
     paper_ids = params.get('paper_ids')
@@ -136,10 +137,33 @@ def corpus_carry_forward(app, params):
         available = {p.get('selection_id') for p in src_corpus['papers'] if p.get('selection_id')}
         if any(pid not in available for pid in paper_ids):
             raise ValueError('One of the selected papers is no longer in this task’s Corpus.')
-    created = app.handle('agent_create', {'title': title.strip()})
+        src_provider = src_task.get('provider')
+        src_model = src_task.get('model')
+        src_effort = src_task.get('effort')
+    create_params = {'title': title.strip()}
+    if params.get('provider'):
+        create_params['provider'] = params['provider']
+        if 'model' in params:
+            create_params['model'] = params.get('model')
+        if params.get('effort'):
+            create_params['effort'] = params['effort']
+    elif src_provider:
+        # Inherit the parent study's provider/model/effort instead of silently switching providers.
+        create_params['provider'] = src_provider
+        if src_model is not None:
+            create_params['model'] = src_model
+        if src_effort is not None:
+            create_params['effort'] = src_effort
+    created = app.handle('agent_create', create_params)
     new_task_id = created['task_id']
     res = app.scheduler.corpus_carry_forward(task_id, new_task_id, paper_ids)
-    return {'task_id': new_task_id, 'carried': res['carried'], 'title': title.strip()}
+    return {
+        'task_id': new_task_id,
+        'carried': res['carried'],
+        'title': title.strip(),
+        'provider': create_params.get('provider'),
+        'model': create_params.get('model'),
+    }
 
 
 METHODS = {

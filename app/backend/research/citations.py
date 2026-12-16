@@ -372,7 +372,7 @@ def compact(report):
 # ------------------------------------------------------------------------------------ source lookup
 
 ERROR_CODES = {'NotConfigured': 'not_configured', 'RateLimited': 'rate_limited', 'Unavailable': 'unavailable',
-               'BadResponse': 'bad_response', 'NotFound': 'not_found'}
+               'BadResponse': 'bad_response', 'AntiBotBlocked': 'blocked', 'NotFound': 'not_found'}
 
 
 def _code(error):

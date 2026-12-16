@@ -80,9 +80,16 @@ function memberSummary(m,label,list){
  el('span','footnote',(m.model||'default model')+' · '+(ACCESS[m.access]||m.access),head);
  if(m.brief)el('p','',m.brief,li);
 }
-// Simple (2026-11-27-readable-workspace-design.md): "Codex researcher · reads", one member per line.
-const short=(m,label)=>P.title(m.provider)+' '+String(label).toLowerCase();
-function memberLine(m,label,list){const li=el('li','team-line',short(m,label)+' · '+(DOES[m.access]||m.access),list);li.dataset.member=m.member_id;}
+// Simple (2026-11-27-readable-workspace-design.md): show provider, model, role, and read-only access on one line.
+const short=(m,label)=>P.title(m.provider)+(m.model?' ('+m.model+')':' (default model)')+' '+String(label).toLowerCase();
+function memberLine(m,label,list,proposed){
+ const li=el('li','team-line',short(m,label)+' · '+(DOES[m.access]||m.access),list);
+ li.dataset.member=m.member_id;
+ const reason=typeof proposed?.reason==='string'?proposed.reason.trim():'';
+ if(proposed&&!proposed.default){
+  el('span','footnote provider-warn',' · '+(reason?'Different provider: '+reason:'Provider override'),li);
+ }
+}
 // "Details ▸" is named for what it opens ("Researcher details", "Team details"); the arrow is not read out.
 function detailsButton(parent,cls,name,onclick){
  const b=el('button',cls,'Details ',parent);b.type='button';b.setAttribute('aria-label',name+' details');b.setAttribute('aria-expanded','false');
@@ -148,7 +155,7 @@ function teamCard(card,ctx){
   const go=el('button','primary','Review the proposed team',el('div','actions',null,card));go.type='button';go.onclick=ctx.open;
   return;
  }
- if(folded){list.classList.add('team-lines');for(const m of d.members)if(!d.removed.has(m.member_id))memberLine(m,n.get(m.member_id),list);}
+ if(folded){list.classList.add('team-lines');for(const m of d.members)if(!d.removed.has(m.member_id)){const prop=(team.members||[]).find(x=>x.member_id===m.member_id)||m;memberLine(m,n.get(m.member_id),list,prop);}}
  else for(const m of d.members)memberEditor(ctx,team,d,m,n.get(m.member_id),list,locked);
  if(ctx.closed&&!d.sent){el('p','footnote','This proposal is no longer open: the task is '+ctx.closedText+'.',card);if(folded)detailsButton(card,'team-details','Proposed team',()=>reveal(card,ctx,d));return;}
  if(d.error)el('p','error-text',d.error,card).setAttribute('role','alert');

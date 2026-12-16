@@ -11,7 +11,8 @@ const str=v=>typeof v==='string'?v:v==null?'':String(v);
 const PAPERS_SHOWN=5,ROWS_SHOWN=10;
 const TOOL={research_search:'Search papers',research_paper:'Look up a paper',research_citations:'Follow citations',research_fulltext:'Find an open copy',research_bibtex:'Get BibTeX',verify_citations:'Check citations',research_corpus:'Read the corpus',save_report:'Save the report',claims_pending:'Claims to check',record_claim_support:'Record claim verdicts',table_pending:'Evidence rows to fill',record_table_cells:'Record evidence values'};
 const RESULT={ok:'Done',error:'Failed',denied:'Denied',cancelled:'Cancelled'};
-const SKIP={not_configured:'not set up',rate_limited:'rate limited',unavailable:'unavailable',bad_response:'unreadable reply',not_found:'not found',denied:'not allowed by the scope',off:'off in the scope'};
+const SKIP={not_configured:'not set up in Settings',rate_limited:'rate limited — try again shortly',unavailable:'temporarily unavailable — retry may succeed',blocked:'blocked by anti-bot check — automated queries unavailable',bad_response:'unreadable reply from source',not_found:'not found',denied:'not allowed by scope',off:'off in scope',unsupported:'not supported for this query'};
+const POLICY_SKIP=new Set(['off','denied','not_configured','unsupported']);
 const STATUS={
  verified:{label:'Verified',cls:'verified'},
  mismatch:{label:'Not verified: differs from the published record',cls:'mismatch'},
@@ -68,7 +69,12 @@ function paperList(parent,papers,state,bump,key='papers'){
 function parse(text){try{const v=JSON.parse(text);return v&&typeof v==='object'?v:null;}catch{return null;}}
 function skipped(list,parent){
  const rows=Array.isArray(list)?list.filter(s=>s&&typeof s.source==='string'):[];
- if(rows.length)el('p','footnote','Skipped: '+rows.map(s=>R.title(s.source)+' ('+(SKIP[s.reason]||str(s.reason).replaceAll('_',' ')||'no reason given')+')').join(', '),parent);
+ if(!rows.length)return;
+ const fmt=s=>R.title(s.source)+' ('+(SKIP[s.reason]||str(s.reason).replaceAll('_',' ')||'no reason given')+')';
+ const failed=rows.filter(s=>!POLICY_SKIP.has(s.reason));
+ const policy=rows.filter(s=>POLICY_SKIP.has(s.reason));
+ if(failed.length)el('p','footnote source-issue-note','Source issues: '+failed.map(fmt).join(', '),parent);
+ if(policy.length)el('p','footnote','Not queried: '+policy.map(fmt).join(', '),parent);
 }
 // A research tool_call/tool_result pair. `output` is the result's text: the tool's JSON, perhaps cut short.
 function toolCard(card,{call,result,output,state,bump}){

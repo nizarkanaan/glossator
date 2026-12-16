@@ -115,7 +115,7 @@ function create({request,changed}){
   el('strong','',text,bar);
  }
 
- function renderBindings(parent,data){
+ function renderBindings(parent,data,onOpenEvidence){
   const available=data.available||[];
   const templates=data.templates||[];
   const ms=data.manuscript;
@@ -127,7 +127,10 @@ function create({request,changed}){
   el('summary','',ms?'Bound evidence & venue template · '+boundTpl+(ms.run_count>1?' · '+ms.run_count+' runs':''):'Bind reviewed evidence & choose venue template',box);
 
   if(!available.length){
-   el('p','footnote','No reviewed experiment runs yet. Save a review under Evidence → Idea brief → Plan experiment → View runs first.',box);
+   el('p','footnote','No reviewed experiment runs yet. To draft a manuscript here, first go to Evidence → Develop research ideas → Plan experiment → View runs and save a review of an imported run.',box);
+   if(onOpenEvidence){
+    const go=el('button','quiet','Go to Evidence',box);go.type='button';go.onclick=onOpenEvidence;
+   }
    return;
   }
   const form=el('div','idea-form',null,box);
@@ -477,11 +480,12 @@ function create({request,changed}){
   }
  }
 
- function render(container,{draftBlocked}){
+ function render(container,{draftBlocked,onOpenEvidence}){
   if(!state.data&&!state.loading&&!state.error)load();
   const keep=document.activeElement&&container.contains(document.activeElement)?{id:document.activeElement.id,start:document.activeElement.selectionStart,end:document.activeElement.selectionEnd}:null;
   container.replaceChildren();
   el('h2','visually-hidden','Manuscript Studio',container);
+  el('p','tab-guide footnote','Draft a venue-formatted paper (LaTeX or Markdown) grounded in reviewed experiment runs, with deterministic claim and figure checks before export.',container);
   if(state.loading&&!state.data){el('p','muted','Loading Manuscript Studio…',container);return;}
   if(state.error)el('p','error-text',state.error,container).setAttribute('role','alert');
   if(state.note)el('p','footnote manuscript-note',state.note,container).setAttribute('role','status');
@@ -490,7 +494,7 @@ function create({request,changed}){
    return;
   }
 
-  renderBindings(container,state.data);
+  renderBindings(container,state.data,onOpenEvidence);
   const ms=state.data.manuscript,d=state.draft;
   if(!ms||!d)return;
 

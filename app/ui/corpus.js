@@ -62,11 +62,31 @@ function unverifiedSection(parent,list){
  }
 }
 
-function render(container,data,ui,{refresh,loading,error,onCompare,compareBlocked,retry,onImportBibtex,onExportPrisma,onAttachPdf,onRemovePdf,onScreen,onCarryForward,taskTitle,busy,note}){
+function render(container,data,ui,{refresh,loading,error,actionError,actionKind,onClearActionError,onCompare,compareBlocked,retry,onImportBibtex,onExportPrisma,onAttachPdf,onRemovePdf,onScreen,onCarryForward,taskTitle,taskProvider,taskModel,busy,note}){
  const keep=document.activeElement&&container.contains(document.activeElement)?{id:document.activeElement.id,start:document.activeElement.selectionStart}:null;
  container.replaceChildren();
  el('h2','visually-hidden','Corpus',container);
- if(error){el('p','error-text',error,container).setAttribute('role','alert');const again=el('button','link-button','Retry loading the Corpus',container);again.type='button';again.disabled=!!loading;again.onclick=retry;}
+ el('p','tab-guide footnote','Every paper found or imported for this study. Screen papers with Include/Exclude, attach local PDFs for full-text reading, compare selected papers in Evidence, or carry them into a follow-up study.',container);
+ if(error){
+  const box=el('div','corpus-error-box',null,container);
+  el('p','error-text',error,box).setAttribute('role','alert');
+  const again=el('button','link-button','Retry loading the Corpus',box);again.type='button';again.disabled=!!loading;again.onclick=retry;
+ }
+ if(actionError){
+  const box=el('div','corpus-error-box',null,container);
+  el('p','error-text',actionError,box).setAttribute('role','alert');
+  const hint={
+   import:'Check that the file is a valid UTF-8 .bib file with entries like @article{...} or @inproceedings{...}, then try another file.',
+   export:'Make sure you have permission to save to the chosen folder and try exporting again.',
+   pdf:'Choose a text-readable PDF (scanned image-only PDFs have no extractable text).',
+   screen:'Your Corpus is still loaded. You can try updating the screening decision again.',
+   carry:'Select 1 to 50 papers and enter a study title, then try creating the follow-up study again.'
+  }[actionKind]||'';
+  if(hint)el('p','footnote',hint,box);
+  const acts=el('div','corpus-error-actions',null,box);
+  if(actionKind==='import'&&onImportBibtex){const tryBib=el('button','link-button','Choose another .bib file',acts);tryBib.type='button';tryBib.disabled=!!busy;tryBib.onclick=onImportBibtex;}
+  if(onClearActionError){const dis=el('button','link-button','Dismiss',acts);dis.type='button';dis.onclick=onClearActionError;}
+ }
  if(!data){el('p','muted',loading?'Loading the corpus…':'The corpus is not loaded yet.',container);return;}
  const papers=papersOf(data),unverified=unverifiedOf(data),verified=papers.filter(p=>checked(p)==='verified').length;
  const summary=el('p','corpus-summary',null,container);
@@ -127,9 +147,27 @@ function render(container,data,ui,{refresh,loading,error,onCompare,compareBlocke
   const lbl=el('label','','Follow-up study title',cf);
   const inp=el('input',null,null,cf);inp.id='corpus-carry-title';lbl.htmlFor=inp.id;inp.maxLength=200;inp.value=ui.carryTitle||'';inp.disabled=!!(busy||loading);
   inp.oninput=()=>{ui.carryTitle=inp.value;};
+  const P=window.glossatorProviders;
+  const currentProv=taskProvider||P?.routeFor?.('orchestrator')?.provider||'claude';
+  if(!ui.carryProvider)ui.carryProvider=currentProv;
+  const provList=P?.list?.().length?P.list():[{name:'claude',title:'Claude'},{name:'codex',title:'Codex'}];
+  const plbl=el('label','','Follow-up Orchestrator provider',cf);
+  const psel=el('select',null,null,cf);psel.id='corpus-carry-provider';plbl.htmlFor=psel.id;psel.disabled=!!(busy||loading);
+  for(const item of provList){
+   const isSame=item.name===currentProv;
+   const opt=el('option','',item.title+(isSame?' (same as this study'+(taskModel?' · '+taskModel:'')+')':''),psel);
+   opt.value=item.name;
+  }
+  psel.value=provList.some(x=>x.name===ui.carryProvider)?ui.carryProvider:currentProv;
+  psel.onchange=()=>{ui.carryProvider=psel.value;refresh();};
+  if(psel.value!==currentProv){
+   el('p','footnote provider-warn','Heads up: this follow-up study will use '+(P?.title?.(psel.value)||psel.value)+' instead of this study’s '+(P?.title?.(currentProv)||currentProv)+'.',cf);
+  }else{
+   el('p','footnote','Inherits this study’s provider'+(taskModel?' ('+taskModel+')':'')+'. You will review and approve the new study’s scope before it runs.',cf);
+  }
   const acts=el('div','actions',null,cf);
   const go=el('button','primary','Create follow-up study',acts);go.type='button';go.id='corpus-carry-submit';go.disabled=!!(busy||loading);
-  go.onclick=()=>{const t=str(ui.carryTitle).trim();if(!t)return;const ids=[...selection];ui.carryOpen=false;onCarryForward(ids,t);};
+  go.onclick=()=>{const t=str(ui.carryTitle).trim();if(!t)return;const ids=[...selection];const chosenProv=psel.value||currentProv;const chosenModel=chosenProv===currentProv?(taskModel||null):null;ui.carryOpen=false;onCarryForward(ids,t,{provider:chosenProv,model:chosenModel});};
   const cancel=el('button','quiet','Cancel',acts);cancel.type='button';
   cancel.onclick=()=>{ui.carryOpen=false;refresh();};
  }
@@ -159,6 +197,11 @@ function render(container,data,ui,{refresh,loading,error,onCompare,compareBlocke
    head.prepend(check);checks.push(check);
   }
   el('span','paper-verdict',v?VERDICT[v]:'Not checked',head);
+  if(p.possible_duplicate_of&&typeof p.possible_duplicate_of==='object'){
+   const dup=p.possible_duplicate_of;
+   const noteLine=el('p','footnote corpus-dup-note',null,li);
+   noteLine.append('Possible duplicate (incomplete metadata) of “'+(str(dup.title)||'another record')+'”'+(dup.doi?' (doi:'+str(dup.doi)+')':'')+(dup.verified?' — verified record already in Corpus':'')+'. Review before including.');
+  }
   provenance(p.found,li);
   if(p.selection_id&&onScreen){
    const scr=p.screening&&typeof p.screening==='object'?p.screening:null;
